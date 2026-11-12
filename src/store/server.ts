@@ -83,10 +83,12 @@ function parse(text: string): any {
 
 // types: the resource types the store accepts (default every R4 resource type).
 export type ServeOptions = { file: string; host?: string; port: number; tokenFile: string; maxBinaryBytes?: number; types?: readonly string[]; terminology?: readonly string[];
-  graphqlIntrospection?: boolean }; // $graphql schema queries (__schema, __type): off by default, as Medplum
+  graphqlIntrospection?: boolean; // $graphql schema queries (__schema, __type): off by default, as Medplum
+  publicBase?: string }; // the URL clients reach the store at (behind a proxy or tunnel), for links, fullUrls and Location; default: from the Host header
 
 export async function serveStore(opts: ServeOptions): Promise<Server> {
   const binaryLimit = opts.maxBinaryBytes ?? DEFAULT_BINARY_LIMIT;
+  if (opts.publicBase !== undefined && !/^https?:\/\/[^/]+\/$/.test(opts.publicBase)) throw new Error('publicBase must be an absolute http(s) URL ending in /');
   let token: Buffer | undefined, store: Store | undefined;
   const server = createServer((req, res) => {
     const sock = req.socket; // req.socket is null by the time a mid-stream error is caught
@@ -94,7 +96,7 @@ export async function serveStore(opts: ServeOptions): Promise<Server> {
     if (req.method === 'GET' && req.url === '/healthz') { req.resume(); res.writeHead(token && store ? 200 : 503, { 'content-length': 0 }).end(); return; }
     const given = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
     if (!token || !store || !given || !timingSafeEqual(token, createHash('sha256').update(given).digest())) { req.resume(); res.writeHead(401, { 'content-length': 0 }).end(); return; }
-    handle(store, binaryLimit, req, res).catch((e) => {
+    handle(store, binaryLimit, opts.publicBase, req, res).catch((e) => {
       const status = e instanceof HttpError ? e.status : e instanceof StoreError ? e.status : 500;
       if (status === 500) console.error('store server:', e);
       const text = status === 500 ? 'Internal error' : (e as Error).message;
@@ -119,10 +121,19 @@ function send(res: ServerResponse, status: number, json: string, headers: Record
   res.writeHead(status, { 'content-type': 'application/fhir+json', 'content-length': Buffer.byteLength(json), ...headers }).end(json);
 }
 
-async function handle(store: Store, binaryLimit: number, req: IncomingMessage, res: ServerResponse): Promise<void> {
+// The store speaks JSON only (FHIR R4 asks a server for one of JSON or XML): an XML request is refused, never answered in JSON.
+const XML = /^(?:text\/xml|application\/xml|application\/fhir\+xml|xml)$/;
+const mediaTypes = (h: string) => h.split(',').map((t) => t.split(';')[0].trim().toLowerCase()).filter(Boolean);
+const xmlRefusal = (req: IncomingMessage, query: URLSearchParams): 406 | 415 | undefined => {
+  const format = query.get('_format')?.replace(/ /g, '+') ?? null, accept = mediaTypes(req.headers.accept ?? '');
+  if ((format !== null && XML.test(format.toLowerCase())) || (accept.length && accept.every((t) => XML.test(t)))) return 406;
+  return XML.test(mediaTypes(req.headers['content-type'] ?? '')[0] ?? '') ? 415 : undefined;
+};
+
+async function handle(store: Store, binaryLimit: number, publicBase: string | undefined, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://store');
   if (url.pathname !== '/fhir/R4' && !url.pathname.startsWith('/fhir/R4/')) throw new HttpError(404, `Not found: ${url.pathname}`);
-  const base = `http://${req.headers.host || `127.0.0.1:${req.socket.localPort}`}/`; // next links and fullUrls point where the client reached us
+  const base = publicBase ?? `http://${req.headers.host || `127.0.0.1:${req.socket.localPort}`}/`; // next links and fullUrls point where the client reached us
   let parts: string[];
   try { parts = url.pathname.slice('/fhir/R4'.length).split('/').filter(Boolean).map(decodeURIComponent); } catch { throw new HttpError(400, `Bad path: ${url.pathname}`); }
   const [type, id, op] = parts;
@@ -158,6 +169,8 @@ async function handle(store: Store, binaryLimit: number, req: IncomingMessage, r
   }
 
   const query = url.searchParams;
+  const xml = xmlRefusal(req, query);
+  if (xml) { req.resume(); return send(res, xml, JSON.stringify(outcome('not-supported', 'XML is not supported; use JSON'))); }
   let json: unknown;
   if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
     const text = await body(req);

@@ -31,7 +31,7 @@ No environment variables are read. SIGTERM and SIGINT close the server and the d
 
 From `server.ts`:
 
-- `serveStore(opts: ServeOptions): Promise<http.Server>` with `ServeOptions = { file; host?; port; tokenFile; maxBinaryBytes?; types?; terminology?; graphqlIntrospection? }` (`graphqlIntrospection`: `$graphql` answers schema queries; off by default, as Medplum). Listens, then opens the token file and the database; the server's `close` closes the database.
+- `serveStore(opts: ServeOptions): Promise<http.Server>` with `ServeOptions = { file; host?; port; tokenFile; maxBinaryBytes?; types?; terminology?; graphqlIntrospection?; publicBase? }` (`publicBase`: the absolute URL ending in `/` that clients reach the store at, behind a proxy or tunnel, used for links, `fullUrl`s and `Location`; default: built from the Host header) (`graphqlIntrospection`: `$graphql` answers schema queries; off by default, as Medplum). Listens, then opens the token file and the database; the server's `close` closes the database.
 - `storeToken(file): string`: the token file's contents (created as above if missing).
 - `JSON_LIMIT`, `DEFAULT_BINARY_LIMIT`.
 
@@ -56,6 +56,7 @@ Every request except `GET /healthz` needs `Authorization: Bearer <token>` (compa
 
 Under `/fhir/R4/`:
 
+- JSON only (FHIR R4 asks a server for one of JSON or XML): `_format` naming XML, or an `Accept` whose types are all XML, gets 406; an XML body gets 415, each with an OperationOutcome `not-supported`. Binary routes keep any content type.
 - `GET|POST <Type>` (search; `POST <Type>/_search` with a form body); system-level search `GET ?_type=A,B` (or `POST _search`; as Medplum, `<Type>?_type=A,B` is the same search and the last `_type` counts): filters and `_sort` (`_id`, `_lastUpdated`, as Medplum) common to the types, paged by cursor across them; `GET <Type>/<id>`, `PUT <Type>/<id>` (`If-Match` → 412 on another version), `PATCH <Type>/<id>` (JSON Patch, or FHIRPath Patch as a Parameters), `DELETE <Type>/<id>` (`If-Match`); `POST <Type>` (`If-None-Exist`).
 - Conditional `PUT <Type>?query`, `PATCH <Type>?query` (JSON Patch) and `DELETE <Type>?query`.
 - History: `<Type>/<id>/_history[/<vid>]`, `<Type>/_history`, `_history` (`_count`, `_since`).
@@ -127,6 +128,7 @@ Search: the common FHIR search features (all parameter types, prefixes, the modi
 - R4 inputs `$translate` does not implement are 400 `$translate: parameter <name> is not supported` (Medplum ignores them): `conceptMap`, `conceptMapVersion`, `version`, `target`, `dependency`, `reverse`. An `unmapped` `other-map` chain that comes back to a map on its own chain is 400 (Medplum follows it again, without end).
 - An operation's POST body must be a `Parameters` (400 `Expected a Parameters`); Medplum also reads a plain JSON object of parameter names.
 - No `_deleted` parameter: the store keeps no deleted records (Medplum's soft delete), so `_deleted` is an unknown parameter (400).
+- Binaries are files: no versions or history, and no FHIR JSON form (`securityContext`, a Binary without content); Medplum keeps a Binary as a versioned resource.
 - No login, users, projects or access policies: one bearer token; meant for loopback or a private network only, not as a public FHIR server.
 
 ## Next phase: full FHIR spec support
