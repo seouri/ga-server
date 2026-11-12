@@ -73,6 +73,14 @@ GA switches from Medplum to its own store once that store supports the full FHIR
 
 GA's own store answers the FHIR requests GA and other FHIR clients make (read, search, create, update, patch, delete, history, batches, `Patient/$everything`). Some FHIR features are not supported yet and give an error instead of an answer: `_summary=true`/`data`/`text`, composite and special search parameters, the `:above`, `:below`, `:in`, `:not-in` and `:of-type` modifiers, chains more than one level deep, `_contained`, `_text`, `_content`, iterating includes, GraphQL, terminology operations and other operations. Where it differs from Medplum it refuses rather than guesses: a transaction is all or nothing, a reference to an undefined `urn:uuid` is an error, a deleted record can't be updated back, and a conditional update or delete needs a real search criterion.
 
+### Touchstone run (testing the store)
+
+AEGIS Touchstone tests the store's FHIR server from the internet, so a run puts a throwaway store with synthetic data only (never your record) behind ngrok for as long as the script runs.
+
+1. One time: create a free ngrok account, run `ngrok config add-authtoken <token>`, and claim the free static domain in the ngrok dashboard. Create a free AEGIS Touchstone account and register a test system: FHIR R4 (4.0.1) server, base `https://<your ngrok domain>/fhir/R4`, no security.
+2. Each run: `TOUCHSTONE_NGROK_DOMAIN=<your ngrok domain> node scripts/touchstone.ts`. It starts an empty store with every R4 type in a new temp folder, and ngrok adds that run's access token to each request, so Touchstone needs none.
+3. In Touchstone, run the FHIR4-0-1-Basic and FHIR4-0-1-Advanced suites against that test system. When they finish, press Ctrl-C: ngrok and the store stop and the folder is deleted. Anyone who learns the address during a run can write synthetic data into that throwaway store.
+
 ## Admin app (Medplum only)
 
 The FHIR server's admin app runs at http://localhost:3000. Log in as `admin@example.com` with the `adminPassword` from `.ga/config.json`: `ga setup` replaces the seeded default with a random password and stores it there (mode 0600). Re-running setup reuses it. **Back up `.ga/config.json`**: it holds the only copy of the admin password and client secret, and losing it locks you out of the admin account.

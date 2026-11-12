@@ -1,0 +1,80 @@
+// scripts/touchstone.ts with a fake ngrok: the throwaway store, the tunnel's arguments, and cleanup on every way out.
+import { afterEach, describe, expect, it } from 'vitest';
+import { type ChildProcess, spawn } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const SCRIPT = join(import.meta.dirname, '..', 'scripts', 'touchstone.ts');
+const FAKE = `#!/usr/bin/env node
+require('node:fs').writeFileSync(process.env.FAKE_NGROK_ARGS, JSON.stringify(process.argv.slice(2)));
+console.log('started tunnel');
+if (process.env.FAKE_NGROK_FAIL === '1') { console.error('ERR_NGROK_TEST bad domain'); process.exit(1); }
+setInterval(() => {}, 1000);
+`;
+
+let dir: string, child: ChildProcess | undefined;
+afterEach(() => { child?.kill('SIGKILL'); child = undefined; rmSync(dir, { recursive: true, force: true }); });
+
+function run(env: Record<string, string>) {
+  dir = mkdtempSync(join(tmpdir(), 'touchstone-test-'));
+  const bin = join(dir, 'ngrok.cjs');
+  writeFileSync(bin, FAKE);
+  chmodSync(bin, 0o755);
+  const base = { ...process.env };
+  delete base.GA_CONFIG;
+  delete base.GA_STORE;
+  child = spawn(process.execPath, [SCRIPT], { env: { ...base, NGROK_BIN: bin, FAKE_NGROK_ARGS: join(dir, 'args.json'), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  child.stdout!.on('data', (d) => { out += d; });
+  child.stderr!.on('data', (d) => { out += d; });
+  const exited = new Promise<number | null>((r) => child!.once('exit', (c) => r(c)));
+  return { out: () => out, exited, argsFile: join(dir, 'args.json') };
+}
+async function until(f: () => boolean, ms = 10_000): Promise<void> {
+  for (const t = Date.now(); !f(); await new Promise((r) => setTimeout(r, 25))) if (Date.now() - t > ms) throw new Error('timed out');
+}
+const folder = (out: string) => /store folder: (\S+)/.exec(out)?.[1];
+
+describe('scripts/touchstone.ts', () => {
+  it('starts an all-types store on a temp folder and ngrok with the run\'s token header and domain', async () => {
+    const r = run({ TOUCHSTONE_NGROK_DOMAIN: 'example.ngrok-free.app' });
+    await until(() => existsSync(r.argsFile) && /Touchstone base: https:\/\/example\.ngrok-free\.app\/fhir\/R4/.test(r.out()));
+    const args: string[] = JSON.parse(readFileSync(r.argsFile, 'utf8'));
+    expect(args.slice(0, 1)).toEqual(['http']);
+    expect(args.slice(2)).toEqual(['--url', 'example.ngrok-free.app', '--request-header-add', expect.stringMatching(/^Authorization: Bearer \S{20,}$/)]);
+    const token = args[5].slice('Authorization: Bearer '.length);
+    const m = await fetch(`http://127.0.0.1:${args[1]}/fhir/R4/metadata`, { headers: { authorization: `Bearer ${token}` } });
+    expect(m.status).toBe(200);
+    const types = (await m.json()).rest[0].resource.map((x: { type: string }) => x.type);
+    expect(types).toContain('Medication');
+    expect(types.length).toBeGreaterThan(140);
+    const f = folder(r.out())!;
+    expect(existsSync(f)).toBe(true);
+    child!.kill('SIGINT');
+    expect(await r.exited).toBe(0);
+    expect(existsSync(f)).toBe(false);
+  });
+
+  it('ngrok failing stops the store, deletes the folder, exits 1 and prints ngrok\'s last stderr line', async () => {
+    const r = run({ TOUCHSTONE_NGROK_DOMAIN: 'example.ngrok-free.app', FAKE_NGROK_FAIL: '1' });
+    expect(await r.exited).toBe(1);
+    expect(r.out()).toContain('ERR_NGROK_TEST bad domain');
+    expect(existsSync(folder(r.out())!)).toBe(false);
+  });
+
+  it('refuses without a domain, and when GA_CONFIG or GA_STORE is set', async () => {
+    for (const [env, msg] of [
+      [{}, 'TOUCHSTONE_NGROK_DOMAIN is required'],
+      [{ TOUCHSTONE_NGROK_DOMAIN: 'x.test', GA_CONFIG: '/tmp/x.json' }, 'refusing to run with GA_CONFIG/GA_STORE set: this script never uses GA\'s store'],
+      [{ TOUCHSTONE_NGROK_DOMAIN: 'x.test', GA_STORE: 'sqlite' }, 'refusing to run with GA_CONFIG/GA_STORE set: this script never uses GA\'s store'],
+    ] as const) {
+      const r = run(env as Record<string, string>);
+      expect(await r.exited).toBe(1);
+      expect(r.out()).toContain(msg);
+      expect(folder(r.out())).toBeUndefined();
+      expect(existsSync(r.argsFile)).toBe(false);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
