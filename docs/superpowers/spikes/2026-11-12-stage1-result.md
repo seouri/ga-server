@@ -8,4 +8,4 @@ Spec: `docs/superpowers/specs/2026-11-09-full-fhir-store-design.md`, stage 1. Pl
   - 575 ported;
   - 579 skipped, each with its reason. The skips are Medplum platform internals, plus the 368 workflow and platform operation rows plan 1 left for plan 4. Those are now final: not a record-store feature (spec non-goals), or Binaries kept as files.
   - 0 left for a later plan.
-- **Deliberate differences:** listed in `src/store/README.md`, "Deliberate differences from Medplum". The owner reviews them (plan 4, Task 1, Step 4).
+- **Deliberate differences:** listed in `src/store/README.md`, "Deliberate differences from Medplum". The owner approved all 49 on 2026-11-12 (plan 4, Task 1, Step 4).
