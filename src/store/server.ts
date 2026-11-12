@@ -126,7 +126,7 @@ const XML = /^(?:text\/xml|application\/xml|application\/fhir\+xml|xml)$/;
 const mediaTypes = (h: string) => h.split(',').map((t) => t.split(';')[0].trim().toLowerCase()).filter(Boolean);
 const xmlRefusal = (req: IncomingMessage, query: URLSearchParams): 406 | 415 | undefined => {
   const format = mediaTypes(query.get('_format')?.replace(/ /g, '+') ?? '')[0], accept = mediaTypes(req.headers.accept ?? '');
-  if ((format !== undefined && XML.test(format)) || (accept.length && accept.every((t) => XML.test(t)))) return 406;
+  if (format !== undefined ? XML.test(format) : accept.length > 0 && accept.every((t) => XML.test(t))) return 406; // _format overrides Accept
   return XML.test(mediaTypes(req.headers['content-type'] ?? '')[0] ?? '') ? 415 : undefined;
 };
 

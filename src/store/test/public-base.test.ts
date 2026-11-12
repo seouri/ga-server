@@ -75,6 +75,7 @@ describe('JSON only', () => {
       expect((await r.json()).resourceType).toBe('Bundle');
     }
     expect((await call('Patient?_format=json')).status).toBe(200);
+    expect((await call('Patient?_format=json', { headers: { accept: 'application/fhir+xml' } })).status).toBe(200); // _format overrides Accept
   });
 
   it('Binary keeps any content type, XML included', async () => {

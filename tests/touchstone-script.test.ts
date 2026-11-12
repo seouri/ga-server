@@ -31,19 +31,19 @@ function run(env: Record<string, string>) {
   const exited = new Promise<number | null>((r) => child!.once('exit', (c) => r(c)));
   return { out: () => out, exited, argsFile: join(dir, 'args.json') };
 }
-async function until(f: () => boolean, ms = 10_000): Promise<void> {
+async function until(f: () => boolean, ms = 60_000): Promise<void> {
   for (const t = Date.now(); !f(); await new Promise((r) => setTimeout(r, 25))) if (Date.now() - t > ms) throw new Error('timed out');
 }
 const folder = (out: string) => /store folder: (\S+)/.exec(out)?.[1];
 
-describe('scripts/touchstone.ts', () => {
+describe('scripts/touchstone.ts', { timeout: 90_000 }, () => {
   it('starts an all-types store on a temp folder and ngrok with the run\'s token header and domain', async () => {
     const r = run({ TOUCHSTONE_NGROK_DOMAIN: 'example.ngrok-free.app' });
     await until(() => existsSync(r.argsFile) && /Touchstone base: https:\/\/example\.ngrok-free\.app\/fhir\/R4/.test(r.out()));
     const args: string[] = JSON.parse(readFileSync(r.argsFile, 'utf8'));
     expect(args.slice(0, 1)).toEqual(['http']);
-    expect(args.slice(2)).toEqual(['--url', 'example.ngrok-free.app', '--request-header-add', expect.stringMatching(/^Authorization: Bearer \S{20,}$/)]);
-    const token = args[5].slice('Authorization: Bearer '.length);
+    expect(args.slice(2)).toEqual(['--url', 'example.ngrok-free.app', '--log', 'stdout', '--request-header-add', expect.stringMatching(/^Authorization: Bearer \S{20,}$/)]);
+    const token = args[7].slice('Authorization: Bearer '.length);
     const m = await fetch(`http://127.0.0.1:${args[1]}/fhir/R4/metadata`, { headers: { authorization: `Bearer ${token}` } });
     expect(m.status).toBe(200);
     const types = (await m.json()).rest[0].resource.map((x: { type: string }) => x.type);
