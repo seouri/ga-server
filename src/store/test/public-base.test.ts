@@ -66,6 +66,8 @@ describe('JSON only', () => {
     await refused(await call('Patient', { headers: { accept: 'application/fhir+xml' } }), 406);
     await refused(await call('Patient?_format=xml'), 406);
     await refused(await call('Patient?_format=application/fhir+xml'), 406);
+    await refused(await call(`Patient?_format=${encodeURIComponent('application/fhir+xml;fhirVersion=4.0')}`), 406);
+    await refused(await call(`Patient?_format=${encodeURIComponent('text/xml; charset=utf-8')}`), 406);
     await refused(await call('Patient', { method: 'POST', headers: { 'content-type': 'application/fhir+xml' }, body: '<Patient xmlns="http://hl7.org/fhir"/>' }), 415);
     for (const accept of ['*/*', 'application/fhir+json; fhirVersion=4.0', 'application/fhir+xml, application/fhir+json;q=0.9', undefined]) {
       const r = await call('Patient', { headers: accept ? { accept } : {} });

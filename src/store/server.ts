@@ -125,8 +125,8 @@ function send(res: ServerResponse, status: number, json: string, headers: Record
 const XML = /^(?:text\/xml|application\/xml|application\/fhir\+xml|xml)$/;
 const mediaTypes = (h: string) => h.split(',').map((t) => t.split(';')[0].trim().toLowerCase()).filter(Boolean);
 const xmlRefusal = (req: IncomingMessage, query: URLSearchParams): 406 | 415 | undefined => {
-  const format = query.get('_format')?.replace(/ /g, '+') ?? null, accept = mediaTypes(req.headers.accept ?? '');
-  if ((format !== null && XML.test(format.toLowerCase())) || (accept.length && accept.every((t) => XML.test(t)))) return 406;
+  const format = mediaTypes(query.get('_format')?.replace(/ /g, '+') ?? '')[0], accept = mediaTypes(req.headers.accept ?? '');
+  if ((format !== undefined && XML.test(format)) || (accept.length && accept.every((t) => XML.test(t)))) return 406;
   return XML.test(mediaTypes(req.headers['content-type'] ?? '')[0] ?? '') ? 415 : undefined;
 };
 
