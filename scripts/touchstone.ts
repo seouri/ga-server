@@ -21,9 +21,8 @@ const server = await serveStore({ file: join(dir, 'store.db'), port: 0, tokenFil
 const port = (server.address() as AddressInfo).port;
 
 const ngrok = spawn(process.env.NGROK_BIN ?? 'ngrok', ['http', `http://127.0.0.1:${port}`, '--url', domain!, '--log', 'stdout', '--request-header-add', `Authorization: Bearer ${storeToken(tokenFile)}`],
-  { stdio: ['ignore', 'inherit', 'pipe'] }); // --log stdout: plain log lines, no full-screen console that would take Ctrl-C
-let lastErr = '', stopping = false;
-ngrok.stderr!.on('data', (d: Buffer) => { process.stderr.write(d); lastErr = d.toString().trim().split('\n').pop() || lastErr; });
+  { stdio: ['ignore', 'inherit', 'inherit'] }); // --log stdout: plain log lines, no full-screen console that would take Ctrl-C
+let stopping = false;
 
 function stop(code: number): void {
   if (stopping) return;
@@ -32,10 +31,10 @@ function stop(code: number): void {
   server.closeAllConnections();
   server.close();
   rmSync(dir, { recursive: true, force: true });
-  if (code) console.error(`ngrok stopped: ${lastErr || 'no message'}`);
+  if (code) console.error('ngrok stopped (its message is above)');
   process.exit(code);
 }
-ngrok.once('error', (e) => { lastErr = e.message; stop(1); });
+ngrok.once('error', (e) => { console.error(e.message); stop(1); });
 ngrok.once('exit', () => stop(1));
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => stop(0));
 console.log(`Touchstone base: https://${domain}/fhir/R4 (Ctrl-C to stop and delete the store)`);

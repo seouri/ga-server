@@ -10,7 +10,7 @@ const FAKE = `#!/usr/bin/env node
 require('node:fs').writeFileSync(process.env.FAKE_NGROK_ARGS, JSON.stringify(process.argv.slice(2)));
 console.log('started tunnel');
 if (process.env.FAKE_NGROK_FAIL === '1') { console.error('ERR_NGROK_TEST bad domain'); process.exit(1); }
-setInterval(() => {}, 1000);
+setInterval(() => { if (process.ppid === 1) process.exit(); }, 200); // orphaned (script SIGKILLed by a failing test): go too
 `;
 
 let dir: string, child: ChildProcess | undefined;
@@ -57,7 +57,7 @@ describe('scripts/touchstone.ts', { timeout: 90_000 }, () => {
     expect(existsSync(f)).toBe(false);
   });
 
-  it('ngrok failing stops the store, deletes the folder, exits 1 and prints ngrok\'s last stderr line', async () => {
+  it('ngrok failing stops the store, deletes the folder, exits 1 and prints ngrok\'s message', async () => {
     const r = run({ TOUCHSTONE_NGROK_DOMAIN: 'example.ngrok-free.app', FAKE_NGROK_FAIL: '1' });
     expect(await r.exited).toBe(1);
     expect(r.out()).toContain('ERR_NGROK_TEST bad domain');
