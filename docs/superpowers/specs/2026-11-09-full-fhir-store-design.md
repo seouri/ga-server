@@ -9,7 +9,7 @@ GA keeps the owner's record in Medplum today. GA's own FHIR store on SQLite (`sr
 "Done" is measured by tests, in three stages **[user]**:
 
 1. **Medplum parity.** Medplum's own record-related tests (version 5.2.14, the one GA runs), ported into GA's side-by-side harness (`tests/integration/store-compat.test.ts` pattern): each scenario runs against Medplum (a throwaway test project, never the owner's record) and a temporary store, and the results must match. Zero differences, except the store's documented "stricter on purpose" cases (spec of the store project, "Differs from Medplum on purpose"), each pinned by a test.
-2. **Touchstone** (AEGIS), the FHIR R4 server suites "Basic" and "Advanced", against a temporary store holding only synthetic data.
+2. **Touchstone** (AEGIS), the FHIR R4 server suite "Basic", against a temporary store holding only synthetic data.
 3. **Inferno US Core** (ONC test kit, run locally in Docker), later, when the Deploy GA project adds SMART sign-in in front of the store.
 
 The switch (a fresh `ga migrate-store` dry run on the owner's record, the owner reads the report, then `--yes`) happens after stage 2; stage 3 does not block it **[user]**.
@@ -25,7 +25,7 @@ The switch (a fresh `ga migrate-store` dry run on the owner's record, the owner 
 ## Goals
 
 - **Stage 1 passes:** every ported Medplum scenario gives the same observable result on both servers (status codes, returned resources and their order where Medplum sorts, totals, bundle links' meaning, OperationOutcome codes), except listed deliberate differences.
-- **Stage 2 passes:** Touchstone FHIR R4 (4.0.1) Basic and Advanced server suites pass against the store, every failure fixed or recorded as not applicable with the reason (for example a feature Touchstone tests that no GA use and no Medplum behaviour requires, if any; the owner reviews that list).
+- **Stage 2 passes:** Touchstone FHIR R4 (4.0.1) Basic server suite passes against the store, every failure fixed or recorded as not applicable with the reason (for example a feature Touchstone tests that no GA use and no Medplum behaviour requires, if any; the owner reviews that list). Advanced is not run: the free (Trial) plan does not include Advanced test scripts, and the owner chose Basic only over a paid plan (2026-11-12), so beyond Basic the claim rests on the stage 1 parity tests.
 - **Unsupported stays loud:** anything still not supported answers with an error, never a wrong answer (existing anti-goal).
 - **Performance and memory hold:** the store stays within the existing 512 MB container budget (store + gateway + sync) and GA's heavy tools stay within the existing speed goals; new features may not slow existing searches.
 

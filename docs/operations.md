@@ -79,7 +79,7 @@ AEGIS Touchstone tests the store's FHIR server from the internet, so a run puts 
 
 1. One time: create a free ngrok account, run `ngrok config add-authtoken <token>`, and claim the free static domain in the ngrok dashboard. Create a free AEGIS Touchstone account and register a test system: FHIR R4 (4.0.1) server, base `https://<your ngrok domain>/fhir/R4`, no security.
 2. Each run: `TOUCHSTONE_NGROK_DOMAIN=<your ngrok domain> node scripts/touchstone.ts`. It starts an empty store with every R4 type in a new temp folder, and ngrok adds that run's access token to each request, so Touchstone needs none.
-3. In Touchstone, run the FHIR4-0-1-Basic and FHIR4-0-1-Advanced suites against that test system. When they finish, press Ctrl-C: ngrok and the store stop and the folder is deleted. Anyone who learns the address during a run can write synthetic data into that throwaway store.
+3. In Touchstone, run the FHIR4-0-1-Basic suite (Advanced needs a paid plan; not run) against that test system. When they finish, press Ctrl-C: ngrok and the store stop and the folder is deleted. Anyone who learns the address during a run can write synthetic data into that throwaway store.
 
 ## Admin app (Medplum only)
 

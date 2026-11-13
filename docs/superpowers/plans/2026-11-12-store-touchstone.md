@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** GA's SQLite store passes AEGIS Touchstone's FHIR R4 (4.0.1) Basic and Advanced server suites (stage 2). Every failure is either fixed or recorded as not applicable, with the owner reviewing that list. Then `SWITCH_READY` turns true in a commit that cites the stage 1 and stage 2 results.
+**Goal:** GA's SQLite store passes AEGIS Touchstone's FHIR R4 (4.0.1) Basic server suite (stage 2; Advanced dropped 2026-11-12, see the spec). Every failure is either fixed or recorded as not applicable, with the owner reviewing that list. Then `SWITCH_READY` turns true in a commit that cites the stage 1 and stage 2 results.
 
 **Architecture:**
 - **One script per run:** `scripts/touchstone.ts` starts a throwaway store with every R4 type in a new temp folder, with no data until Touchstone writes its own synthetic fixtures. It runs `ngrok http` in front of the store, on the owner's free static ngrok domain. ngrok adds the run's bearer token to each request, so Touchstone needs no credentials. Ctrl-C, or either process exiting, stops both and deletes the folder.
