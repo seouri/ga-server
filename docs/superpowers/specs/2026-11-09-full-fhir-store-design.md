@@ -4,7 +4,7 @@ Follows the SQLite store project (`docs/superpowers/specs/2026-11-08-sqlite-stor
 
 ## Intent
 
-GA keeps the owner's record in Medplum today. GA's own FHIR store on SQLite (`src/store`) replaces it only once the store is a full FHIR server **[user]**; `ga migrate-store --yes` is blocked until then (`SWITCH_READY` in `src/migrate-store.ts`). Replacing Medplum is the point, so the first yardstick is Medplum itself; official external test suites follow **[user]**.
+GA keeps the owner's record in Medplum today. GA's own FHIR store on SQLite (`src/store`) replaces it only once the store is a full FHIR server **[user]**; `ga migrate-store --yes` was blocked until then; both stages passed and it switches since 2026-11-13. Replacing Medplum is the point, so the first yardstick is Medplum itself; official external test suites follow **[user]**.
 
 "Done" is measured by tests, in three stages **[user]**:
 
@@ -56,7 +56,7 @@ The switch (a fresh `ga migrate-store` dry run on the owner's record, the owner 
 - **Medplum for the parity harness [user]:** an admin client on the owner's local Medplum, working only in throwaway `ga-test*` projects (no separate Medplum instance). Anti-goal stands: no test reads or writes GA's `Guardian Angel` project; the harness works in one long-lived `ga-test-parity` project (Medplum's admin cannot expunge projects, so a project per run would leak; the existing integration tests reuse `ga-test*` projects for the same reason), deletes every record a run writes, and refuses to run if the target project is not a `ga-test*` one.
 - **GraphQL dependency [user]:** the `graphql` npm package joins the store's allowed imports (boundary test and `src/store/README.md` updated); `@medplum/fhir-router` is still not a dependency (its GraphQL code may be copied with attribution).
 - **Order of work [call]:** search features first (largest test count), then `_summary`/cross-type search/includes, then terminology, then GraphQL, then Touchstone fixes.
-- **Switch gate [call]:** `SWITCH_READY` turns true only after stages 1 and 2 pass, in a commit that cites the two results.
+- **Switch gate [call]:** `SWITCH_READY` turns true only after stages 1 and 2 pass, in a commit that cites the two results. Done 2026-11-13: the gate was deleted outright (no constant left to read).
 
 ## Constraints
 

@@ -131,11 +131,11 @@ Search: the common FHIR search features (all parameter types, prefixes, the modi
 - Binaries are files: no versions or history, and no FHIR JSON form (`securityContext`, a Binary without content); Medplum keeps a Binary as a versioned resource.
 - No login, users, projects or access policies: one bearer token; meant for loopback or a private network only, not as a public FHIR server.
 
-## Next phase: full FHIR spec support
+## Not supported
 
-Not supported yet; each answers with an error (400, or 404/405 for an unknown route) and an OperationOutcome naming it. Plan 4 owns the rest:
+Full FHIR spec support is done: Medplum parity (the host repository's `docs/superpowers/spikes/2026-11-12-stage1-result.md`) and AEGIS Touchstone FHIR4-0-1-Basic, JSON (`docs/superpowers/spikes/2026-11-13-touchstone-run-3.md`). These stay out by decision; each answers with an error (400, or 404/405 for an unknown route) and an OperationOutcome naming it:
 
-- Plan 4 decides: `_text`, `_content`, `_contained`, special search parameters, `_include=*` (Medplum 5.2.14 refuses it too), `_filter` operators `ew` and `po` (Medplum's parser refuses both: `Invalid operator: ew`), Binary as FHIR JSON and its history, date search values below day precision (`2024`, `2024-05`) and comma lists of dates (400, as Medplum without its `range-search` project feature), and every other operation besides `$validate` and `Patient/$everything` (`$export`, `$graph`, `$match`, `Appointment/$book`, ... : the host repository's parity inventory of Medplum's tests lists them).
+- `_text`, `_content`, `_contained`, special search parameters, `_include=*` (Medplum 5.2.14 refuses it too), `_filter` operators `ew` and `po` (Medplum's parser refuses both: `Invalid operator: ew`), Binary as FHIR JSON and its history, date search values below day precision (`2024`, `2024-05`) and comma lists of dates (400, as Medplum without its `range-search` project feature), and every other operation besides `$validate` and `Patient/$everything` (`$export`, `$graph`, `$match`, `Appointment/$book`, ... : the host repository's parity inventory of Medplum's tests lists them).
 - FHIR R4 only (the definitions ship R4); one patient-compartment definition (Patient).
 
 Supported but slow on large results: `_sort` by a parameter that is not a date, `_id` or `_lastUpdated` aggregates index rows per candidate instead of walking a sort index.

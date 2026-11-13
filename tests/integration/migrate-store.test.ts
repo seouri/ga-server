@@ -68,7 +68,7 @@ test.skipIf(saved === 'sqlite')('migrate-store copies the record, verifies it, a
     const file = join(tmp, 'a', 'ga.db'), reportFile = join(tmp, 'a', 'report.json');
     const { s, calls } = fakeServices();
     const lines: string[] = [];
-    const { report, switched } = await migrateStore({ file, configFile: cfgFile, reportFile, yes: true, allowSwitch: true, servicesStopped: false, services: s, cfg, log: (l) => lines.push(l) });
+    const { report, switched } = await migrateStore({ file, configFile: cfgFile, reportFile, yes: true, servicesStopped: false, services: s, cfg, log: (l) => lines.push(l) });
     expect(report.gate?.problems, lines.join('\n')).toEqual([]);
     expect(switched).toBe(true);
     expect(JSON.parse(readFileSync(cfgFile, 'utf8'))).toEqual({ ...cfg, store: 'sqlite' });
@@ -112,7 +112,7 @@ test.skipIf(saved === 'sqlite')('migrate-store copies the record, verifies it, a
     const before = readFileSync(cfgFile, 'utf8');
     const cond = seeded.find((r) => r.resourceType === 'Condition')!;
     const bad = await migrateStore({
-      file: join(tmp, 'b', 'ga.db'), configFile: cfgFile, reportFile: join(tmp, 'b', 'report.json'), yes: true, allowSwitch: true, servicesStopped: false, services: fakeServices().s, cfg, log: () => undefined,
+      file: join(tmp, 'b', 'ga.db'), configFile: cfgFile, reportFile: join(tmp, 'b', 'report.json'), yes: true, servicesStopped: false, services: fakeServices().s, cfg, log: () => undefined,
       hooks: { afterCopy: (st) => {
         const r = st.read('Condition', cond.id!)!;
         st.db.prepare('update resources set json = ? where type = ? and id = ?').run(JSON.stringify({ ...r, meta: { ...r.meta, compartment: [{ reference: 'Patient/someone-else' }] } }), 'Condition', cond.id!);

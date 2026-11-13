@@ -4,14 +4,14 @@ Back to the [README](../README.md).
 
 ## Where data lives
 
-GA keeps your record in Medplum, a FHIR server with Postgres, which `./setup.sh` sets up. GA's own store, a SQLite file served by the `ga-store` service, is in development and **not yet for use**: GA switches to it once it supports the full FHIR spec ([GA's own store](#gas-own-store-not-yet-for-use) below). Until then `ga-store` does not run on a default install (it is in the `sqlite` compose profile).
+GA keeps your record in Medplum, a FHIR server with Postgres, which `./setup.sh` sets up. GA's own store, a SQLite file served by the `ga-store` service, is ready to replace it: `ga migrate-store` moves your record there ([GA's own store](#gas-own-store) below). Until you switch, `ga-store` does not run on a default install (it is in the `sqlite` compose profile).
 
 | What | Where |
 |---|---|
 | Health records (FHIR database) | Docker volume `ga-server_ga-postgres` |
 | Stored files (PDFs, notes, export archives) | Docker volume `ga-server_ga-binary` |
 | Config, admin password, client secret | `.ga/config.json` (gitignored, mode 0600) |
-| GA's own store (not yet for use): records, stored files, access token | `.ga/store/ga.db`, `.ga/store/binary/`, `.ga/store/token` |
+| GA's own store: records, stored files, access token | `.ga/store/ga.db`, `.ga/store/binary/`, `.ga/store/token` |
 | Portal signing key, client ID, sources, encrypted tokens | `.ga/smart/` |
 | Shares and their encrypted link tokens | `.ga/share/` |
 | Chat-app uploads (kept 24 hours) and import jobs | `.ga/gateway/uploads/`, `.ga/gateway/imports/<id>/` |
@@ -67,11 +67,11 @@ Then delete the repo folder, which includes `.ga/` with your keys and tokens (an
 
 Run `node src/cli.ts concepts apply` after an upgrade. The learned maps are in GA's record, so backup and restore cover them. Details: [One test, one name](concepts.md).
 
-## GA's own store (not yet for use)
+## GA's own store
 
-GA switches from Medplum to its own store once that store supports the full FHIR spec (docs/superpowers/specs/2026-11-08-sqlite-store-design.md, "Next phase"). Until then `ga migrate-store --yes` refuses to switch. The dry run works: `ga migrate-store` (CLI only) stops `ga-sync`, `ga-gateway` and `ga-store`, copies your record from Medplum into `.ga/store/ga.db`, checks it (every record's version and patient, every stored file, and GA's read tools answering the same on both), writes a report of counts (no record contents) to `.ga/store/migrate-report.json` and starts `ga-sync` and `ga-gateway` again, still on Medplum (if it cannot stop or start them, it prints the command; then run it with `--services-stopped`). Medplum is only read. To run it again, move `.ga/store/ga.db` (and `ga.db-wal`, `ga.db-shm`, `binary/`) aside first.
+GA's own store supports the full FHIR spec (checked against Medplum and the AEGIS Touchstone basic suite; docs/superpowers/specs/2026-11-08-sqlite-store-design.md, "Next phase"). Switching is your step. First the dry run: `ga migrate-store` (CLI only) stops `ga-sync`, `ga-gateway` and `ga-store`, copies your record from Medplum into `.ga/store/ga.db`, checks it (every record's version and patient, every stored file, and GA's read tools answering the same on both), writes a report of counts (no record contents) to `.ga/store/migrate-report.json` and starts `ga-sync` and `ga-gateway` again, still on Medplum (if it cannot stop or start them, it prints the command; then run it with `--services-stopped`). Medplum is only read. To run it again, move `.ga/store/ga.db` (and `ga.db-wal`, `ga.db-shm`, `binary/`) aside first. When the report checks out, move those aside once more and run `ga migrate-store --yes`: it copies and checks again and, only if everything matches, switches `.ga/config.json` to the store.
 
-GA's own store answers the FHIR requests GA and other FHIR clients make (read, search, create, update, patch, delete, history, batches, `Patient/$everything`). Some FHIR features are not supported yet and give an error instead of an answer: `_summary=true`/`data`/`text`, composite and special search parameters, the `:above`, `:below`, `:in`, `:not-in` and `:of-type` modifiers, chains more than one level deep, `_contained`, `_text`, `_content`, iterating includes, GraphQL, terminology operations and other operations. Where it differs from Medplum it refuses rather than guesses: a transaction is all or nothing, a reference to an undefined `urn:uuid` is an error, a deleted record can't be updated back, and a conditional update or delete needs a real search criterion.
+GA's own store answers the FHIR requests GA and other FHIR clients make: read, search (with includes, chains, `_filter` and terminology modifiers), create, update, patch, delete, history, batches and transactions, GraphQL, terminology operations and `Patient/$everything`. It speaks JSON only. What it leaves out, and where it differs from Medplum on purpose (a transaction is all or nothing, Binaries are files without versions), is listed in `src/store/README.md`; each unsupported feature gives an error, never a wrong answer.
 
 ### Touchstone run (testing the store)
 

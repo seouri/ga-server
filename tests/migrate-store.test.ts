@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
-import { type MigrateReport, SWITCH_READY, SWITCH_REFUSED, copyRecord, gate, migrateStore, switchConfig } from '../src/migrate-store.ts';
+import { type MigrateReport, copyRecord, gate, migrateStore, switchConfig } from '../src/migrate-store.ts';
 import type { MedplumClient } from '@medplum/core';
 import { statSync } from 'node:fs';
 import { Store } from '../src/store/store.ts';
@@ -176,32 +176,13 @@ test('migrate-store refuses without stopped services: prints the commands, touch
   const lines: string[] = [];
   try {
     await expect(migrateStore({
-      file: join(dir, 'ga.db'), configFile: cfgFile, reportFile: join(dir, 'report.json'), yes: true, allowSwitch: true, servicesStopped: false,
+      file: join(dir, 'ga.db'), configFile: cfgFile, reportFile: join(dir, 'report.json'), yes: true, servicesStopped: false,
       services: { stop: async () => { throw new Error('docker: command not found'); }, start: async () => undefined, commands: { stop: 'docker compose stop ga-sync ga-gateway', start: () => 'docker compose up -d' } },
       cfg: { patientId: 'p', baseUrl: 'http://127.0.0.1:1/', clientId: 'c', clientSecret: 's' }, log: (s) => lines.push(s),
     })).rejects.toThrow('--services-stopped');
     expect(lines.join('\n')).toContain('docker compose stop ga-sync ga-gateway');
     expect(readFileSync(cfgFile, 'utf8')).toBe('{"patientId":"p"}');
     expect(existsSync(join(dir, 'ga.db'))).toBe(false); // ga-store still runs: the file is opened only after the services stop
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('migrate-store --yes refuses to switch until full FHIR spec support: nothing stopped, opened or written', async () => {
-  expect(SWITCH_READY).toBe(false);
-  const dir = mkdtempSync(join(tmpdir(), 'ga-mig-'));
-  const cfgFile = join(dir, 'config.json');
-  writeFileSync(cfgFile, '{"patientId":"p"}');
-  let stopped = false;
-  try {
-    await expect(migrateStore({
-      file: join(dir, 'ga.db'), configFile: cfgFile, reportFile: join(dir, 'report.json'), yes: true, servicesStopped: false,
-      services: { stop: async () => { stopped = true; }, start: async () => undefined, commands: { stop: 's', start: () => 'u' } },
-      cfg: { patientId: 'p', baseUrl: 'http://127.0.0.1:1/', clientId: 'c', clientSecret: 's' }, log: () => undefined,
-    })).rejects.toThrow(SWITCH_REFUSED);
-    expect(SWITCH_REFUSED).toContain('Next phase');
-    expect(stopped).toBe(false);
-    expect(readFileSync(cfgFile, 'utf8')).toBe('{"patientId":"p"}');
-    expect(existsSync(join(dir, 'ga.db'))).toBe(false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -221,7 +202,7 @@ test('migrate-store --services-stopped refuses while a store still answers, befo
   const dir = mkdtempSync(join(tmpdir(), 'ga-mig-'));
   try {
     await expect(migrateStore({
-      file: join(dir, 'ga.db'), configFile: join(dir, 'config.json'), reportFile: join(dir, 'report.json'), yes: true, allowSwitch: true, servicesStopped: true,
+      file: join(dir, 'ga.db'), configFile: join(dir, 'config.json'), reportFile: join(dir, 'report.json'), yes: true, servicesStopped: true,
       services: { stop: async () => undefined, start: async () => undefined, commands: { stop: 's', start: () => 'u' } },
       cfg: { patientId: 'p', baseUrl: 'http://127.0.0.1:1/', clientId: 'c', clientSecret: 's' }, log: () => undefined, storeUp: async () => true,
     })).rejects.toThrow('ga-store is still running');
@@ -238,7 +219,7 @@ test('migrate-store refuses a target file that already holds records', async () 
   let stopped = false;
   try {
     await expect(migrateStore({
-      file, configFile: join(dir, 'config.json'), reportFile: join(dir, 'report.json'), yes: true, allowSwitch: true, servicesStopped: true,
+      file, configFile: join(dir, 'config.json'), reportFile: join(dir, 'report.json'), yes: true, servicesStopped: true,
       services: { stop: async () => { stopped = true; }, start: async () => undefined, commands: { stop: 's', start: () => 'u' } },
       cfg: { patientId: 'p', baseUrl: 'http://127.0.0.1:1/', clientId: 'c', clientSecret: 's' }, log: () => undefined, storeUp: async () => false,
     })).rejects.toThrow('already holds records');
@@ -248,7 +229,7 @@ test('migrate-store refuses a target file that already holds records', async () 
 
 // A stand-in for Medplum: its token endpoint, and every FHIR request forwarded to a second, empty store server (so both sides
 // answer alike and the gate passes). The whole dry run, no docker.
-test('migrate-store dry run while the switch is gated: copies and checks, prints the gated closing line, never switches', async () => {
+test('migrate-store dry run: copies and checks, tells how to switch, never switches', async () => {
   const { createServer } = await import('node:http');
   const backing = await tempStore();
   const medplum = createServer(async (req, res) => {
@@ -272,8 +253,7 @@ test('migrate-store dry run while the switch is gated: copies and checks, prints
     });
     expect(switched).toBe(false);
     expect(report.gate?.pass).toBe(true);
-    expect(lines.at(-1)).toBe(`The copy checks out; GA stays on Medplum. ${SWITCH_REFUSED}.`);
-    expect(lines.join('\n')).not.toContain('--yes');
+    expect(lines.at(-1)).toBe(`The copy checks out; GA stays on Medplum. Read the report, then move ${join(dir, 'store', 'ga.db')} aside and run ga migrate-store --yes to switch.`);
     expect(calls).toEqual(['stop', 'start:false']);
     expect(readFileSync(cfgFile, 'utf8')).toBe('{"patientId":"p"}');
   } finally {

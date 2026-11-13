@@ -1,6 +1,6 @@
 // `ga` CLI against a store (or Medplum) that is not running: one line, exit 1, never a stack trace.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,10 +68,13 @@ test('ga migrate-store --file needs a path, not another flag', () => {
   }
 });
 
-test('ga migrate-store --yes refuses to switch before touching services (full FHIR spec support first)', () => {
-  const r = cli({ GA_STORE: 'medplum' }, 'migrate-store', '--yes', '--file', join(dir, 'x.db'));
-  expect(r.stderr).toContain('The SQLite store switches once full FHIR spec support is done');
+// --services-stopped and dead ports only: without it the command runs the real `docker compose stop` on the owner's install.
+test('ga migrate-store --yes goes ahead to Medplum and, with Medplum down, switches nothing', () => {
+  const before = readFileSync(join(dir, 'config.json'), 'utf8');
+  const r = cli({ GA_STORE: 'medplum', GA_STORE_URL: DOWN }, 'migrate-store', '--yes', '--services-stopped', '--file', join(dir, 'x.db'));
+  expect(r.stdout).toContain('--services-stopped: not stopping');
   expect(r.status).toBe(1);
+  expect(readFileSync(join(dir, 'config.json'), 'utf8')).toBe(before);
 });
 
 test('fhir-export import needs --fhir-base', () => {

@@ -142,12 +142,7 @@ export type MigrateOptions = {
   log?: (s: string) => void;
   hooks?: { afterCopy?: (store: Store) => void }; // tests: tamper with the copy before it is checked
   storeUp?: () => Promise<boolean>; // default: the configured store answers /healthz
-  allowSwitch?: boolean; // tests and development: --yes switches even while SWITCH_READY is false
 };
-
-// --yes is refused until the store has full FHIR spec support (owner's decision): the dry run still copies, checks and reports.
-export const SWITCH_READY = false;
-export const SWITCH_REFUSED = 'The SQLite store switches once full FHIR spec support is done (docs/superpowers/specs/2026-11-08-sqlite-store-design.md, Next phase)';
 
 // Whether a store server answers at GA's store URL (any status: something holds the port, likely ga-store with the file open).
 async function storeAnswers(cfg: GaConfig): Promise<boolean> {
@@ -160,7 +155,6 @@ export async function migrateStore(o: MigrateOptions): Promise<{ report: Migrate
   if (storeKind(o.cfg) === 'sqlite') throw new GaError('GA already runs on its own store: nothing to migrate');
   const { baseUrl, clientId, clientSecret } = o.cfg;
   if (!baseUrl || !clientId || !clientSecret) throw new GaError('migrate-store reads from Medplum: this config has no Medplum login');
-  if (o.yes && !(o.allowSwitch ?? SWITCH_READY)) throw new GaError(SWITCH_REFUSED);
   let store: Store | undefined;
   let switched = false, stopped = false;
   try {
@@ -239,8 +233,7 @@ export async function migrateStore(o: MigrateOptions): Promise<{ report: Migrate
       `${sum(report.historyVersions)} history versions, ${report.binaries.copied} Binaries. Replay: ${eq} equal, ${allowed} allowed differences, ` +
       `${report.replay.length - eq - allowed} unexplained. Report: ${o.reportFile}`);
     if (problems.length) log(`Not switched:\n${problems.map((p) => `  - ${p}`).join('\n')}\nGA stays on Medplum. To try again, move ${o.file} aside first.`);
-    else if (!o.yes) log(o.allowSwitch ?? SWITCH_READY ? `The copy checks out; GA stays on Medplum. Read the report, then move ${o.file} aside and run ga migrate-store --yes to switch.`
-      : `The copy checks out; GA stays on Medplum. ${SWITCH_REFUSED}.`);
+    else if (!o.yes) log(`The copy checks out; GA stays on Medplum. Read the report, then move ${o.file} aside and run ga migrate-store --yes to switch.`);
     if (o.yes && !problems.length) {
       switchConfig(o.configFile);
       switched = report.switched = true;
