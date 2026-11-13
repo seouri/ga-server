@@ -291,6 +291,11 @@ function dispatch(store: Store, r: Req): Answer {
     const res = r.body as Resource;
     if (res?.resourceType !== type) throw new HttpError(400, 'Incorrect resource type'); // Medplum's texts
     if (res.id !== id) throw new HttpError(400, 'Incorrect resource ID');
+    // updateCreate: a new or deleted id is created with that id (If-Match needs a current version, so it stays 404/410)
+    if (!r.ifMatch && !store.readRow(type, id)) {
+      if (!/^[A-Za-z0-9.-]{1,64}$/.test(id)) throw new HttpError(400, 'Invalid id'); // R4 id; Medplum's text
+      return written(store.create(resolveRefs(store, res), undefined, id).resource, 201);
+    }
     return written(store.update(resolveRefs(store, res), r.ifMatch), 200);
   }
   if (method === 'PATCH') return written(patch(store, type, id, r), 200);
@@ -562,7 +567,7 @@ function capability(): string {
       resource: storedTypes().map((type) => type === 'Binary'
         ? { type, interaction: ['read', 'create', 'update', 'delete'].map((code) => ({ code })), versioning: 'no-version', readHistory: false, updateCreate: false }
         : {
-          type, interaction: versioned.map((code) => ({ code })), versioning: 'versioned', readHistory: true, updateCreate: false,
+          type, interaction: versioned.map((code) => ({ code })), versioning: 'versioned', readHistory: true, updateCreate: true,
           conditionalCreate: true, conditionalUpdate: true, conditionalDelete: 'single',
           searchParam: Object.values(getSearchParameters(type) ?? {}).filter((p) => p.type !== 'special' && (p.type !== 'composite' || !!components(type, p))).map((p) => ({ name: p.code, type: p.type })),
           ...(type === 'Patient' && { operation: [{ name: 'everything', definition: 'http://hl7.org/fhir/OperationDefinition/Patient-everything' }] }),

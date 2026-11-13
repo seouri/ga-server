@@ -357,8 +357,8 @@ describe.skipIf(SQLITE)('Medplum fhir-router batch.test.ts (parity)', () => {
     expect(r.map((e) => e.status)).toEqual(['201', '201', '201', '201']);
   }));
 
-  // Medplum's in-memory repository creates ServiceRequest/12345 by the PUT and takes an empty code. Neither server creates by
-  // PUT (Medplum's server answers 404 for a new UUID id, 400 for 12345), so here the ServiceRequest exists first and the report
+  // Medplum's in-memory repository creates ServiceRequest/12345 by the PUT and takes an empty code. Medplum's server does not
+  // create by PUT (404 for a new UUID id, 400 for 12345; the store creates, README: updateCreate), so here the ServiceRequest exists first and the report
   // has a code: both servers run the rewrite of the PUT entry's fullUrl, and the PUT succeeds.
   test('Batch › Local reference resolution for update [fhir-router/src/batch.test.ts]', () => same(sides, async (s) => {
     const { id } = await s.create({ resourceType: 'ServiceRequest', intent: 'order', status: 'draft', subject: { display: 'Test Patient' } });
