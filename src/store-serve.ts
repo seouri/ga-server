@@ -8,7 +8,8 @@ import { IndexFormatError } from './store/store.ts';
 
 export { GA_STORE_TYPES }; // defined in store-types.ts, which ga setup imports without loading the store
 
-export const gaStoreOptions = () => ({ ...storeServeOptions(), maxBinaryBytes: MAX_UPLOAD, types: GA_STORE_TYPES });
+// metaCompartment: sharing checks each record's meta.compartment (share/scope.ts), as it does on Medplum.
+export const gaStoreOptions = () => ({ ...storeServeOptions(), maxBinaryBytes: MAX_UPLOAD, types: GA_STORE_TYPES, metaCompartment: true });
 
 // An index-format refusal names GA's way to rebuild the file.
 export const gaStoreError = (e: unknown): unknown =>

@@ -339,7 +339,7 @@ describe('store server: Medplum-compatible routes', () => {
     expect(o.encounter.reference).toBe(`Encounter/${enc.id}`);
     expect(o.code).toEqual({ coding: [{ system: 'urn:oid:1.2.3.4', code: 'c' }], text: `see Encounter/${enc.id}` });
     expect(o.performer[0].reference).toBe(`Practitioner/${pr.id}`);
-    expect(o.meta.compartment).toEqual([{ reference: `Patient/${pat.id}` }]);
+    expect(o.meta.compartment).toBeUndefined(); // kept in storage only (README)
     expect((await call('GET', `Observation?_compartment=Patient/${pat.id}`)).json.entry).toHaveLength(1);
   });
 
@@ -354,7 +354,7 @@ describe('store server: Medplum-compatible routes', () => {
       expect(r.json.entry.map((e: BundleEntry) => e.response!.status)).toEqual(['201', status]);
       const [o, pat] = r.json.entry.map((e: BundleEntry) => e.resource);
       expect(o.subject).toEqual(P(pat.id));
-      expect(o.meta.compartment).toEqual([P(pat.id)]);
+      expect((await call('GET', `Observation?_compartment=Patient/${pat.id}&_id=${o.id}`)).json.entry).toHaveLength(1); // meta.compartment stays out of responses
     }
     expect((await call('GET', 'Patient?identifier=s|v')).json.entry).toHaveLength(1);
     expect(await count(`&subject=Patient/${(await call('GET', 'Patient?identifier=s|v')).json.entry[0].resource.id}`)).toBe(2);
@@ -410,7 +410,7 @@ describe('store server: Medplum-compatible routes', () => {
     for (let i = 0; i < 2; i++) await call('POST', 'Practitioner', { resourceType: 'Practitioner', identifier: [{ system: 's', value: 'dup' }] });
     const o = await call('POST', 'Observation', ob({ subject: { reference: 'Patient?identifier=s|one' } }));
     expect(o.json.subject).toEqual(P(p.id));
-    expect(o.json.meta.compartment).toEqual([P(p.id)]);
+    expect((await call('GET', `Observation?_compartment=Patient/${p.id}&_id=${o.json.id}`)).json.entry).toHaveLength(1); // meta.compartment stays out of responses
     const t = await tx('transaction', [{ resource: ob({ subject: { reference: `Patient?_id=${p.id}` } }), request: { method: 'POST', url: 'Observation' } }]);
     expect(t.json.entry[0].resource.subject).toEqual(P(p.id));
     const none = await call('POST', 'Observation', ob({ subject: { reference: 'Patient?identifier=s|none' } }));
@@ -924,7 +924,7 @@ describe('store server: Medplum-compatible routes', () => {
     ]);
     const pid = r.json.entry[1].resource.id;
     expect(r.json.entry[0].resource.subject).toEqual(P(pid));
-    expect(r.json.entry[0].resource.meta.compartment).toEqual([P(pid)]);
+    expect((await call('GET', `Observation?_compartment=Patient/${pid}&_id=${o.id}`)).json.entry).toHaveLength(1); // meta.compartment stays out of responses
     const dangling = await tx('transaction', [{ request: { method: 'PATCH', url: `Observation/${o.id}` }, resource: bin([{ op: 'replace', path: '/subject/reference', value: 'urn:uuid:77777777-7777-4777-8777-777777777777' }]) }]);
     expect(dangling.status).toBe(400);
     const plain = await call('PATCH', `Observation/${o.id}`, [{ op: 'add', path: '/performer', value: [{ reference: 'urn:uuid:77777777-7777-4777-8777-777777777777' }] }], { 'content-type': 'application/json-patch+json' });

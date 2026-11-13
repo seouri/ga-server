@@ -84,6 +84,7 @@ function parse(text: string): any {
 // types: the resource types the store accepts (default every R4 resource type).
 export type ServeOptions = { file: string; host?: string; port: number; tokenFile: string; maxBinaryBytes?: number; types?: readonly string[]; terminology?: readonly string[];
   graphqlIntrospection?: boolean; // $graphql schema queries (__schema, __type): off by default, as Medplum
+  metaCompartment?: boolean; // send meta.compartment (a Medplum field, not R4) in responses; off by default
   publicBase?: string }; // the URL clients reach the store at (behind a proxy or tunnel), for links, fullUrls and Location; default: from the Host header
 
 export async function serveStore(opts: ServeOptions): Promise<Server> {
@@ -96,7 +97,7 @@ export async function serveStore(opts: ServeOptions): Promise<Server> {
     if (req.method === 'GET' && req.url === '/healthz') { req.resume(); res.writeHead(token && store ? 200 : 503, { 'content-length': 0 }).end(); return; }
     const given = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
     if (!token || !store || !given || !timingSafeEqual(token, createHash('sha256').update(given).digest())) { req.resume(); res.writeHead(401, { 'content-length': 0 }).end(); return; }
-    handle(store, binaryLimit, opts.publicBase, req, res).catch((e) => {
+    handle(store, binaryLimit, opts, req, res).catch((e) => {
       const status = e instanceof HttpError ? e.status : e instanceof StoreError ? e.status : 500;
       if (status === 500) console.error('store server:', e);
       const text = status === 500 ? 'Internal error' : (e as Error).message;
@@ -117,6 +118,11 @@ export async function serveStore(opts: ServeOptions): Promise<Server> {
   return server;
 }
 
+// meta.compartment is Medplum's, not R4 (Touchstone's validator refuses it): kept in storage for _compartment and
+// $everything, left out of responses unless ServeOptions.metaCompartment. Stored JSON is compact and write() puts it last in meta, after versionId and
+// lastUpdated; a quote inside a string value is escaped, so this matches only the key.
+const META_COMPARTMENT = /,"compartment":\[(?:\{"reference":"[^"\\]*"\},?)*\]/g;
+
 function send(res: ServerResponse, status: number, json: string, headers: Record<string, string> = {}): void {
   res.writeHead(status, { 'content-type': 'application/fhir+json; charset=utf-8', 'content-length': Buffer.byteLength(json), ...headers }).end(json);
 }
@@ -130,7 +136,7 @@ const xmlRefusal = (req: IncomingMessage, query: URLSearchParams): 406 | 415 | u
   return XML.test(mediaTypes(req.headers['content-type'] ?? '')[0] ?? '') ? 415 : undefined;
 };
 
-async function handle(store: Store, binaryLimit: number, publicBase: string | undefined, req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function handle(store: Store, binaryLimit: number, { publicBase, metaCompartment }: ServeOptions, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://store');
   if (url.pathname !== '/fhir/R4' && !url.pathname.startsWith('/fhir/R4/')) throw new HttpError(404, `Not found: ${url.pathname}`);
   const base = publicBase ?? `http://${req.headers.host || `127.0.0.1:${req.socket.localPort}`}/`; // next links and fullUrls point where the client reached us
@@ -193,6 +199,7 @@ async function handle(store: Store, binaryLimit: number, publicBase: string | un
     if (a.status === 201) h.location = `${base}fhir/R4/${a.row.type}/${a.row.id}`;
   }
   let out = a.json ?? JSON.stringify(a.outcome ?? OK);
+  if (!metaCompartment) out = out.replace(META_COMPARTMENT, '');
   if (a.status < 300 && /\breturn=minimal\b/.test(header(req, 'prefer') ?? '')) out = ''; // as Medplum, on reads too
   else if (query.get('_pretty') === 'true') out = JSON.stringify(JSON.parse(out), undefined, 2);
   send(res, a.status, out, { ...h, ...a.headers });

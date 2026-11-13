@@ -49,4 +49,30 @@ describe('Touchstone Basic', () => {
     const cs = (await (await call('metadata')).json()) as { rest: { resource: { type: string; updateCreate?: boolean }[] }[] };
     expect(cs.rest[0].resource.find((r) => r.type === 'Practitioner')?.updateCreate).toBe(true);
   });
+
+  it('responses leave out meta.compartment (a Medplum field, not R4); _compartment search still works', async () => {
+    const p = (await (await call('Patient', { method: 'POST', body: JSON.stringify({ resourceType: 'Patient' }) })).json()) as { id: string; meta: object };
+    const o = await call('Observation', { method: 'POST', body: JSON.stringify({ resourceType: 'Observation', status: 'final', code: { text: 'x' }, subject: { reference: `Patient/${p.id}` } }) });
+    const oid = ((await o.clone().json()) as { id: string }).id;
+    const bodies = [JSON.stringify(p), await o.text()];
+    for (const path of [`Observation/${oid}`, `Observation/${oid}/_history`, `Observation?_compartment=Patient/${p.id}`, `Patient/${p.id}/$everything`])
+      bodies.push(await (await call(path)).text());
+    for (const b of bodies) expect(b).not.toContain('"compartment"');
+    expect(JSON.parse(bodies[4]).entry.map((e: { resource: { id: string } }) => e.resource.id)).toEqual([oid]);
+  });
+
+  it('metaCompartment: true keeps meta.compartment in responses (for an embedding app that reads it)', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'store-ts-mc-'));
+    const s2 = await serveStore({ terminology: [], file: join(d, 'store.db'), port: 0, tokenFile: join(d, 'token'), metaCompartment: true });
+    try {
+      const r = await fetch(`http://127.0.0.1:${(s2.address() as AddressInfo).port}/fhir/R4/Patient`, { method: 'POST',
+        headers: { authorization: `Bearer ${readFileSync(join(d, 'token'), 'utf8').trim()}`, 'content-type': 'application/fhir+json' }, body: JSON.stringify({ resourceType: 'Patient' }) });
+      const p = (await r.json()) as { id: string; meta: { compartment?: unknown } };
+      expect(p.meta.compartment).toEqual([{ reference: `Patient/${p.id}` }]);
+    } finally {
+      s2.closeAllConnections();
+      await new Promise((ok) => s2.close(ok));
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
 });

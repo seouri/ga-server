@@ -216,7 +216,7 @@ export async function migrateStore(o: MigrateOptions): Promise<{ report: Migrate
 
     // Replay through the store server, as GA will use it (a private token, a free port).
     const tmp = mkdtempSync(join(tmpdir(), 'ga-migrate-'));
-    const server = await serveStore({ file: o.file, host: '127.0.0.1', port: 0, tokenFile: join(tmp, 'token'), types: GA_STORE_TYPES });
+    const server = await serveStore({ file: o.file, host: '127.0.0.1', port: 0, tokenFile: join(tmp, 'token'), types: GA_STORE_TYPES, metaCompartment: true }); // as ga-store serves
     try {
       const token = readFileSync(join(tmp, 'token'), 'utf8').trim();
       const local = new MedplumClient({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, fetch: guard(bearer(token), mstate), storage: new ClientStorage(new MemoryStorage()), cacheTime: 0 });

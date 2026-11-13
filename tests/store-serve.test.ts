@@ -26,7 +26,7 @@ describe('ga store serve options', () => {
   });
 
   it('ga store serve passes GA\'s upload limit and GA\'s resource types to the store', () => {
-    expect(gaStoreOptions()).toMatchObject({ maxBinaryBytes: MAX_UPLOAD, types: GA_STORE_TYPES });
+    expect(gaStoreOptions()).toMatchObject({ maxBinaryBytes: MAX_UPLOAD, types: GA_STORE_TYPES, metaCompartment: true }); // sharing checks it (share/scope.ts)
     expect(GA_STORE_TYPES).toEqual(expect.arrayContaining([...PATIENT_COMPARTMENT, 'Patient', 'Binary', 'Endpoint', 'Basic', 'ConceptMap']));
     // What GA may touch on Medplum (ga setup's access policy) is what its store keeps: a migration copies every type.
     expect(new Set(ACCESS_POLICY.resource!.map((r) => r.resourceType))).toEqual(new Set(GA_STORE_TYPES));

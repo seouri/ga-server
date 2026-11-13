@@ -13,7 +13,7 @@ if (process.env.GA_STORE === 'sqlite') {
   let child: ChildProcess;
   const serve = `const { serveStore } = await import(${JSON.stringify(new URL('../../src/store/server.ts', import.meta.url).href)});
     const { GA_STORE_TYPES } = await import(${JSON.stringify(new URL('../../src/store-serve.ts', import.meta.url).href)});
-    const s = await serveStore({ file: process.argv[1], port: 0, tokenFile: process.argv[2], types: GA_STORE_TYPES }); console.log(s.address().port);
+    const s = await serveStore({ file: process.argv[1], port: 0, tokenFile: process.argv[2], types: GA_STORE_TYPES, metaCompartment: true }); // as gaStoreOptions console.log(s.address().port);
     process.stdin.on('end', () => process.exit(0)).resume();`; // exits with the test worker, even one that is killed
   beforeAll(async () => {
     child = spawn(process.execPath, ['--input-type=module', '-e', serve, join(dir, 'store', 'ga.db'), join(dir, 'store', 'token')], { stdio: ['pipe', 'pipe', 'inherit'] });
