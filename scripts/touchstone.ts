@@ -20,7 +20,7 @@ const tokenFile = join(dir, 'token');
 const server = await serveStore({ file: join(dir, 'store.db'), port: 0, tokenFile, publicBase: `https://${domain}/`, graphqlIntrospection: true });
 const port = (server.address() as AddressInfo).port;
 
-const ngrok = spawn(process.env.NGROK_BIN ?? 'ngrok', ['http', String(port), '--url', domain!, '--log', 'stdout', '--request-header-add', `Authorization: Bearer ${storeToken(tokenFile)}`],
+const ngrok = spawn(process.env.NGROK_BIN ?? 'ngrok', ['http', `http://127.0.0.1:${port}`, '--url', domain!, '--log', 'stdout', '--request-header-add', `Authorization: Bearer ${storeToken(tokenFile)}`],
   { stdio: ['ignore', 'inherit', 'pipe'] }); // --log stdout: plain log lines, no full-screen console that would take Ctrl-C
 let lastErr = '', stopping = false;
 ngrok.stderr!.on('data', (d: Buffer) => { process.stderr.write(d); lastErr = d.toString().trim().split('\n').pop() || lastErr; });

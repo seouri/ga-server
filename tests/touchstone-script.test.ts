@@ -41,10 +41,11 @@ describe('scripts/touchstone.ts', { timeout: 90_000 }, () => {
     const r = run({ TOUCHSTONE_NGROK_DOMAIN: 'example.ngrok-free.app' });
     await until(() => existsSync(r.argsFile) && /Touchstone base: https:\/\/example\.ngrok-free\.app\/fhir\/R4/.test(r.out()));
     const args: string[] = JSON.parse(readFileSync(r.argsFile, 'utf8'));
-    expect(args.slice(0, 1)).toEqual(['http']);
+    expect(args[0]).toBe('http');
+    expect(args[1]).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/); // not a bare port: ngrok dials "localhost", which can be ::1 where the store isn't listening (502)
     expect(args.slice(2)).toEqual(['--url', 'example.ngrok-free.app', '--log', 'stdout', '--request-header-add', expect.stringMatching(/^Authorization: Bearer \S{20,}$/)]);
     const token = args[7].slice('Authorization: Bearer '.length);
-    const m = await fetch(`http://127.0.0.1:${args[1]}/fhir/R4/metadata`, { headers: { authorization: `Bearer ${token}` } });
+    const m = await fetch(`${args[1]}/fhir/R4/metadata`, { headers: { authorization: `Bearer ${token}` } });
     expect(m.status).toBe(200);
     const types = (await m.json()).rest[0].resource.map((x: { type: string }) => x.type);
     expect(types).toContain('Medication');
