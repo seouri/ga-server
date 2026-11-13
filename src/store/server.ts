@@ -118,7 +118,7 @@ export async function serveStore(opts: ServeOptions): Promise<Server> {
 }
 
 function send(res: ServerResponse, status: number, json: string, headers: Record<string, string> = {}): void {
-  res.writeHead(status, { 'content-type': 'application/fhir+json', 'content-length': Buffer.byteLength(json), ...headers }).end(json);
+  res.writeHead(status, { 'content-type': 'application/fhir+json; charset=utf-8', 'content-length': Buffer.byteLength(json), ...headers }).end(json);
 }
 
 // The store speaks JSON only (FHIR R4 asks a server for one of JSON or XML): an XML request is refused, never answered in JSON.
