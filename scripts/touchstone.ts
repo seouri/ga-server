@@ -35,6 +35,6 @@ function stop(code: number): void {
   process.exit(code);
 }
 ngrok.once('error', (e) => { console.error(e.message); stop(1); });
-ngrok.once('exit', () => stop(1));
+ngrok.once('exit', (code) => stop(code ? 1 : 0)); // 0 or a signal: Ctrl-C reached ngrok before our handler ran
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => stop(0));
 console.log(`Touchstone base: https://${domain}/fhir/R4 (Ctrl-C to stop and delete the store)`);

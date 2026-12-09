@@ -5,7 +5,7 @@
 // both (migrate-store-verify.ts) and writes a report of counts and categories only. "store": "sqlite" goes into
 // .ga/config.json only with --yes and a clean gate. The one command that opens the new file directly (before the store owner starts on it). Medplum is only read.
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -137,8 +137,20 @@ export function switchConfig(file: string): void {
   writeAtomic(file, `${JSON.stringify({ ...raw, store: 'sqlite' }, null, 2)}\n`, 0o600);
 }
 
+// COMPOSE_PROFILES=sqlite into the install's .env, so a plain `docker compose up -d` starts ga-store too. false: a
+// COMPOSE_PROFILES line without sqlite is there already (the owner's own), left alone for the owner to change.
+export function composeProfile(envFile: string): boolean {
+  let env = '';
+  try { env = readFileSync(envFile, 'utf8'); } catch { /* no .env yet */ }
+  const line = /^COMPOSE_PROFILES=(.*)$/m.exec(env);
+  if (line) return line[1].split(',').map((p) => p.trim()).includes('sqlite');
+  appendFileSync(envFile, `${env && !env.endsWith('\n') ? '\n' : ''}COMPOSE_PROFILES=sqlite\n`, { mode: 0o600 });
+  return true;
+}
+
 export type MigrateOptions = {
   file: string; configFile: string; reportFile: string; yes: boolean; servicesStopped: boolean; services: Services; cfg: GaConfig;
+  envFile?: string; // the install's .env: the switch turns on the sqlite compose profile there
   log?: (s: string) => void;
   hooks?: { afterCopy?: (store: Store) => void }; // tests: tamper with the copy before it is checked
   storeUp?: () => Promise<boolean>; // default: the configured store answers /healthz
@@ -238,6 +250,7 @@ export async function migrateStore(o: MigrateOptions): Promise<{ report: Migrate
       switchConfig(o.configFile);
       switched = report.switched = true;
       writeReport();
+      if (o.envFile && !composeProfile(o.envFile)) log(`${o.envFile} has its own COMPOSE_PROFILES line: add sqlite to it, or ga-store will not start with docker compose up -d.`);
       log(`${o.configFile}: "store": "sqlite" (was Medplum). New ga commands and the restarted services use it. A running MCP server (an agent session) keeps its old connection and now refuses requests: restart your agent sessions (Claude Code, Codex, Hermes).`);
     }
     return { report, switched };

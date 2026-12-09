@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
-import { type MigrateReport, copyRecord, gate, migrateStore, switchConfig } from '../src/migrate-store.ts';
+import { type MigrateReport, composeProfile, copyRecord, gate, migrateStore, switchConfig } from '../src/migrate-store.ts';
 import type { MedplumClient } from '@medplum/core';
 import { statSync } from 'node:fs';
 import { Store } from '../src/store/store.ts';
@@ -52,6 +52,27 @@ test('switchConfig writes "store": "sqlite" atomically, keeping every other key 
     switchConfig(f);
     expect(JSON.parse(readFileSync(f, 'utf8'))).toEqual({ ...before, store: 'sqlite' });
     expect(statSync(f).mode & 0o777).toBe(0o600);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// After the switch a plain `docker compose up -d` must start ga-store too (it is in the sqlite profile).
+test('composeProfile turns on the sqlite profile in .env, keeping every other line; a profile line it did not write is left alone', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ga-mig-'));
+  const f = join(dir, '.env');
+  try {
+    expect(composeProfile(f)).toBe(true); // no .env yet
+    expect(readFileSync(f, 'utf8')).toBe('COMPOSE_PROFILES=sqlite\n');
+    expect(statSync(f).mode & 0o777).toBe(0o600);
+    writeFileSync(f, 'TZ=America/New_York'); // last line without newline
+    expect(composeProfile(f)).toBe(true);
+    expect(readFileSync(f, 'utf8')).toBe('TZ=America/New_York\nCOMPOSE_PROFILES=sqlite\n');
+    expect(composeProfile(f)).toBe(true); // already on: unchanged
+    expect(readFileSync(f, 'utf8')).toBe('TZ=America/New_York\nCOMPOSE_PROFILES=sqlite\n');
+    writeFileSync(f, 'COMPOSE_PROFILES=other\n');
+    expect(composeProfile(f)).toBe(false);
+    expect(readFileSync(f, 'utf8')).toBe('COMPOSE_PROFILES=other\n');
+    writeFileSync(f, 'COMPOSE_PROFILES=other,sqlite\n');
+    expect(composeProfile(f)).toBe(true);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

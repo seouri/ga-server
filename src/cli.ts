@@ -77,7 +77,7 @@ try {
     await migrateStore({
       file: fileAt >= 0 ? args[fileAt + 1] : storeServeOptions().file, configFile: defaultConfigPath(),
       reportFile: join(dirname(defaultConfigPath()), 'store', 'migrate-report.json'), yes: args.includes('--yes'),
-      servicesStopped: args.includes('--services-stopped'), services: dockerServices(root), cfg: loadConfig(),
+      servicesStopped: args.includes('--services-stopped'), services: dockerServices(root), cfg: loadConfig(), envFile: join(root, '.env'),
     });
   } else if (process.argv[2] === 'whats-new' && (process.argv.length === 3 || (process.argv[3] === '--since' && /^\d{4}-\d{2}-\d{2}$/.test(process.argv[4] ?? '') && process.argv.length === 5))) {
     const { whatsNew } = await import('./whats-new.ts');

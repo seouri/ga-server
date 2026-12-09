@@ -33,7 +33,7 @@ A backup holds all of your health records: keep it encrypted, for example on a F
 
 Every night a backup service writes one dated folder to `./backups` (or `GA_BACKUP_DIR` in `.env`), newest 7 kept; on Linux run `mkdir -p backups` first (Docker would create it root-owned). The service is `ga-backup`: `ga-postgres.dump`, `ga-binary.tgz` (the `ga-binary` volume) and `dot-ga.tgz` (`.ga/` without `store/ga.db`). For a backup right now: `docker compose run --rm -e RUN_ONCE=1 ga-backup`.
 
-GA's own store (development only, `sqlite` profile) has its own service, `ga-backup-store`: `ga.db` (a consistent copy taken while GA runs, with SQLite's `VACUUM INTO`), `ga-binary.tgz` (`.ga/store/binary/`) and `dot-ga.tgz` (the rest of `.ga/`). Each service skips the night when `.ga/config.json` names the other store. Never copy `.ga/store/ga.db` with `cp` while it runs: the copy can be inconsistent.
+GA's own store (`sqlite` profile) has its own service, `ga-backup-store`: `ga.db` (a consistent copy taken while GA runs, with SQLite's `VACUUM INTO`), `ga-binary.tgz` (`.ga/store/binary/`) and `dot-ga.tgz` (the rest of `.ga/`). Each service skips the night when `.ga/config.json` names the other store. Never copy `.ga/store/ga.db` with `cp` while it runs: the copy can be inconsistent.
 
 ## Restore
 
@@ -50,7 +50,7 @@ docker run --rm -v ga-server_ga-binary:/b -v $B:/in postgres:16 tar xzf /in/ga-b
 docker compose up -d
 ```
 
-GA's own store (development only): after the `.ga` line, `mkdir -p -m 700 .ga/store/binary && cp $B/ga.db .ga/store/ga.db && tar xzf $B/ga-binary.tgz -C .ga/store/binary`, then `docker compose --profile sqlite up -d`. Over a running install, `docker compose --profile sqlite stop ga-sync ga-gateway ga-store ga-backup-store` first and remove `.ga/store/ga.db-wal` and `ga.db-shm` before copying.
+GA's own store: after the `.ga` line, `mkdir -p -m 700 .ga/store/binary && cp $B/ga.db .ga/store/ga.db && tar xzf $B/ga-binary.tgz -C .ga/store/binary`, then (on a new computer) `printf '\nCOMPOSE_PROFILES=sqlite\n' >> .env` and `docker compose up -d`. Over a running install, `docker compose --profile sqlite stop ga-sync ga-gateway ga-store ga-backup-store` first and remove `.ga/store/ga.db-wal` and `ga.db-shm` before copying.
 
 ## Uninstall
 
@@ -69,7 +69,7 @@ Run `node src/cli.ts concepts apply` after an upgrade. The learned maps are in G
 
 ## GA's own store
 
-GA's own store supports the full FHIR spec (checked against Medplum and the AEGIS Touchstone basic suite; docs/superpowers/specs/2026-11-08-sqlite-store-design.md, "Next phase"). Switching is your step. First the dry run: `ga migrate-store` (CLI only) stops `ga-sync`, `ga-gateway` and `ga-store`, copies your record from Medplum into `.ga/store/ga.db`, checks it (every record's version and patient, every stored file, and GA's read tools answering the same on both), writes a report of counts (no record contents) to `.ga/store/migrate-report.json` and starts `ga-sync` and `ga-gateway` again, still on Medplum (if it cannot stop or start them, it prints the command; then run it with `--services-stopped`). Medplum is only read. To run it again, move `.ga/store/ga.db` (and `ga.db-wal`, `ga.db-shm`, `binary/`) aside first. When the report checks out, move those aside once more and run `ga migrate-store --yes`: it copies and checks again and, only if everything matches, switches `.ga/config.json` to the store.
+GA's own store supports the full FHIR spec (checked against Medplum and the AEGIS Touchstone basic suite; docs/superpowers/specs/2026-11-08-sqlite-store-design.md, "Next phase"). Switching is your step. First the dry run: `ga migrate-store` (CLI only) stops `ga-sync`, `ga-gateway` and `ga-store`, copies your record from Medplum into `.ga/store/ga.db`, checks it (every record's version and patient, every stored file, and GA's read tools answering the same on both), writes a report of counts (no record contents) to `.ga/store/migrate-report.json` and starts `ga-sync` and `ga-gateway` again, still on Medplum (if it cannot stop or start them, it prints the command; then run it with `--services-stopped`). Medplum is only read. To run it again, move `.ga/store/ga.db` (and `ga.db-wal`, `ga.db-shm`, `binary/`) aside first. When the report checks out, move those aside once more and run `ga migrate-store --yes`: it copies and checks again and, only if everything matches, switches `.ga/config.json` to the store and adds `COMPOSE_PROFILES=sqlite` to `.env`, so `docker compose up -d` starts `ga-store` from then on (if `.env` already has a `COMPOSE_PROFILES` line, it asks you to add `sqlite` to it).
 
 GA's own store answers the FHIR requests GA and other FHIR clients make: read, search (with includes, chains, `_filter` and terminology modifiers), create, update, patch, delete, history, batches and transactions, GraphQL, terminology operations and `Patient/$everything`. It speaks JSON only. What it leaves out, and where it differs from Medplum on purpose (a transaction is all or nothing, Binaries are files without versions), is listed in `src/store/README.md`; each unsupported feature gives an error, never a wrong answer.
 

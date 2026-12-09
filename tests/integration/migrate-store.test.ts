@@ -68,11 +68,12 @@ test.skipIf(saved === 'sqlite')('migrate-store copies the record, verifies it, a
     const file = join(tmp, 'a', 'ga.db'), reportFile = join(tmp, 'a', 'report.json');
     const { s, calls } = fakeServices();
     const lines: string[] = [];
-    const { report, switched } = await migrateStore({ file, configFile: cfgFile, reportFile, yes: true, servicesStopped: false, services: s, cfg, log: (l) => lines.push(l) });
+    const { report, switched } = await migrateStore({ file, configFile: cfgFile, reportFile, yes: true, servicesStopped: false, services: s, cfg, log: (l) => lines.push(l), envFile: join(tmp, '.env') });
     expect(report.gate?.problems, lines.join('\n')).toEqual([]);
     expect(switched).toBe(true);
     expect(JSON.parse(readFileSync(cfgFile, 'utf8'))).toEqual({ ...cfg, store: 'sqlite' });
     expect(calls).toEqual(['stop', 'start:true']);
+    expect(readFileSync(join(tmp, '.env'), 'utf8')).toBe('COMPOSE_PROFILES=sqlite\n');
     expect(report.types.MedicationRequest.copied).toBeGreaterThanOrEqual(1);
     expect(report.replay.length).toBeGreaterThan(50);
 
