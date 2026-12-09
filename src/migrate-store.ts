@@ -137,14 +137,14 @@ export function switchConfig(file: string): void {
   writeAtomic(file, `${JSON.stringify({ ...raw, store: 'sqlite' }, null, 2)}\n`, 0o600);
 }
 
-// COMPOSE_PROFILES=sqlite into the install's .env, so a plain `docker compose up -d` starts ga-store too. false: a
-// COMPOSE_PROFILES line without sqlite is there already (the owner's own), left alone for the owner to change.
+// COMPOSE_PROFILES=sqlite into the install's .env, so a plain `docker compose up -d` starts ga-store too. false: left for the
+// owner, a COMPOSE_PROFILES line without sqlite is there already (theirs), or .env cannot be read or written.
 export function composeProfile(envFile: string): boolean {
   let env = '';
-  try { env = readFileSync(envFile, 'utf8'); } catch { /* no .env yet */ }
+  try { env = readFileSync(envFile, 'utf8'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return false; }
   const line = /^COMPOSE_PROFILES=(.*)$/m.exec(env);
   if (line) return line[1].split(',').map((p) => p.trim()).includes('sqlite');
-  appendFileSync(envFile, `${env && !env.endsWith('\n') ? '\n' : ''}COMPOSE_PROFILES=sqlite\n`, { mode: 0o600 });
+  try { appendFileSync(envFile, `${env && !env.endsWith('\n') ? '\n' : ''}COMPOSE_PROFILES=sqlite\n`, { mode: 0o600 }); } catch { return false; }
   return true;
 }
 
@@ -250,7 +250,7 @@ export async function migrateStore(o: MigrateOptions): Promise<{ report: Migrate
       switchConfig(o.configFile);
       switched = report.switched = true;
       writeReport();
-      if (o.envFile && !composeProfile(o.envFile)) log(`${o.envFile} has its own COMPOSE_PROFILES line: add sqlite to it, or ga-store will not start with docker compose up -d.`);
+      if (o.envFile && !composeProfile(o.envFile)) log(`Could not turn on the sqlite profile in ${o.envFile}: put COMPOSE_PROFILES=sqlite there (or add sqlite to its COMPOSE_PROFILES line), or ga-store will not start with docker compose up -d.`);
       log(`${o.configFile}: "store": "sqlite" (was Medplum). New ga commands and the restarted services use it. A running MCP server (an agent session) keeps its old connection and now refuses requests: restart your agent sessions (Claude Code, Codex, Hermes).`);
     }
     return { report, switched };

@@ -12,6 +12,7 @@ console.log('started tunnel');
 if (process.env.FAKE_NGROK_FAIL === '1') { console.error('ERR_NGROK_TEST bad domain'); process.exit(1); }
 if (process.env.FAKE_NGROK_CTRL_C === 'exit0') process.exit(0); // ngrok's own Ctrl-C exit, seen before the script's
 if (process.env.FAKE_NGROK_CTRL_C === 'signal') process.kill(process.pid, 'SIGINT');
+if (process.env.FAKE_NGROK_CTRL_C === 'killed') process.kill(process.pid, 'SIGKILL'); // out of memory, pkill -9: not a Ctrl-C
 setInterval(() => { if (process.ppid === 1) process.exit(); }, 200); // orphaned (script SIGKILLed by a failing test): go too
 `;
 
@@ -74,6 +75,13 @@ describe('scripts/touchstone.ts', { timeout: 90_000 }, () => {
       expect(existsSync(folder(r.out())!)).toBe(false);
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('ngrok killed by anything but Ctrl-C (SIGKILL) is a failure: exit 1 with the message', async () => {
+    const r = run({ TOUCHSTONE_NGROK_DOMAIN: 'example.ngrok-free.app', FAKE_NGROK_CTRL_C: 'killed' });
+    expect(await r.exited).toBe(1);
+    expect(r.out()).toContain('ngrok stopped');
+    expect(existsSync(folder(r.out())!)).toBe(false);
   });
 
   it('refuses without a domain, and when GA_CONFIG or GA_STORE is set', async () => {

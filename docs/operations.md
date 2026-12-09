@@ -50,7 +50,7 @@ docker run --rm -v ga-server_ga-binary:/b -v $B:/in postgres:16 tar xzf /in/ga-b
 docker compose up -d
 ```
 
-GA's own store: after the `.ga` line, `mkdir -p -m 700 .ga/store/binary && cp $B/ga.db .ga/store/ga.db && tar xzf $B/ga-binary.tgz -C .ga/store/binary`, then (on a new computer) `printf '\nCOMPOSE_PROFILES=sqlite\n' >> .env` and `docker compose up -d`. Over a running install, `docker compose --profile sqlite stop ga-sync ga-gateway ga-store ga-backup-store` first and remove `.ga/store/ga.db-wal` and `ga.db-shm` before copying.
+GA's own store: after the `.ga` line, `mkdir -p -m 700 .ga/store/binary && cp $B/ga.db .ga/store/ga.db && tar xzf $B/ga-binary.tgz -C .ga/store/binary`, then, unless `.env` already has it, `printf '\nCOMPOSE_PROFILES=sqlite\n' >> .env`, and `docker compose up -d`. Over a running install, `docker compose --profile sqlite stop ga-sync ga-gateway ga-store ga-backup-store` first and remove `.ga/store/ga.db-wal` and `ga.db-shm` before copying.
 
 ## Uninstall
 

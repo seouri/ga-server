@@ -257,12 +257,12 @@ One row per Medplum test (a `test.each` counts once, by its title template). Col
 | server/src/fhir/repo.test.ts | FHIR Repo › Logs mixed transaction access across repo and system repo | skipped | platform | Medplum logging |
 | server/src/fhir/repo.test.ts | FHIR Repo › Read history › options: %s | ported | existing |  |
 | server/src/fhir/repo.test.ts | FHIR Repo › Read history › with config.maxSearchOffset | skipped | platform | Medplum server config (maxSearchOffset) set in-process; the HTTP side cannot change it |
-| server/src/fhir/repo.test.ts | FHIR Repo › Update patient | ported | existing |  |
+| server/src/fhir/repo.test.ts | FHIR Repo › Update patient | ported | existing | differs on purpose: ids are case-sensitive; the upper-case PUT creates another record |
 | server/src/fhir/repo.test.ts | FHIR Repo › Update patient remove meta.profile | ported | existing |  |
 | server/src/fhir/repo.test.ts | FHIR Repo › meta.project preserved after attempting to remove it | skipped | platform | project/_project |
 | server/src/fhir/repo.test.ts | FHIR Repo › Update patient no changes | ported | existing |  |
 | server/src/fhir/repo.test.ts | FHIR Repo › Update patient multiple names | ported | existing |  |
-| server/src/fhir/repo.test.ts | FHIR Repo › Create Patient with custom ID | ported | existing |  |
+| server/src/fhir/repo.test.ts | FHIR Repo › Create Patient with custom ID | ported | existing | differs on purpose: PUT to a missing id creates it (Medplum refuses) |
 | server/src/fhir/repo.test.ts | FHIR Repo › Create Patient with no author | skipped | platform | login/author (GA store has no users) |
 | server/src/fhir/repo.test.ts | FHIR Repo › Create Patient as system ignores submitted meta.author | skipped | platform | login/author (GA store has no users) |
 | server/src/fhir/repo.test.ts | FHIR Repo › Super Admin update ignores submitted meta.author | skipped | platform | access policy |

@@ -338,7 +338,7 @@ describe.skipIf(SQLITE)('store matches Medplum', () => {
       await x.call('DELETE', `Observation/${o.id}`);
       return (await x.call('PUT', `Observation/${o.id}`, { ...o, status: 'amended' })).status;
     };
-    expect([await revive(mp), await revive(st)]).toEqual([200, 410]);
+    expect([await revive(mp), await revive(st)]).toEqual([200, 201]); // both bring it back; the store says created
 
     // An earlier entry changes what a later conditional entry matches: Medplum fails that entry (400) but keeps the others,
     // and the reference to its urn points at a Patient that does not exist; this store refuses the whole transaction (400).

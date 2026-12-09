@@ -108,7 +108,7 @@ services:
       timeout: 5s
       retries: 5
 
-  # GA's own store (not yet for use; Medplum is the default): the one process that opens .ga/store/ga.db, served to the others
+  # GA's own store (Medplum is the default until ga migrate-store --yes): the one process that opens .ga/store/ga.db, served to the others
   # with the token in .ga/store/token. Off unless the sqlite profile is on (docker compose --profile sqlite up -d); GA uses it
   # when .ga/config.json says "store": "sqlite". Same image, user and mounts as ga-sync; published on the host's loopback for the
   # host CLI and the stdio MCP. store-serve.ts runs directly (not via cli.ts): about 60 MB less memory.

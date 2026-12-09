@@ -36,7 +36,7 @@ if ! grep -q '^TZ=' .env 2>/dev/null; then
     echo "Could not tell this computer's time zone: add TZ=<zone, e.g. America/New_York> to .env"
   fi
 fi
-# GA keeps its records in Medplum. GA's own SQLite store is not yet for use; a development install whose config says
+# GA keeps its records in Medplum until `ga migrate-store --yes` switches it to GA's own SQLite store; an install whose config says
 # "store": "sqlite" gets the sqlite compose profile (ga-store) instead.
 if [ -f .ga/config.json ] && grep -q '"store": *"sqlite"' .ga/config.json; then
   echo "==> docker compose --profile sqlite up -d ga-store (waits until GA's store is ready)"

@@ -52,7 +52,8 @@ describe.skipIf(SQLITE)('Medplum repo.test.ts (parity)', () => {
     expect(store).toEqual(cases.map((c) => (c[1].includes('-1') ? 400 : c[2])));
   });
 
-  // R4 ids are case-sensitive: the store finds no Patient/<ID IN UPPER CASE> (404); Medplum's uuid column folds case and updates it.
+  // R4 ids are case-sensitive: to the store Patient/<ID IN UPPER CASE> is another record, which the PUT creates (201, src/store/README.md);
+  // Medplum's uuid column folds case and updates the first.
   test('differs on purpose: FHIR Repo › Update patient [server/src/fhir/repo.test.ts]', async () => {
     const [medplum, store] = await both(sides, async (s) => {
       const patient1 = await patient(s, { name: [{ given: ['Update1'], family: 'Update1' }] });
@@ -65,7 +66,7 @@ describe.skipIf(SQLITE)('Medplum repo.test.ts (parity)', () => {
       return [upper.status, read.status, read.json?.meta?.versionId === patient2.meta?.versionId];
     });
     expect(medplum).toEqual([200, 200, true]);
-    expect(store).toEqual([404, 404, false]);
+    expect(store).toEqual([201, 200, false]);
   });
 
   test('FHIR Repo › Update patient remove meta.profile [server/src/fhir/repo.test.ts]', () => same(sides, async (s) => {
@@ -92,14 +93,16 @@ describe.skipIf(SQLITE)('Medplum repo.test.ts (parity)', () => {
     expect(patient2.name?.map((n) => n.family)).toEqual(['Smith', 'Jones']);
   }));
 
-  // Medplum's repository throws not-found; over HTTP its route answers before the repository (both sides compared).
-  test('FHIR Repo › Create Patient with custom ID [server/src/fhir/repo.test.ts]', () => same(sides, async (s) => {
-    const id = crypto.randomUUID();
-    const g = await s.call('PUT', `Patient/${id}`, { resourceType: 'Patient', id, name: [{ given: ['Alice'], family: 'Smith' }] });
-    expect(g.status).toBeGreaterThanOrEqual(400);
-    expect((await s.call('GET', `Patient/${id}`)).status).toBe(404);
-    return g.status;
-  }));
+  // Medplum refuses a PUT to an id it does not hold; the store creates the record with that id (FHIR update-as-create, src/store/README.md).
+  test('differs on purpose: FHIR Repo › Create Patient with custom ID [server/src/fhir/repo.test.ts]', async () => {
+    const [medplum, store] = await both(sides, async (s) => {
+      const id = crypto.randomUUID();
+      const g = await s.call('PUT', `Patient/${id}`, { resourceType: 'Patient', id, name: [{ given: ['Alice'], family: 'Smith' }] });
+      return [g.status >= 400, (await s.call('GET', `Patient/${id}`)).status];
+    });
+    expect(medplum).toEqual([true, 404]);
+    expect(store).toEqual([false, 200]);
+  });
 
   test('FHIR Repo › Create Patient ignores submitted meta.deleted [server/src/fhir/repo.test.ts]', () => same(sides, async (s) => {
     const p = await patient(s, { name: [{ given: ['Alice'], family: 'Smith' }], meta: { deleted: true } as Patient['meta'] });
