@@ -320,7 +320,7 @@ export async function migrate({ projectName, accept = false }: { projectName?: s
     if (JSON.stringify(moved) !== JSON.stringify(shares)) writeAtomic(join(sd, 'shares.json'), JSON.stringify(moved, null, 2), 0o600);
     writeAtomic(p.backup, readFileSync(p.cfg), 0o600);
     renameSync(p.next, p.cfg);
-    console.log(`switched: ${basename(p.cfg)} now uses the GA project; the old one is in ${basename(p.backup)}.\nStart ga-gateway and ga-sync again (docker compose start ga-gateway ga-sync), check GA, then: ga migrate --delete-old`);
+    console.log(`switched: ${basename(p.cfg)} now uses the GA project; the old one is in ${basename(p.backup)}.\nStart ga-gateway and ga-sync again (docker compose up -d ga-gateway ga-sync), check GA, then: ga migrate --delete-old`);
     return { rows };
   } finally {
     rmSync(tmp, { recursive: true, force: true });

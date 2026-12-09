@@ -19,7 +19,7 @@ test('migrate-store stops ga-store with the writers and starts it again', async 
   const { dockerServices } = await import('../src/migrate-store.ts');
   const { commands } = dockerServices('.');
   expect(commands.stop).toBe('docker compose --profile sqlite stop ga-sync ga-gateway ga-store');
-  expect(commands.start(false)).toBe('docker compose start ga-sync ga-gateway');
+  expect(commands.start(false)).toBe('docker compose up -d ga-sync ga-gateway'); // not `start`: it cannot rerun the one-shot binary-perms they depend on
   expect(commands.start(true)).toBe('docker compose --profile sqlite up -d');
 });
 

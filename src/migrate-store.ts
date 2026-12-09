@@ -37,13 +37,13 @@ export type MigrateReport = {
 
 export type Services = { stop(): Promise<void>; start(switched: boolean): Promise<void>; commands: { stop: string; start: (switched: boolean) => string } };
 
-// docker compose in the install's directory; after a switch `up -d` (start keeps the old environment).
+// docker compose in the install's directory, always `up -d`: `start` cannot rerun the one-shot binary-perms both depend on.
 export function dockerServices(root: string): Services {
   const run = (args: string[]) => new Promise<void>((resolve, reject) => execFile('docker', ['compose', ...args], { cwd: root }, (e) => (e ? reject(e) : resolve())));
   // ga-store too: this command opens the file itself, and host and container locks on one file are not reliable under Docker Desktop.
   // ga-store runs only with the sqlite profile: not switched, GA stays on Medplum and needs only the other two back.
   const stopArgs = ['--profile', 'sqlite', 'stop', 'ga-sync', 'ga-gateway', 'ga-store'];
-  const startArgs = (switched: boolean) => (switched ? ['--profile', 'sqlite', 'up', '-d'] : ['start', 'ga-sync', 'ga-gateway']);
+  const startArgs = (switched: boolean) => (switched ? ['--profile', 'sqlite', 'up', '-d'] : ['up', '-d', 'ga-sync', 'ga-gateway']);
   return {
     stop: () => run(stopArgs), start: (s) => run(startArgs(s)),
     commands: { stop: `docker compose ${stopArgs.join(' ')}`, start: (s) => `docker compose ${startArgs(s).join(' ')}` },
