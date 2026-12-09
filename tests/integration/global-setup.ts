@@ -1,13 +1,14 @@
 // Medplum mode: the whole integration run uses the long-lived ga-test project, never the live one. Runs once in the main
 // process before the workers start, so the GA_CONFIG set here (a temp copy of the ga-test project's GA config) is what every
 // file's loadConfig() reads. The live config (GA_CONFIG at start, else the checkout's .ga/config.json) is only read, for
-// baseUrl, the admin password and the live patient id; nothing logs in to the live project. The test project is emptied before and after the run.
+// baseUrl, the admin password (on GA's own store: from .ga/test-medplum.json, a test-only Medplum's) and the live patient id;
+// nothing logs in to the live project. The test project is emptied before and after the run.
 // GA_STORE=sqlite: nothing to do here; store-setup.ts gives each file its own temp store.
 // The GA work runs in a child node (Node runs the sources directly): vitest's global-setup runner lacks import.meta.resolve.
 import { spawnSync } from 'node:child_process';
-import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { defaultConfigPath, type GaConfig, storeKind } from '../../src/config.ts';
 
 const url = (f: string) => JSON.stringify(new URL(f, import.meta.url).href);
@@ -24,6 +25,11 @@ const SETUP = `const { getClient, loadConfig } = await import(${url('../../src/c
   const client = await getClient(cfg);
   await assertTestProject(client);
   await emptyTestProject(client); // what a run that stopped half-way left`;
+// A fresh test-only Medplum: ga setup logs in with Medplum's seeded default password and rotates it, writing the new one to
+// GA_CONFIG (.ga/test-medplum.json) before the change. A Medplum that holds a record has a rotated password: this fails there.
+const FIRST = `const { setup } = await import(${url('../../src/setup.ts')});
+  const { retryLimited } = await import(${url('./helpers.ts')});
+  await retryLimited(() => setup(process.env.GA_INT_BASE_URL, { projectName: 'ga-test', out: process.env.GA_CONFIG }));`;
 const EMPTY = `const { getClient, loadConfig } = await import(${url('../../src/config.ts')});
   const { emptyTestProject } = await import(${url('./helpers.ts')});
   await emptyTestProject(await getClient(loadConfig()));`;
@@ -44,11 +50,20 @@ export default function globalSetup(): (() => void) | undefined {
     const p = join(tmpdir(), d);
     try { if (lstatSync(p).isDirectory() && lstatSync(p).uid === process.getuid?.()) rmSync(p, { recursive: true, force: true }); } catch { /* gone or not ours */ }
   }
+  // The Medplum the run uses. GA on Medplum: the live one, its admin login from the live config. GA on its own store: a
+  // test-only Medplum (docker compose --profile medplum up -d --wait medplum-server), its login in .ga/test-medplum.json,
+  // written on the first run. The live config is only read.
+  let login: GaConfig = live;
+  if (live.store === 'sqlite') {
+    const file = join(dirname(livePath), 'test-medplum.json');
+    if (!existsSync(file)) child(FIRST, { ...process.env, GA_CONFIG: file, GA_INT_BASE_URL: live.baseUrl ?? 'http://localhost:8103/' });
+    login = JSON.parse(readFileSync(file, 'utf8')) as GaConfig;
+  }
   // Without the stored password ga setup would try the seeded default and rotate the admin password away from the live config.
-  if (!live.baseUrl || !live.adminPassword) throw new Error(need);
+  if (!login.baseUrl || !login.adminPassword) throw new Error(need);
   const dir = mkdtempSync(join(tmpdir(), 'ga-int-run-'));
   const path = join(dir, 'config.json');
-  writeFileSync(path, JSON.stringify({ baseUrl: live.baseUrl, adminPassword: live.adminPassword }), { mode: 0o600 });
+  writeFileSync(path, JSON.stringify({ baseUrl: login.baseUrl, adminPassword: login.adminPassword }), { mode: 0o600 });
   process.env.GA_INT_LIVE_PATIENT_ID = live.patientId ?? ''; // stack.test.ts: another project's record must be invisible
   process.env.GA_CONFIG = process.env.GA_INT_RUN_CONFIG = path;
   try {
