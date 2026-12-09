@@ -15,6 +15,6 @@ It reads GA directly, builds the chart from `template.html`, writes it to `/tmp/
 
 Relay that summary in a few lines. Do not interpret the trend clinically unless asked; the chart is the deliverable.
 
-If the command fails with "GA is not running" or "run ga setup first", tell the user to run `docker compose up -d` or `node src/cli.ts setup`.
+If the command fails with "GA is not running" or "run ga setup first", tell the user to run the `docker compose` command the message gives, or `node src/cli.ts setup`.
 
 How the script groups values (so you can explain the chart if asked): one panel per collection day; direct LDL (LOINC 18262-6) is preferred over calculated (13457-7), which is preferred over text-only LDL from PDFs; missing tests stay empty; only mg/dL results are charted, and others are counted as skipped; a statin start is marked only when the medication record names the drug.

@@ -15,4 +15,4 @@ Import `$ARGUMENTS` into GA. If no path was given, ask for one. The path must ex
   - Epic FHIR export (`.json`): ask the user for the portal's FHIR base URL; never guess; add `--fhir-base <url>`.
   - DICOM study (folder containing `DICOMDIR`).
 
-Re-importing is safe: GA deduplicates, and an unchanged source changes nothing. If the CLI fails with "GA is not running" or "run ga setup first", tell the user to run `docker compose up -d` or `node src/cli.ts setup`.
+Re-importing is safe: GA deduplicates, and an unchanged source changes nothing. If the CLI fails with "GA is not running" or "run ga setup first", tell the user to run the `docker compose` command the message gives, or `node src/cli.ts setup`.

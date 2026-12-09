@@ -36,9 +36,16 @@ if ! grep -q '^TZ=' .env 2>/dev/null; then
     echo "Could not tell this computer's time zone: add TZ=<zone, e.g. America/New_York> to .env"
   fi
 fi
-# GA keeps its records in Medplum until `ga migrate-store --yes` switches it to GA's own SQLite store; an install whose config says
-# "store": "sqlite" gets the sqlite compose profile (ga-store) instead.
-if [ -f .ga/config.json ] && grep -q '"store": *"sqlite"' .ga/config.json; then
+# GA keeps its records in Medplum (the medplum compose profile) until `ga migrate-store --yes` switches it to GA's own SQLite
+# store (the sqlite profile). .env names the profile, so a plain `docker compose up -d` starts the right services.
+profile=medplum
+if [ -f .ga/config.json ] && grep -q '"store": *"sqlite"' .ga/config.json; then profile=sqlite; fi
+if ! grep -q '^COMPOSE_PROFILES=' .env 2>/dev/null; then
+  [ -s .env ] && [ -n "$(tail -c1 .env)" ] && echo >> .env
+  echo "COMPOSE_PROFILES=$profile" >> .env
+  echo "==> compose profile $profile written to .env"
+fi
+if [ "$profile" = sqlite ]; then
   echo "==> docker compose --profile sqlite up -d ga-store (waits until GA's store is ready)"
   docker compose --profile sqlite up -d --wait --wait-timeout 120 ga-store
   echo "==> ga setup"
@@ -46,8 +53,8 @@ if [ -f .ga/config.json ] && grep -q '"store": *"sqlite"' .ga/config.json; then
   echo "==> docker compose --profile sqlite up -d"
   docker compose --profile sqlite up -d
 else
-  echo "==> docker compose up -d (waits until the FHIR server is healthy)"
-  docker compose up -d --wait --wait-timeout 300
+  echo "==> docker compose --profile medplum up -d (waits until the FHIR server is healthy)"
+  docker compose --profile medplum up -d --wait --wait-timeout 300
   echo "==> ga setup"
   node src/cli.ts setup
 fi

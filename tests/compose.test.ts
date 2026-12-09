@@ -23,13 +23,17 @@ test('migrate-store stops ga-store with the writers and starts it again', async 
   expect(commands.start(true)).toBe('docker compose --profile sqlite up -d');
 });
 
-// Medplum is the default: ga-store and its backup run only with the sqlite profile, and the services that use the store
-// when the config says so must not need it to start.
-test('ga-store and ga-backup-store are in the sqlite profile; nothing requires ga-store', () => {
+// Each store is a profile (COMPOSE_PROFILES in .env picks it): Medplum's services in medplum, ga-store and its backup in
+// sqlite. ga-sync and ga-gateway run on either and require neither, so a switched install can drop Medplum entirely.
+test('Medplum is the medplum profile, ga-store the sqlite one; ga-sync and ga-gateway require neither', () => {
   const service = (name: string) => compose.split(/^  (?=\S)/m).find((b) => b.startsWith(`${name}:`)) ?? '';
-  for (const s of ['ga-store', 'ga-backup-store']) expect(service(s)).toMatch(/^\s+profiles: \['sqlite'\]$/m);
-  for (const s of ['ga-sync', 'ga-gateway']) expect(service(s)).toMatch(/ga-store:\n\s+condition: service_started[^\n]*\n\s+required: false/);
-  for (const s of ['medplum-server', 'ga-sync', 'ga-gateway', 'ga-backup']) expect(service(s), s).not.toMatch(/profiles:/);
+  for (const s of ['ga-store', 'ga-backup-store']) expect(service(s), s).toMatch(/^\s+profiles: \['sqlite'\]$/m);
+  for (const s of ['postgres', 'redis', 'binary-perms', 'medplum-server', 'medplum-app', 'ga-backup']) expect(service(s), s).toMatch(/^\s+profiles: \['medplum'\]$/m);
+  for (const s of ['ga-sync', 'ga-gateway']) {
+    expect(service(s), s).not.toMatch(/profiles:/);
+    expect(service(s), s).toMatch(/ga-store:\n\s+condition: service_started[^\n]*\n\s+required: false/);
+    expect(service(s), s).toMatch(/medplum-server:\n\s+condition: service_healthy[^\n]*\n\s+required: false/);
+  }
 });
 
 // C-CDA converts in process (vendor/medplum-ccda): no converter service, no ccda profile.

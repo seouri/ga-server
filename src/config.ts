@@ -57,7 +57,8 @@ export function storeServeOptions(env: Record<string, string | undefined> = proc
 export const storeKind = (cfg?: Partial<GaConfig>): 'medplum' | 'sqlite' =>
   process.env.GA_STORE === 'sqlite' || process.env.GA_STORE === 'medplum' ? process.env.GA_STORE : cfg?.store === 'sqlite' ? 'sqlite' : 'medplum';
 
-export const NOT_RUNNING = 'GA is not running: start it with docker compose up -d';
+// The store's own compose profile: right whether or not .env sets COMPOSE_PROFILES.
+export const notRunning = (kind: 'medplum' | 'sqlite'): string => `GA is not running: start it with docker compose --profile ${kind} up -d`;
 // The store or Medplum refused the connection (MedplumClient may wrap the fetch error: the cause chain is walked).
 export function isGaNotRunning(e: unknown): boolean {
   for (let x = e, depth = 0; x && depth < 5; x = (x as Error).cause, depth++) {
@@ -69,11 +70,11 @@ export function isGaNotRunning(e: unknown): boolean {
 const storage = () => new ClientStorage(new MemoryStorage());
 // Fetch for GA's own store or Medplum only: a refused connection there is "GA is not running" (a GaError, so the CLI
 // prints just the message). Outbound fetches (hospitals, LLM APIs) never go through this, so their errors keep their own text.
-const ownFetch = (f: typeof fetch): typeof fetch => async (input, init) => {
+const ownFetch = (f: typeof fetch, kind: 'medplum' | 'sqlite'): typeof fetch => async (input, init) => {
   try {
     return await f(input, init);
   } catch (e) {
-    throw isGaNotRunning(e) ? new GaError(NOT_RUNNING, { cause: e }) : e;
+    throw isGaNotRunning(e) ? new GaError(notRunning(kind), { cause: e }) : e;
   }
 };
 
@@ -107,15 +108,15 @@ export async function getClient(cfg: GaConfig): Promise<MedplumClient> {
     let token: string;
     try { token = readFileSync(storeServeOptions().tokenFile, 'utf8').trim(); } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'EACCES') throw new GaError('cannot read .ga/store/token: set UID/GID');
-      throw new GaError(NOT_RUNNING);
+      throw new GaError(notRunning('sqlite'));
     }
-    const client = new MedplumClient({ baseUrl: storeUrl(cfg), fetch: ownFetch(bearer(token, countingFetch)), storage: storage() });
+    const client = new MedplumClient({ baseUrl: storeUrl(cfg), fetch: ownFetch(bearer(token, countingFetch), 'sqlite'), storage: storage() });
     // One cheap read in place of Medplum's login: a store that is down fails here, before any command's own error handling.
     await client.search('Patient', { _count: '1' }, { cache: 'no-cache' });
     return client;
   }
   if (!cfg.baseUrl || !cfg.clientId || !cfg.clientSecret) throw new GaError('this config has no Medplum login: for GA\'s own store set "store": "sqlite" in .ga/config.json');
-  const client = new MedplumClient({ baseUrl: cfg.baseUrl, fetch: medplumOnly(ownFetch(countingFetch)), storage: storage() });
+  const client = new MedplumClient({ baseUrl: cfg.baseUrl, fetch: medplumOnly(ownFetch(countingFetch, 'medplum')), storage: storage() });
   await client.startClientLogin(cfg.clientId, cfg.clientSecret);
   return client;
 }

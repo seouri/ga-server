@@ -4,7 +4,7 @@ Back to the [README](../README.md).
 
 ## Where data lives
 
-GA keeps your record in Medplum, a FHIR server with Postgres, which `./setup.sh` sets up. GA's own store, a SQLite file served by the `ga-store` service, is ready to replace it: `ga migrate-store` moves your record there ([GA's own store](#gas-own-store) below). Until you switch, `ga-store` does not run on a default install (it is in the `sqlite` compose profile).
+GA keeps your record in Medplum, a FHIR server with Postgres, which `./setup.sh` sets up. GA's own store, a SQLite file served by the `ga-store` service, is ready to replace it: `ga migrate-store` moves your record there ([GA's own store](#gas-own-store) below). Each store is a compose profile, named in `.env`: `COMPOSE_PROFILES=medplum` (Medplum, its Postgres and Redis, and their backup) or `COMPOSE_PROFILES=sqlite` (`ga-store` and its backup); `./setup.sh` writes the line and `ga migrate-store --yes` changes it. An install set up before this has no such line: add it once with `printf '\nCOMPOSE_PROFILES=medplum\n' >> .env` (or re-run `./setup.sh`), else a plain `docker compose up -d` leaves Medplum out.
 
 | What | Where |
 |---|---|
@@ -47,6 +47,7 @@ docker compose stop medplum-server ga-sync ga-gateway
 docker compose exec -T postgres sh -c 'dropdb -U medplum medplum && createdb -U medplum medplum'
 docker compose exec -T postgres pg_restore -U medplum -d medplum --no-owner < $B/ga-postgres.dump
 docker run --rm -v ga-server_ga-binary:/b -v $B:/in postgres:16 tar xzf /in/ga-binary.tgz -C /b
+grep -q '^COMPOSE_PROFILES=' .env 2>/dev/null || printf '\nCOMPOSE_PROFILES=medplum\n' >> .env
 docker compose up -d
 ```
 
@@ -55,8 +56,8 @@ GA's own store: after the `.ga` line, `mkdir -p -m 700 .ga/store/binary && cp $B
 ## Uninstall
 
 ```sh
-docker compose --profile sqlite down     # stops GA; your records stay in the Docker volumes
-docker compose --profile sqlite down -v  # also DELETES all records and stored files (back up first)
+docker compose --profile medplum --profile sqlite down     # stops GA; your records stay
+docker compose --profile medplum --profile sqlite down -v  # also DELETES Medplum's records and stored files (back up first)
 npm unlink -g ga-server                # removes the ga command
 tailscale funnel reset                 # stops exposing GA to the internet
 ```
@@ -69,7 +70,9 @@ Run `node src/cli.ts concepts apply` after an upgrade. The learned maps are in G
 
 ## GA's own store
 
-GA's own store supports the full FHIR spec (checked against Medplum and the AEGIS Touchstone basic suite; docs/superpowers/specs/2026-11-08-sqlite-store-design.md, "Next phase"). Switching is your step. First the dry run: `ga migrate-store` (CLI only) stops `ga-sync`, `ga-gateway` and `ga-store`, copies your record from Medplum into `.ga/store/ga.db`, checks it (every record's version and patient, every stored file, and GA's read tools answering the same on both), writes a report of counts (no record contents) to `.ga/store/migrate-report.json` and starts `ga-sync` and `ga-gateway` again, still on Medplum (if it cannot stop or start them, it prints the command; then run it with `--services-stopped`). Medplum is only read. To run it again, move `.ga/store/ga.db` (and `ga.db-wal`, `ga.db-shm`, `binary/`) aside first. When the report checks out, move those aside once more and run `ga migrate-store --yes`: it copies and checks again and, only if everything matches, switches `.ga/config.json` to the store and adds `COMPOSE_PROFILES=sqlite` to `.env`, so `docker compose up -d` starts `ga-store` from then on (if `.env` already has a `COMPOSE_PROFILES` line, it asks you to add `sqlite` to it).
+GA's own store supports the full FHIR spec (checked against Medplum and the AEGIS Touchstone basic suite; docs/superpowers/specs/2026-11-08-sqlite-store-design.md, "Next phase"). Switching is your step. First the dry run: `ga migrate-store` (CLI only) stops `ga-sync`, `ga-gateway` and `ga-store`, copies your record from Medplum into `.ga/store/ga.db`, checks it (every record's version and patient, every stored file, and GA's read tools answering the same on both), writes a report of counts (no record contents) to `.ga/store/migrate-report.json` and starts `ga-sync` and `ga-gateway` again, still on Medplum (if it cannot stop or start them, it prints the command; then run it with `--services-stopped`). Medplum is only read. To run it again, move `.ga/store/ga.db` (and `ga.db-wal`, `ga.db-shm`, `binary/`) aside first. When the report checks out, move those aside once more and run `ga migrate-store --yes`: it copies and checks again and, only if everything matches, switches `.ga/config.json` to the store and adds `COMPOSE_PROFILES=sqlite` to `.env`, so `docker compose up -d` starts `ga-store` and no longer Medplum (`medplum` in its `COMPOSE_PROFILES` line becomes `sqlite`; a line naming neither is yours, and it asks you to add `sqlite` to it). Medplum keeps running, untouched, until you remove it.
+
+**Removing Medplum after the switch.** Once GA has run well on its own store, Medplum is unused: nothing writes to it after the switch, and its backup service skips every night. Its last backup is the newest folder in `./backups` holding `ga-postgres.dump`; rename it so nightly pruning (newest 7 dated folders) never removes it: `mv backups/<date_time> backups/medplum-final-<date_time>`. That folder is your way back. Then remove Medplum's services and DELETE their volumes: `docker compose --profile medplum rm -sf postgres redis binary-perms medplum-server medplum-app ga-backup && docker volume rm ga-server_ga-postgres ga-server_ga-binary`. GA's own store, `.ga/` and `./backups` are untouched. To go back: restore that folder's `ga-postgres.dump` and `ga-binary.tgz` as above (skip the `.ga` line: yours is newer), set `"store": "medplum"` in `.ga/config.json` and `COMPOSE_PROFILES=medplum` in `.env`, then `docker compose up -d`; records added since the switch are only in GA's own store.
 
 GA's own store answers the FHIR requests GA and other FHIR clients make: read, search (with includes, chains, `_filter` and terminology modifiers), create, update, patch, delete, history, batches and transactions, GraphQL, terminology operations and `Patient/$everything`. It speaks JSON only. What it leaves out, and where it differs from Medplum on purpose (a transaction is all or nothing, Binaries are files without versions), is listed in `src/store/README.md`; each unsupported feature gives an error, never a wrong answer.
 

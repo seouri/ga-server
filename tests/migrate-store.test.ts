@@ -73,6 +73,12 @@ test('composeProfile turns on the sqlite profile in .env, keeping every other li
     expect(readFileSync(f, 'utf8')).toBe('COMPOSE_PROFILES=other\n');
     writeFileSync(f, 'COMPOSE_PROFILES=other,sqlite\n');
     expect(composeProfile(f)).toBe(true);
+    writeFileSync(f, 'TZ=UTC\nCOMPOSE_PROFILES=medplum\nUID=501\n'); // setup.sh's line on a Medplum install: swapped
+    expect(composeProfile(f)).toBe(true);
+    expect(readFileSync(f, 'utf8')).toBe('TZ=UTC\nCOMPOSE_PROFILES=sqlite\nUID=501\n');
+    writeFileSync(f, 'COMPOSE_PROFILES=other,medplum\n');
+    expect(composeProfile(f)).toBe(true);
+    expect(readFileSync(f, 'utf8')).toBe('COMPOSE_PROFILES=other,sqlite\n');
     expect(composeProfile(dir)).toBe(false); // unreadable, unwritable (here a folder): false, never a throw after the switch
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

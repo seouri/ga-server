@@ -137,14 +137,19 @@ export function switchConfig(file: string): void {
   writeAtomic(file, `${JSON.stringify({ ...raw, store: 'sqlite' }, null, 2)}\n`, 0o600);
 }
 
-// COMPOSE_PROFILES=sqlite into the install's .env, so a plain `docker compose up -d` starts ga-store too. false: left for the
-// owner, a COMPOSE_PROFILES line without sqlite is there already (theirs), or .env cannot be read or written.
+// COMPOSE_PROFILES in the install's .env names sqlite in place of medplum (setup.sh's line), or gets a sqlite line, so a plain
+// `docker compose up -d` starts ga-store and no longer Medplum. false: left for the owner, a COMPOSE_PROFILES line with
+// neither is there already (theirs), or .env cannot be read or written.
 export function composeProfile(envFile: string): boolean {
   let env = '';
   try { env = readFileSync(envFile, 'utf8'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return false; }
   const line = /^COMPOSE_PROFILES=(.*)$/m.exec(env);
-  if (line) return line[1].split(',').map((p) => p.trim()).includes('sqlite');
-  try { appendFileSync(envFile, `${env && !env.endsWith('\n') ? '\n' : ''}COMPOSE_PROFILES=sqlite\n`, { mode: 0o600 }); } catch { return false; }
+  const names = line?.[1].split(',').map((p) => p.trim());
+  if (names && !names.includes('medplum')) return names.includes('sqlite');
+  try {
+    if (line) writeFileSync(envFile, env.replace(line[0], () => `COMPOSE_PROFILES=${[...new Set(names!.map((p) => (p === 'medplum' ? 'sqlite' : p)))].join(',')}`));
+    else appendFileSync(envFile, `${env && !env.endsWith('\n') ? '\n' : ''}COMPOSE_PROFILES=sqlite\n`, { mode: 0o600 });
+  } catch { return false; }
   return true;
 }
 

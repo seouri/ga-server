@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { ClientStorage, getStatus, MedplumClient, MemoryStorage, OperationOutcomeError } from '@medplum/core';
 import type { AccessPolicy, ClientApplication, Patient, ProjectMembership } from '@medplum/fhirtypes';
-import { defaultConfigPath, GaError, type GaConfig, getClient, isGaNotRunning, loadConfig, NOT_RUNNING, storeKind } from './config.ts';
+import { defaultConfigPath, GaError, type GaConfig, getClient, isGaNotRunning, loadConfig, notRunning, storeKind } from './config.ts';
 import { GA_STORE_TYPES } from './store-types.ts';
 
 const ADMIN = 'admin@example.com';
@@ -59,7 +59,7 @@ export async function setup(
       password = p;
       break;
     } catch (e) {
-      if (isGaNotRunning(e)) throw new GaError(NOT_RUNNING);
+      if (isGaNotRunning(e)) throw new GaError(notRunning('medplum')); // this login is Medplum's
       if (!(e instanceof OperationOutcomeError) || getStatus(e.outcome) !== 400) throw e;
     }
   }

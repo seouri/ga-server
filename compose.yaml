@@ -1,8 +1,11 @@
 name: ga-server
+# Profiles pick the store (COMPOSE_PROFILES in .env, written by setup.sh and ga migrate-store --yes): medplum (Medplum and
+# its Postgres, Redis and backup) or sqlite (GA's own store and its backup). ga-sync and ga-gateway run on either.
 
 services:
   postgres:
     image: postgres:16
+    profiles: ['medplum']
     restart: unless-stopped
     environment:
       - POSTGRES_USER=medplum
@@ -27,6 +30,7 @@ services:
 
   redis:
     image: redis:7
+    profiles: ['medplum']
     restart: unless-stopped
     command: redis-server --requirepass medplum
     healthcheck:
@@ -39,6 +43,7 @@ services:
   # Reuses the redis image for chown so no extra image is pulled.
   binary-perms:
     image: redis:7
+    profiles: ['medplum']
     user: root
     command: ['chown', '1000:1000', '/binary']
     volumes:
@@ -46,6 +51,7 @@ services:
 
   medplum-server:
     image: medplum/medplum-server:5.2.14
+    profiles: ['medplum']
     restart: unless-stopped
     depends_on:
       binary-perms:
@@ -96,6 +102,7 @@ services:
 
   medplum-app:
     image: medplum/medplum-app:5.2.14
+    profiles: ['medplum']
     restart: unless-stopped
     depends_on:
       medplum-server:
@@ -145,6 +152,7 @@ services:
     depends_on:
       medplum-server:
         condition: service_healthy
+        required: false # off once GA runs on its own store (medplum profile)
       ga-store:
         condition: service_started # not healthy: an unused ga-store must never hold these back
         required: false # off on a default install (sqlite profile)
@@ -171,6 +179,7 @@ services:
     depends_on:
       medplum-server:
         condition: service_healthy
+        required: false # off once GA runs on its own store (medplum profile)
       ga-store:
         condition: service_started # not healthy: an unused ga-store must never hold these back
         required: false # off on a default install (sqlite profile)
@@ -199,6 +208,7 @@ services:
   # Backups hold all health records: keep the directory on an encrypted disk. Same user as ga-sync so files stay yours.
   ga-backup:
     image: postgres:16
+    profiles: ['medplum']
     restart: unless-stopped
     init: true
     user: '${UID:-1000}:${GID:-1000}'

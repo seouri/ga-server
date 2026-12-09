@@ -26,19 +26,20 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+// The message names the store's compose profile: right with or without COMPOSE_PROFILES in .env.
 test.each([
   ['sqlite', { GA_STORE: 'sqlite', GA_STORE_URL: DOWN }],
   ['medplum', { GA_STORE: 'medplum' }],
-])('ga status with the %s store down prints only the not-running message and exits 1', (_, env) => {
+])('ga status with the %s store down prints only the not-running message and exits 1', (kind, env) => {
   const r = cli(env, 'status');
-  expect(r.stderr).toBe('GA is not running: start it with docker compose up -d\n');
+  expect(r.stderr).toBe(`GA is not running: start it with docker compose --profile ${kind} up -d\n`);
   expect(r.stdout).toBe('');
   expect(r.status).toBe(1);
 });
 
 test('ga whats-new with the store down prints only the not-running message', () => {
   const r = cli({ GA_STORE: 'sqlite', GA_STORE_URL: DOWN }, 'whats-new');
-  expect(r.stderr).toBe('GA is not running: start it with docker compose up -d\n');
+  expect(r.stderr).toBe('GA is not running: start it with docker compose --profile sqlite up -d\n');
   expect(r.stdout).toBe('');
   expect(r.status).toBe(1);
 });
