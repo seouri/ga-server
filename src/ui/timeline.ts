@@ -278,9 +278,23 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
   };
   // A source that files systolic and diastolic pressure as two records of one instant (Epic C-CDA): paired after the loop.
   const halves = new Map<string, { s?: number; d?: number; id: string }>();
-  const length = (o: Observation, v: number): number | undefined => {
-    const u = (o.valueQuantity?.code ?? o.valueQuantity?.unit ?? '').toLowerCase();
-    return u === 'cm' ? v : u === '[in_i]' || u === 'in' || u === 'inch' || u === 'inches' ? Math.round(v * 25.4) / 10 : u === 'm' ? Math.round(v * 1000) / 10 : undefined;
+  const unit = (o: Observation) => (o.valueQuantity?.code ?? o.valueQuantity?.unit ?? '').toLowerCase();
+  // Converted to cm and kg exactly; shown rounded (0.1 cm, 0.1 kg from pounds, 0.01 kg from grams and ounces). A z-score is
+  // computed from the exact value (exact), not from the one shown.
+  type Converted = [exact: number, shownTo?: number] | undefined;
+  const length = (o: Observation, v: number): Converted => {
+    const u = unit(o);
+    return u === 'cm' ? [v] : u === '[in_i]' || u === 'in' || u === 'inch' || u === 'inches' ? [v * 2.54, 10] : u === 'm' ? [v * 100, 10] : undefined;
+  };
+  const mass = (o: Observation, v: number): Converted => {
+    const u = unit(o);
+    return u === 'kg' ? [v] : u === '[lb_av]' || u === 'lb' || u === 'lbs' ? [v * 0.45359237, 10] : u === 'g' ? [v / 1000, 100] : u === '[oz_av]' || u === 'oz' ? [v * 0.028349523125, 100] : undefined;
+  };
+  const exact = new WeakMap<object, number>();
+  const clinic = (w: Wearable, t: string, [value, shownTo]: [number, number?], id?: string) => {
+    const p: [string, number, undefined, string] = [t, shownTo ? Math.round(value * shownTo) / shownTo : value, undefined, id ?? ''];
+    exact.set(p, value);
+    w.clinic.push(p);
   };
   for (const o of of<Observation>('Observation')) {
     const t = o.effectiveDateTime ?? o.effectivePeriod?.start;
@@ -305,10 +319,8 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
       const bp = bpOf(o);
       if (bp) W.bp.clinic.push([t, bp[0], bp[1], o.id ?? '']);
       else if (v !== undefined && (code === '29463-7' || /^weight$/i.test(name))) {
-        const u = (o.valueQuantity?.code ?? o.valueQuantity?.unit ?? '').toLowerCase();
-        if (u === 'kg') W.weight.clinic.push([t, v, undefined, o.id ?? '']);
-        else if (u === '[lb_av]' || u === 'lb' || u === 'lbs') W.weight.clinic.push([t, Math.round(v * 4.5359237) / 10, undefined, o.id ?? '']);
-        else skip('clinic weights in a unit the page does not convert');
+        const kg = mass(o, v);
+        if (kg) clinic(W.weight, t, kg, o.id); else skip('clinic weights in a unit the page does not convert');
       }
       else if (v !== undefined && (code === '8480-6' || code === '8462-4' || /^(systolic|diastolic) blood pressure$/i.test(name))) {
         const h = halves.get(t) ?? halves.set(t, { id: o.id ?? '' }).get(t)!;
@@ -316,11 +328,11 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
       }
       else if (v !== undefined && (code === '8302-2' || code === '8306-3' || /^(body )?height$/i.test(name))) {
         const cm = length(o, v);
-        if (cm === undefined) skip('clinic heights in a unit the page does not convert'); else W.height.clinic.push([t, cm, undefined, o.id ?? '']);
+        if (cm === undefined) skip('clinic heights in a unit the page does not convert'); else clinic(W.height, t, cm, o.id);
       }
       else if (v !== undefined && (code === '9843-4' || code === '8287-5' || (/head.*circumference/i.test(name) && !/percentile/i.test(name)))) {
         const cm = length(o, v);
-        if (cm === undefined) skip('clinic head circumferences in a unit the page does not convert'); else W.head.clinic.push([t, cm, undefined, o.id ?? '']);
+        if (cm === undefined) skip('clinic head circumferences in a unit the page does not convert'); else clinic(W.head, t, cm, o.id);
       }
       else if (v !== undefined && (code === '59576-9' || /^(body mass index|bmi).*percentile/i.test(name))) W.bmiPct.clinic.push([t, v, undefined, o.id ?? '']);
       else skip('clinic vital signs not drawn yet (pulse, temperature, monitoring during procedures)');
@@ -343,7 +355,7 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
   for (const [from, to, measure] of [[W.weight, W.weightZ, 'weight'], [W.height, W.heightZ, 'height']] as const) {
     const zs: [string, number, undefined, string][] = [];
     for (const p of [...from.clinic].sort((a, b) => a[0].localeCompare(b[0]))) {
-      const g = growthZ(measure, person.gender, person.birthDate, p[0], p[1]);
+      const g = growthZ(measure, person.gender, person.birthDate, p[0], exact.get(p) ?? p[1]);
       if (g) zs.push([p[0], Math.round(g.z * 100) / 100, undefined, p[3]]);
     }
     // Probable errors (docs/z-scores.md) are set aside, not drawn as values.

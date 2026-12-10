@@ -1,5 +1,6 @@
 import type { Resource } from '@medplum/fhirtypes';
 import { expect, test } from 'vitest';
+import { growthZ } from '../src/growth.ts';
 import { cardiacStudy } from '../src/identity.ts';
 import { buildTimeline, drugKey, encounterKind, flagsOf } from '../src/ui/timeline.ts';
 
@@ -123,4 +124,25 @@ test('flagsOf: one set of review flags for the lanes and the detail, a possible 
   const t = buildTimeline([{ resourceType: 'DiagnosticReport', id: 'r1', status: 'final', category: [{ coding: [{ code: 'RAD' }], text: 'imaging' }], code: { text: 'XR chest' }, effectiveDateTime: '2024-01-01', ...tag('possible-duplicate', 'person-edited') } as Resource], '2026-11-23');
   expect(t.studies[0].flags).toEqual(['possible-duplicate', 'edited by a person']);
   expect(flagsOf({ resourceType: 'Observation', ...tag('extracted-by-llm') } as Resource)).toEqual(['read by AI from a document']);
+});
+
+const vitalOf = (id: string, code: string, text: string, value: number, unit: string, when: string): Resource =>
+  ({ resourceType: 'Observation', id, status: 'final', category: cat('vital-signs'), code: { coding: [{ system: 'http://loinc.org', code }], text }, valueQuantity: { value, unit, code: unit }, effectiveDateTime: when }) as Resource;
+
+test('buildTimeline: clinic weights in g, oz and lb and heights in m are converted; a z-score is computed from the exact value, not the shown one', () => {
+  const t = buildTimeline([
+    vitalOf('g1', '29463-7', 'Body weight', 3250, 'g', '2020-01-01T10:00:00Z'),
+    vitalOf('o1', '29463-7', 'Body weight', 120, '[oz_av]', '2020-01-20T10:00:00Z'),
+    vitalOf('l1', '29463-7', 'Body weight', 44, '[lb_av]', '2024-01-01T10:00:00Z'),
+    vitalOf('m1', '8302-2', 'Body height', 1.0123, 'm', '2024-01-01T10:00:00Z'),
+  ], '2026-11-23', { gender: 'female', birthDate: '2020-01-01' });
+  const lane = (k: string) => t.wearables.find((w) => w.key === k)?.clinic.map((p) => [p[1], p[3]]);
+  expect(lane('weight')).toEqual([[3.25, 'g1'], [3.4, 'o1'], [20, 'l1']]);
+  expect(lane('height')).toEqual([[101.2, 'm1']]);
+  const z = (k: string) => t.wearables.find((w) => w.key === k)?.clinic.map((p) => p[1]);
+  const exact = (m: 'weight' | 'height', d: string, v: number) => Math.round(growthZ(m, 'female', '2020-01-01', d, v)!.z * 100) / 100;
+  expect(z('weightZ')).toEqual([exact('weight', '2020-01-01', 3.25), exact('weight', '2020-01-20', 120 * 0.028349523125), exact('weight', '2024-01-01', 44 * 0.45359237)]);
+  expect(z('weightZ')?.[2]).not.toBe(exact('weight', '2024-01-01', 20)); // 19.96 kg, not the 20.0 shown
+  expect(z('heightZ')).toEqual([exact('height', '2024-01-01', 101.23)]);
+  expect(t.left['clinic weights in a unit the page does not convert']).toBeUndefined();
 });
