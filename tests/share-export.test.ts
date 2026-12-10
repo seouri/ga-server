@@ -24,6 +24,12 @@ test('labs keep the newest per code', () => {
   expect(s.labs[0].value).toBe('110 mg/dL');
 });
 
+test('a lab whose value is a range shows low–high with its unit', () => {
+  const u = r({ resourceType: 'Observation', id: 'u', status: 'final', code: { text: 'RBC, urine' }, category: [{ coding: [{ code: 'laboratory' }] }],
+    effectiveDateTime: '2024-01-01', valueRange: { low: { value: 1, unit: '/HPF' }, high: { value: 2, unit: '/HPF' } } });
+  expect(recordRows(scoped([u]))[0].items[0].value).toBe('1–2 /HPF');
+});
+
 test('statin with an older source-date is unconfirmed', () => {
   const med = (id: string, d: string) => r({ resourceType: 'MedicationStatement', id, status: 'active', medicationCodeableConcept: { text: 'statin' },
     meta: { tag: [{ system: 'urn:ga-server:tag', code: 'src-ehi' }] }, extension: [{ url: 'urn:ga-server:ext:source-date', valueDateTime: d }] });

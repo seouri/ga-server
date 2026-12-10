@@ -14,6 +14,12 @@ export type LabRow = { date?: string; name?: string; value?: string; range?: str
 
 export const qty = (q?: Quantity) => (q?.value === undefined ? undefined : `${q.comparator ?? ''}${q.value}${q.unit ?? q.code ? ` ${q.unit ?? q.code}` : ''}`);
 
+// low–high with the unit once, or one side (a reference range, or a C-CDA IVL value such as "1-2 /HPF").
+export const span = (r?: { low?: Quantity; high?: Quantity }) => {
+  const lo = qty(r?.low), hi = qty(r?.high);
+  return lo && hi ? `${r?.low?.value}–${hi}` : lo ? `≥${lo}` : hi ? `≤${hi}` : undefined;
+};
+
 // GA's review tags as row flags.
 export function flagsOf(meta?: { tag?: { code?: string }[] }): string[] | undefined {
   const tags = new Set(meta?.tag?.map((t) => t.code));
@@ -34,12 +40,11 @@ export function labRow(o: Observation, m = conceptMatch(o)): LabRow {
   const c = o.code?.coding?.[0];
   const flags = [...(flagsOf(o.meta) ?? []), ...(m?.suggested ? [`possibly ${m.concept.name} (suggested mapping)`] : [])];
   const r = o.referenceRange?.[0];
-  const lo = qty(r?.low), hi = qty(r?.high);
-  const range = r?.text ?? (lo && hi ? `${r?.low?.value}–${hi}` : lo ? `≥${lo}` : hi ? `≤${hi}` : undefined);
+  const range = r?.text ?? span(r);
   return {
     date: (o.effectiveDateTime ?? o.effectivePeriod?.start ?? o.effectiveInstant ?? o.issued)?.slice(0, 10),
     name: o.code?.text ?? c?.display ?? c?.code,
-    value: qty(o.valueQuantity) ?? o.valueString ?? o.valueCodeableConcept?.text ?? o.valueCodeableConcept?.coding?.[0]?.display ?? o.valueDateTime
+    value: qty(o.valueQuantity) ?? span(o.valueRange) ?? o.valueString ?? o.valueCodeableConcept?.text ?? o.valueCodeableConcept?.coding?.[0]?.display ?? o.valueDateTime
       ?? (o.valueBoolean === undefined ? undefined : String(o.valueBoolean)),
     range,
     interpretation: o.interpretation?.[0]?.coding?.[0]?.code ?? o.interpretation?.[0]?.text,

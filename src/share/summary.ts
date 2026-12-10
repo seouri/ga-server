@@ -3,6 +3,7 @@ import { basename } from 'node:path';
 import type { Bundle, Resource } from '@medplum/fhirtypes';
 import { currency, currencyContext, type Ctx } from '../current.ts';
 import { hasTag } from '../identity.ts';
+import { span } from '../labs.ts';
 import { appleLines, BINARY_URL, cc, codeKey, dateOf, groupOf, hasCategory, trimPatient } from './scope.ts';
 import type { Scoped } from './scope.ts';
 
@@ -15,7 +16,7 @@ export type Row = { group: string; items: Item[] };
 
 type Any = Record<string, any>; // FHIR resources are read loosely here, every access is optional-chained.
 const qty = (q?: Any): string | undefined => (q?.value === undefined ? undefined : [q.value, q.unit ?? q.code].filter((x) => x !== undefined).join(' '));
-const val = (o: Any): string | undefined => qty(o.valueQuantity) ?? o.valueString ?? cc(o.valueCodeableConcept) ?? (o.valueBoolean === undefined ? undefined : String(o.valueBoolean)) ?? (o.valueInteger === undefined ? undefined : String(o.valueInteger));
+const val = (o: Any): string | undefined => qty(o.valueQuantity) ?? span(o.valueRange) ?? o.valueString ?? cc(o.valueCodeableConcept) ?? (o.valueBoolean === undefined ? undefined : String(o.valueBoolean)) ?? (o.valueInteger === undefined ? undefined : String(o.valueInteger));
 const formatValue = (r: Resource): string | undefined => {
   const o = r as Any;
   const comps = (o.component ?? []).map((c: Any) => val(c)).filter(Boolean);

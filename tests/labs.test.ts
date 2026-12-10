@@ -16,6 +16,11 @@ describe('labRow', () => {
     expect(labRow(o)).toEqual({ date: '2024-05-01', name: 'CRP', value: '<0.5 mg/L', range: '≤5 mg/L', interpretation: 'N', source: 'labs.pdf', flags: ['read from a document by AI', 'possible-duplicate'], id: 'x' });
     expect(labRow({ resourceType: 'Observation', status: 'final', code: { text: 'HDL' }, referenceRange: [{ low: { value: 40 } }], valueString: 'see note' })).toEqual({ name: 'HDL', value: 'see note', range: '≥40' });
     expect(labRow({ resourceType: 'Observation', status: 'final', code: {}, referenceRange: [{ low: { value: 4 }, high: { value: 6, unit: '%' } }] }).range).toBe('4–6 %');
+    // A C-CDA IVL value ("1-2 /HPF") is a valueRange: low–high with the unit once, or one side.
+    const ranged = (valueRange: object) => labRow({ resourceType: 'Observation', status: 'final', code: { text: 'RBC, urine' }, valueRange } as Observation).value;
+    expect(ranged({ low: { value: 1, unit: '/HPF' }, high: { value: 2, unit: '/HPF' } })).toBe('1–2 /HPF');
+    expect(ranged({ low: { value: 1, unit: '/HPF' } })).toBe('≥1 /HPF');
+    expect(ranged({ high: { value: 2, unit: '/HPF' } })).toBe('≤2 /HPF');
   });
 });
 
