@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import { growthZ } from '../src/growth.ts';
 import { cardiacStudy } from '../src/identity.ts';
 import { buildTimeline, drugKey, encounterKind, flagsOf } from '../src/ui/timeline.ts';
+import { makeDetails } from '../src/ui/detail.ts';
 
 const cat = (...codes: string[]) => codes.map((code) => ({ coding: [{ code }] }));
 const enc = (id: string, cls: string, types: string[], start: string, end = start): Resource => ({ resourceType: 'Encounter', id, status: 'finished', class: { display: cls }, type: types.map((t) => ({ coding: [{ display: t }] })), period: { start, end } });
@@ -203,4 +204,11 @@ test('buildTimeline: a problem no longer active ends at its own dates, not today
   expect([p.Pneumonia.end, p.Eczema.end, p.Leukemia.end, p.Asthma.end]).toEqual(['2015-02-01', '2015-01-01', '2016-03-01', undefined]);
   expect([p.Pneumonia.kind, p.Asthma.kind]).toEqual(['resolved', 'active']);
   expect(t.left).toMatchObject({ 'problems and visit diagnoses marked refuted or entered in error': 2 });
+});
+
+test('buildTimeline: the visit-diagnosis row holds diagnoses coded at visits only, not health concerns or refuted or mistaken codes', () => {
+  const c = (id: string, category: string, extra: object = {}) => ({ resourceType: 'Condition', id, category: cat(category), code: { text: 'Obesity' }, recordedDate: `2024-0${id}-01`, subject: {}, ...extra }) as Resource;
+  const all = [c('1', 'encounter-diagnosis'), c('2', 'health-concern'), c('3', 'encounter-diagnosis', { verificationStatus: { coding: [{ code: 'refuted' }] } }), c('4', 'encounter-diagnosis', { verificationStatus: { coding: [{ code: 'entered-in-error' }] } })];
+  expect(buildTimeline(all, '2026-11-23').diagnoses).toEqual([{ label: 'Obesity', dates: ['2024-01-01'] }]);
+  expect(makeDetails(all)({ dx: 'Obesity' })!.facts).toContainEqual(['Coded', '1 time']);
 });

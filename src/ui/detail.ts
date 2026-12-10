@@ -7,7 +7,7 @@ import { currencyContext, explain } from '../current.ts';
 import { cardiacStudy, geneticTest, hasTag } from '../identity.ts';
 import { highLow } from '../labs.ts';
 import { noteText } from '../notes.ts';
-import { day, drugKey, flagsOf, drugName, encounterKind, encounterLabel, hasCat, seriesKey, text, titled, type Row } from './timeline.ts';
+import { day, drugKey, flagsOf, drugName, encounterKind, encounterLabel, hasCat, seriesKey, text, titled, visitDiagnosis, type Row } from './timeline.ts';
 
 export type Cell = string | { v: string; q?: string; alert?: true };
 export type Section = { title: string; note?: string } & (
@@ -194,7 +194,7 @@ export function makeDetails(all: Resource[], currency: { endpoints?: Endpoint[];
         table(d, 'Also dated that day (not tied to a visit)', loose.map((x) => [link(x), kindOf(x)]));
       }
     } else if (r.resourceType === 'Condition') {
-      const same = all.filter((x) => x.resourceType === 'Condition' && x !== r && nameOf(x) === d.title && !hasCat(x, /^problem-list-item$/));
+      const same = all.filter((x) => visitDiagnosis(x) && x !== r && nameOf(x) === d.title);
       table(d, 'Coded at visits', dated(same).map((x) => { const e = byId.get((x as Any).encounter?.reference ?? ''); return [day(dateOf(e ?? x)), e ? link(e) : '']; }));
       fact('On the problem list', hasCat(r, /^problem-list-item$/) ? 'yes' : 'no (coded at a visit)', 'category');
     } else if (r.resourceType === 'MedicationRequest' || r.resourceType === 'MedicationStatement') {
@@ -365,7 +365,7 @@ export function makeDetails(all: Resource[], currency: { endpoints?: Endpoint[];
   }
 
   function diagnosis(label: string): Detail | undefined {
-    const cs = dated(all.filter((x) => x.resourceType === 'Condition' && !hasCat(x, /^problem-list-item$/) && (text((x as Any).code) ?? 'Condition') === label));
+    const cs = dated(all.filter((x) => visitDiagnosis(x) && (text((x as Any).code) ?? 'Condition') === label));
     if (!cs.length) return undefined;
     const d: Detail = { title: titled(label), kind: 'Diagnosis coded at visits (not on the problem list)', t: dateOf(cs[0]), facts: [['Coded', `${cs.length} time${cs.length > 1 ? 's' : ''}`]], sections: [] };
     table(d, 'Visits', cs.map((c) => { const e = byId.get((c as Any).encounter?.reference ?? ''); return [day(dateOf(e ?? c)), e ? link(e) : link(c, 'record')]; }), ['Date', 'Visit']);

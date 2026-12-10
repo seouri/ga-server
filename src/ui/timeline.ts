@@ -82,6 +82,10 @@ export const flagsOf = (r: Resource): string[] | undefined => {
   return f.length ? f : undefined;
 };
 
+// A condition the record withdraws: drawn nowhere.
+export const mistaken = (c: Condition): boolean => !!c.verificationStatus?.coding?.some((x) => x.code === 'refuted' || x.code === 'entered-in-error');
+// A diagnosis coded at a visit: not the problem list, not a health concern (a C-CDA Health Concerns entry), not withdrawn.
+export const visitDiagnosis = (r: Resource): boolean => r.resourceType === 'Condition' && !hasCat(r, /^(problem-list-item|health-concern)$/) && !mistaken(r);
 export const drugName = (r: MedicationRequest | MedicationStatement): string => text(r.medicationCodeableConcept) ?? r.medicationReference?.display ?? 'Medication';
 // One row per drug: the name up to its strength or a bracket ("sertraline 100 mg tablet" and "sertraline 50 mg tablet" are one course);
 // a digit inside the name stays (vitamin B12, omega-3).
@@ -143,7 +147,8 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
   const dx = new Map<string, Set<string>>();
   for (const c of of<Condition>('Condition')) {
     const label = text(c.code) ?? 'Condition';
-    if (c.verificationStatus?.coding?.some((x) => x.code === 'refuted' || x.code === 'entered-in-error')) { skip('problems and visit diagnoses marked refuted or entered in error'); continue; }
+    if (mistaken(c)) { skip('problems and visit diagnoses marked refuted or entered in error'); continue; }
+    if (hasCat(c, /^health-concern$/)) { skip('health concerns (neither the problem list nor a visit diagnosis)'); continue; }
     if (hasCat(c, /^problem-list-item$/)) {
       const t = c.onsetDateTime ?? c.onsetPeriod?.start ?? c.recordedDate;
       if (!t) { skip('problems without a date'); continue; }
