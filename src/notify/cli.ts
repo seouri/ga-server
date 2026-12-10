@@ -31,7 +31,8 @@ export async function notifyCommand(args: string[], deps: NotifyDeps = {}): Prom
 
   // The bridge's launchd job has one fixed name per computer: a second person's copy (its .env names its own compose project,
   // as setup.sh checks for npm link) would replace or remove the first install's.
-  if ((cmd === 'setup' || cmd === 'off') && envValue('COMPOSE_PROJECT_NAME', join(dirname(dirname(cfgPath)), '.env'))) {
+  const project = envValue('COMPOSE_PROJECT_NAME', join(dirname(dirname(cfgPath)), '.env'));
+  if ((cmd === 'setup' || cmd === 'off') && project && project !== 'ga-server') { // ga-server: compose.yaml's own name, the first install
     throw new GaError('texts serve the first install on this computer only (one background job per computer); this is a second person\'s copy (COMPOSE_PROJECT_NAME in its .env), so ga notify setup and off are refused here');
   }
   if (cmd === 'setup') {

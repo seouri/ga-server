@@ -38,7 +38,9 @@ export function vitalRow(o: Observation): VitalRow {
 }
 
 const SYS = /systolic/i, DIA = /diastolic/i;
-const part = (o: Observation, code: string, re: RegExp) => o.code?.coding?.some((c) => c.code === code) || re.test(o.code?.text ?? '');
+// A percentile ("Systolic BP percentile") names a side but is not a pressure.
+const part = (o: Observation, code: string, re: RegExp) => !/percentile/i.test(o.code?.text ?? '') && o.valueQuantity?.unit !== '%'
+  && (o.code?.coding?.some((c) => c.code === code) || re.test(o.code?.text ?? ''));
 // Hospitals often store a blood pressure as two records (systolic 8480-6, diastolic 8462-4) at the same moment: one reading, as Apple's panel.
 export function pairBloodPressure(obs: Observation[]): Observation[] {
   const key = (o: Observation) => `${o.effectiveDateTime ?? ''}|${o.meta?.source ?? ''}`;

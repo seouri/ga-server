@@ -250,3 +250,8 @@ test('buildTimeline: a report result given as a range (C-CDA IVL value) is shown
   ] as Resource[];
   expect(buildTimeline(all, '2026-11-23').studies[0].rows).toEqual([['RBC, urine', '1–2 /HPF']]);
 });
+
+test('buildTimeline: a problem that relapsed is still drawn as ongoing', () => {
+  const c = { resourceType: 'Condition', id: 'c1', category: cat('problem-list-item'), clinicalStatus: { coding: [{ code: 'relapse' }] }, code: { text: 'Lymphoma' }, onsetDateTime: '2020-01-01', subject: {} } as Resource;
+  expect(buildTimeline([c], '2026-11-23').problems[0].end).toBeUndefined();
+});

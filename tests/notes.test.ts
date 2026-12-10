@@ -201,3 +201,9 @@ test('searchedText on GA\'s store: a report reads with the findings of its order
     expect(await searchedText(client, report)).toBe('Normal study.\nLeft ventricle: recheck echo in 1 year.');
   });
 });
+
+test('notesSearch: a report named only by a code is called a report, never by its code', async () => {
+  const { client } = fake({ DiagnosticReport: [lu({ resourceType: 'DiagnosticReport', id: 'r1', status: 'final', code: { coding: [{ system: 'http://loinc.org', code: '18748-4' }] }, effectiveDateTime: '2025-01-01', conclusion: 'mild degenerative change' })] });
+  const r = await notesSearch(client, 'code', { text: 'degenerative' });
+  expect(r.rows[0].kind).toBe('report: report');
+});

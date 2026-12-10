@@ -32,6 +32,13 @@ describe('ga notify', () => {
     expect(readSettings(e.dir)).toBeUndefined();
   });
 
+  it('a first install that names its project ga-server (compose.yaml\'s own name) is not a copy', async () => {
+    const e = setupEnv();
+    writeFileSync(join(e.root, '.env'), 'TZ=UTC\nCOMPOSE_PROJECT_NAME=ga-server\n');
+    await notifyCommand(['setup', '--to', '+15551230000'], e.deps);
+    expect(existsSync(e.plist)).toBe(true);
+  });
+
   it('setup writes settings, 0600 token, plist, bootstraps', async () => {
     const e = setupEnv();
     await notifyCommand(['setup', '--to', '+1 (555) 123-0000', '--digest', '08:30', '--sleep', '22:00-07:00'], e.deps);

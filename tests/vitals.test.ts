@@ -108,3 +108,15 @@ test('vitals: a single-value reading (weight) from a document and Apple Health i
   const client = { search: async () => ({ resourceType: 'Bundle', entry: [w('a', apple, '2026-11-04T07:00:00Z', 'kg'), w('p', pdf, '2026-11-04', 'kilogram')].map((resource) => ({ resource })) }) } as unknown as MedplumClient;
   expect((await vitals(client, 'p', { name: 'weight' })).rows).toMatchObject([{ setting: 'home', ids: ['a', 'p'] }]);
 });
+
+test('pairBloodPressure: a blood pressure percentile is not a pressure, alone or beside a real reading', async () => {
+  const { pairBloodPressure } = await import('../src/vitals.ts');
+  const at = '2024-05-01T10:00:00Z';
+  const o = (id: string, text: string, value: number, unit: string, code?: string) => ({ resourceType: 'Observation', id, status: 'final', code: { text, ...(code && { coding: [{ system: 'http://loinc.org', code }] }) }, effectiveDateTime: at, valueQuantity: { value, unit } }) as Observation;
+  const pct = [o('p1', 'Systolic BP percentile', 90, '%'), o('p2', 'Diastolic BP percentile', 50, '%')];
+  expect(pairBloodPressure(pct).map((x) => x.id)).toEqual(['p1', 'p2']);
+  const real = [o('s', 'Systolic blood pressure', 120, 'mm[Hg]', '8480-6'), o('d', 'Diastolic blood pressure', 80, 'mm[Hg]', '8462-4')];
+  const out = pairBloodPressure([...real, ...pct]);
+  expect(out.filter((x) => x.component).map((x) => x.component!.map((c) => c.valueQuantity?.value))).toEqual([[120, 80]]);
+  expect(out.filter((x) => !x.component).map((x) => x.id)).toEqual(['p1', 'p2']);
+});

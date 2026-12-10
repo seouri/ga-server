@@ -5,7 +5,7 @@
 import type { DiagnosticReport, DocumentReference, Encounter, Endpoint, ImagingStudy, MedicationRequest, MedicationStatement, Observation, Resource } from '@medplum/fhirtypes';
 import { currencyContext, explain } from '../current.ts';
 import { cardiacStudy, geneticTest, hasTag } from '../identity.ts';
-import { highLow } from '../labs.ts';
+import { highLow, span } from '../labs.ts';
 import { noteText } from '../notes.ts';
 import { day, drugKey, flagsOf, drugName, givenThere, encounterKind, encounterLabel, hasCat, seriesKey, text, titled, visitDiagnosis, type Row } from './timeline.ts';
 
@@ -98,7 +98,7 @@ const numbers = (o: Observation): { name: string; v: number; unit: string }[] =>
 const parts = (o: Observation): string | undefined => say(o.component?.map((c) => { const v = quantity(c.valueQuantity) ?? say((c as Any).valueString ?? c.valueCodeableConcept ?? (c as Any).valueBoolean); return v && `${text(c.code) ?? ''} ${v}`.trim(); }));
 export const valueOf = (o: Observation): string | undefined => {
   const bp = /blood pressure|^nibp$/i.test(text(o.code) ?? '') && o.component?.length === 2 && o.component.every((c) => c.valueQuantity?.value !== undefined);
-  return quantity(o.valueQuantity) ?? o.valueString ?? text(o.valueCodeableConcept) ?? say((o as Any).valueBoolean ?? (o as Any).valueInteger ?? (o as Any).valueDateTime)
+  return quantity(o.valueQuantity) ?? o.valueString ?? text(o.valueCodeableConcept) ?? span(o.valueRange) ?? say((o as Any).valueBoolean ?? (o as Any).valueInteger ?? (o as Any).valueDateTime)
     ?? (bp ? `${o.component![0].valueQuantity!.value}/${o.component![1].valueQuantity!.value} ${o.component![0].valueQuantity!.unit ?? ''}`.trim() : parts(o));
 };
 // Lowest and highest without spreading: Math.min(...v) overflows the call stack at a few hundred thousand values (years of watch readings).

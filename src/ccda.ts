@@ -333,7 +333,7 @@ export function addNotImported(total: NotImported[], rows: NotImported[]): NotIm
 
 // A document for someone else: its patient's name shares no word with the record's and its birth date differs too. Only one
 // differing (a married name, a hospital's typo) is the same person: the engine logs it.
-const nameWords = (n?: HumanName[]) => new Set((n ?? []).flatMap((x) => [x.text, ...(x.given ?? []), x.family]).join(' ').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+const nameWords = (n?: HumanName[]) => new Set((n ?? []).flatMap((x) => [x.text, ...(x.given ?? []), x.family]).join(' ').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
 const shown = (p: Patient, n = p.name?.[0]) => `${n?.text ?? [...(n?.given ?? []), n?.family].filter(Boolean).join(' ')}, born ${p.birthDate}`; // both have a name and birth date here
 export function otherPerson(doc: Patient | undefined, ga: Patient): string | undefined {
   if (!doc?.birthDate || !ga.birthDate || doc.birthDate === ga.birthDate) return undefined;

@@ -61,7 +61,8 @@ else
   GA_STORE=medplum node src/cli.ts setup "http://localhost:${port:-8103}/"
 fi
 # A second person's copy (.env names its own project) must not take over the 'ga' command, which belongs to the first install.
-if grep -q '^COMPOSE_PROJECT_NAME=' .env 2>/dev/null; then
+project=$(envval COMPOSE_PROJECT_NAME)
+if [ -n "$project" ] && [ "$project" != ga-server ]; then
   echo "==> 'ga' on your PATH stays with your first install; in this folder use: node src/cli.ts <command>"
 else
   echo "==> npm link (puts 'ga' on your PATH)"

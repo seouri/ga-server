@@ -1043,3 +1043,10 @@ test('an interval bound with an empty or unreadable value and a number in its tr
     expect(JSON.stringify(inr), own).toContain('0.2');
   }
 });
+
+test('otherPerson: accents do not make the same name another person', async () => {
+  const { otherPerson } = await import('../src/ccda.ts');
+  const p = (given: string, family: string, birthDate: string) => ({ resourceType: 'Patient', name: [{ given: [given], family }], birthDate }) as never;
+  expect(otherPerson(p('Róbert', 'Smíth', '1980-01-02'), p('Robert', 'Smith', '1980-02-01'))).toBeUndefined();
+  expect(otherPerson(p('Ana', 'Lopez', '1990-01-01'), p('Robert', 'Smith', '1980-02-01'))).toMatch(/this document is for Ana Lopez/);
+});

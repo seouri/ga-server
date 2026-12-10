@@ -144,3 +144,9 @@ test('years of watch heart rate (200,000 readings in one year, at one visit) ope
   expect(d({ series: 'apple|Heart rate' })!.facts).toContainEqual(['Lowest – highest', '50–149 /min']);
   expect(flat(d({ ref: 'Encounter/big' }))).toMatch('200000 readings: 50–149 /min');
 }, 60_000);
+
+test('a result given as a range (C-CDA IVL value) shows its range in the panel', () => {
+  const o = (id: string, t: string) => ({ resourceType: 'Observation', id, status: 'final', category: [{ coding: [{ code: 'laboratory' }] }], code: { text: 'RBC, urine' }, effectiveDateTime: t, subject: P, valueRange: { low: { value: 1, unit: '/HPF' }, high: { value: 2, unit: '/HPF' } } }) as Resource;
+  const d = makeDetails([o('r1', '2024-03-01'), o('r2', '2024-04-01')])({ ref: 'Observation/r2' })!;
+  expect(JSON.stringify(d)).toContain('1–2 /HPF');
+});

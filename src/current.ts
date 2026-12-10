@@ -51,11 +51,12 @@ export const isPlanned = (r: Resource): boolean =>
 // Active medication, problem or allergy: the records the currency rule covers. A refuted or entered-in-error problem or allergy
 // ("not allergic to penicillin") is never active, whatever its clinical status, from any source.
 const NOT_SO = new Set(['refuted', 'entered-in-error']);
+const ACTIVE = new Set(['active', 'recurrence', 'relapse']); // FHIR: recurrence and relapse are kinds of active
 export function isActive(r: Resource): boolean {
   const a = r as R;
   if (isPlanned(r)) return false;
   if (a.verificationStatus?.coding?.some((c) => NOT_SO.has(c.code as string))) return false;
-  return DATED.has(r.resourceType) && (a.status === 'active' || !!a.clinicalStatus?.coding?.some((c) => c.code === 'active'));
+  return DATED.has(r.resourceType) && (a.status === 'active' || !!a.clinicalStatus?.coding?.some((c) => ACTIVE.has(c.code as string)));
 }
 
 // The <key>s of a record's urn:ga-server:id:smart:<key> identifiers.

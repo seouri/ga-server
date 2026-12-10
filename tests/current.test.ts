@@ -93,3 +93,9 @@ test('a linked source without this record type enabled does not make it unconfir
   expect(currency(med({ seen: T1, keys: ['a', 'b'] }), c)).toBe('current');
   expect(currency(med({ seen: T0, keys: ['a', 'b'] }), c)).toBe('unconfirmed'); // b synced after it and dropped it
 });
+
+test('isActive: a problem that recurred or relapsed is active (FHIR: kinds of active)', async () => {
+  const { isActive } = await import('../src/current.ts');
+  const c = (code: string) => ({ resourceType: 'Condition', clinicalStatus: { coding: [{ code }] }, subject: {} }) as Resource;
+  expect(['active', 'recurrence', 'relapse', 'resolved', 'inactive', 'remission'].map((s) => isActive(c(s)))).toEqual([true, true, true, false, false, false]);
+});
