@@ -1,0 +1,18 @@
+// Rebuilds config/epic-endpoints.json from Epic's public list of organizations (open.epic.com/Endpoints/Brands, ~95 MB):
+// each organization that has a patient-facing R4 endpoint, with its state and FHIR base. Run: node scripts/epic-endpoints.ts [brands.json]
+import { readFileSync, writeFileSync } from 'node:fs';
+
+const SOURCE = 'https://open.epic.com/Endpoints/Brands';
+type R = { resourceType: string; id: string; name?: string; address?: string | { state?: string }[]; endpoint?: { reference: string }[] };
+
+const bundle = JSON.parse(process.argv[2] ? readFileSync(process.argv[2], 'utf8') : await (await fetch(SOURCE)).text()) as { entry: { resource: R }[] };
+const res = bundle.entry.map((e) => e.resource);
+const base = new Map(res.filter((r) => r.resourceType === 'Endpoint').map((r) => [`urn:uuid:${r.id}`, r.address as string]));
+const organizations = res
+  .filter((r) => r.resourceType === 'Organization' && r.name && r.endpoint?.length)
+  .flatMap((o) => o.endpoint!.map((e) => ({ name: o.name!, state: (o.address as { state?: string }[] | undefined)?.[0]?.state ?? '', fhirBase: base.get(e.reference) })))
+  .filter((o): o is { name: string; state: string; fhirBase: string } => !!o.fhirBase)
+  .sort((a, b) => a.name.localeCompare(b.name) || a.fhirBase.localeCompare(b.fhirBase));
+if (organizations.length < 500) throw new Error(`only ${organizations.length} organizations: not Epic's brands file?`);
+writeFileSync(new URL('../config/epic-endpoints.json', import.meta.url), `${JSON.stringify({ source: SOURCE, fetched: new Date().toISOString().slice(0, 10), organizations }, null, 0).replaceAll('},{', '},\n{')}\n`);
+console.log(`${organizations.length} organizations`);

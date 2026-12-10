@@ -5,7 +5,8 @@ import { GaError } from '../config.ts';
 import { CONFIRM_ON_PAGE, previewLink } from '../confirm.ts';
 import { fail, text, type ToolDeps } from '../mcp.ts';
 import { checkTypes, disconnectSource, enableTypes, listLogins } from '../smart/actions.ts';
-import { startLogin } from '../smart/auth.ts';
+import { sourceKey, startLogin } from '../smart/auth.ts';
+import { resolveFhirBase } from '../smart/orgs.ts';
 import { deleteSecret, readApp, readSources, smartDir } from '../smart/store.ts';
 import { readStatus, syncAll, syncSource } from '../smart/sync.ts';
 
@@ -25,17 +26,21 @@ export function registerHospitalTools(server: McpServer, deps: ToolDeps, dir = s
     {
       description:
         'Start connecting a hospital patient portal (Epic SMART). Returns a login link: give it to the user to open and log in, then call hospital_status ' +
-        'to see when the login has finished and what the portal returned. Nothing is stored in the record until hospital_enable.',
-      inputSchema: { fhirBase: z.string().url(), name: z.string().optional() },
+        'to see when the login has finished and what the portal returned. Nothing is stored in the record until hospital_enable. ' +
+        "Give the portal's FHIR base address, or the organization's name as Epic lists it (organization): " +
+        'when several organizations match, the error lists them; ask the user which one.',
+      inputSchema: { fhirBase: z.string().url().optional(), organization: z.string().optional(), name: z.string().optional() },
       annotations: { openWorldHint: true },
     },
-    async ({ fhirBase, name }: { fhirBase: string; name?: string }) => {
+    async ({ fhirBase, organization, name }: { fhirBase?: string; organization?: string; name?: string }) => {
       try {
+        if (!fhirBase === !organization) throw new GaError('give fhirBase or organization');
+        const org = resolveFhirBase(fhirBase ?? organization!);
         const app = readApp(dir);
         if (!app.redirectUri?.startsWith('https://') || !app.clientId) {
           throw new GaError('hospital login from chat needs a client id and an https redirect URI: run ga connect <fhir-base-url> --client-id <id> --redirect-uri <https url> on the GA host');
         }
-        const { url } = await start(dir, fhirBase, app.clientId, app.redirectUri, name);
+        const { url } = await start(dir, org.fhirBase, app.clientId, app.redirectUri, name ?? (readSources(dir).some((s) => s.key === sourceKey(org.fhirBase)) ? undefined : org.name));
         return text({ url, next: 'Give this link to the user to open and log in (valid 10 minutes), then call hospital_status.' });
       } catch (e) {
         return fail(e);

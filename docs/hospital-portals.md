@@ -12,11 +12,14 @@ Follow [epic-setup.md](epic-setup.md): make GA's key (`ga keys`), publish its pu
 
 ## 2. Connect each hospital
 
-Find the hospital's FHIR R4 base URL in Epic's endpoint list (https://open.epic.com/MyApps/Endpoints), for example `https://fhir.example-hospital.org/api/FHIR/R4`.
+Give the hospital's name as Epic lists it, or its FHIR R4 base URL:
 
 ```sh
+ga connect "example hospital" --client-id <client ID>
 ga connect https://fhir.example-hospital.org/api/FHIR/R4 --client-id <client ID> --name "Hospital A"
 ```
+
+A name is looked up on this computer in Epic's list of organizations (`config/epic-endpoints.json`, from https://open.epic.com/Endpoints/Brands; it is the list on https://open.epic.com/MyApps/Endpoints). Every word must appear in the organization's name, in any case, without accents or punctuation. One match, or several sharing one address, connects that address, named after the organization unless `--name` says otherwise; several addresses are listed for you to pick one by a longer name or its URL. An organization Epic added after the list was taken is missing: use its URL, or refresh the list with `node scripts/epic-endpoints.ts` (downloads about 95 MB). From chat, `hospital_connect` takes `organization` the same way.
 
 `--client-id` is needed only the first time: the **Client ID** for real hospitals, the **Non-Production Client ID** for Epic's sandbox. Real hospitals also need `--redirect-uri https://<machine>.<tailnet>.ts.net/callback` the first time (production Epic accepts only https; see [https callback](epic-setup.md#https-callback)). Your browser opens the MyChart login; choose the longest access duration offered. GA then runs a **dry run**: it fetches everything, prints per type how many records it fetched and how many would be created, linked to a record GA already holds, updated or flagged, and writes no records (only a status entry, so your agent knows the source is not enabled yet). Records from C-CDA or EHI imports are linked only where Epic shares an ID with the portal: if a type GA already holds from Epic shows `created`, those are likely duplicates of what you have, so leave that type disabled. Enable the types that link or are new to GA:
 

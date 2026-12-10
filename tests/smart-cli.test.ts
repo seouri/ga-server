@@ -61,6 +61,16 @@ test('connect needs a URL, and a client id the first time', () => {
   expect(readApp(smart()).clientId).toBeUndefined();
 });
 
+test('connect takes an organization name: none or several matches stop before the login, saying what to do', () => {
+  const none = cli('connect', 'zzqx no such organization');
+  expect(none.status).toBe(1);
+  expect(none.stderr).toMatch(/no Epic organization matches "zzqx no such organization"/);
+  const many = cli('connect', 'health');
+  expect(many.status).toBe(1);
+  expect(many.stderr).toMatch(/Epic organizations match "health"; give more of the name, or its address:\n  .+: https:\/\//);
+  expect(readApp(smart()).clientId).toBeUndefined();
+});
+
 test('keys prints the public JWKS and PEM, and keeps the key on a second run', () => {
   const a = cli('keys');
   expect(a.status).toBe(0);

@@ -8,17 +8,18 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { MedplumClient } from '@medplum/core';
 import { takeConfirmPage } from '../src/confirm.ts';
 import { registerHospitalTools } from '../src/tools/hospitals.ts';
-import { resultName } from '../src/smart/auth.ts';
+import { resultName, sourceKey } from '../src/smart/auth.ts';
+import { findOrgs, loadOrgs } from '../src/smart/orgs.ts';
 import { readApp, readSources, saveSecret, writeApp, writeSources } from '../src/smart/store.ts';
 
 const src = { key: 'h-example-org', name: 'Hosp', fhirBase: 'https://h.example.org/fhir', patient: 'p' };
-const setup = async (app: object = {}) => {
+const setup = async (app: object = {}, startLogin?: (d: string, base: string, c: string, r: string, name?: string) => Promise<{ url: string; state: string }>) => {
   const dir = mkdtempSync(join(tmpdir(), 'ga-hosp-'));
   writeApp(dir, app);
   writeSources(dir, [src]);
   const calls: string[] = [];
   const fake = {
-    startLogin: async () => ({ url: 'https://portal.example/auth?x=1', state: 's' }),
+    startLogin: startLogin ?? (async () => ({ url: 'https://portal.example/auth?x=1', state: 's' })),
     readStatus: async () => [{ source: src.key, name: 'Hosp', status: 'active', stale: false, enabledTypes: [] }],
     syncAll: async () => [{ source: src.key, status: 'active' as const }],
     syncSource: async (_c: unknown, _d: unknown, s: { key: string }, _p: unknown, o?: { dryRun?: boolean }) => {
@@ -46,6 +47,28 @@ describe('hospital tools', () => {
     expect(r.msg).toContain('ga connect');
     const ok = await setup({ clientId: 'c', redirectUri: 'https://x.example/callback' });
     expect((await ok.call('hospital_connect', { fhirBase: src.fhirBase })).json.url).toMatch(/^https:/);
+  });
+  it('connect finds the address by organization name, and lists several matches for the user to choose', async () => {
+    const orgs = loadOrgs();
+    const one = orgs.find((o) => orgs.filter((x) => x.name === o.name).length === 1 && findOrgs(o.name, orgs)[0] === o)!;
+    const started: string[] = [];
+    const names: (string | undefined)[] = [];
+    const t = await setup({ clientId: 'c', redirectUri: 'https://x.example/callback' }, async (_d: string, base: string, _c: string, _r: string, name?: string) => {
+      started.push(base);
+      names.push(name);
+      return { url: 'https://portal.example/auth', state: 's' };
+    });
+    expect((await t.call('hospital_connect', { organization: one.name })).json.url).toMatch(/^https:/);
+    expect(started).toEqual([one.fhirBase]);
+    // a source already saved under its own name keeps it when reconnected by organization name
+    writeSources(t.dir, [{ ...src, key: sourceKey(one.fhirBase), fhirBase: one.fhirBase }]);
+    await t.call('hospital_connect', { organization: one.name });
+    expect(names).toEqual([one.name, undefined]);
+    const many = await t.call('hospital_connect', { organization: 'health' });
+    expect(many.isError).toBe(true);
+    expect(many.msg).toMatch(/Epic organizations match "health"/);
+    expect((await t.call('hospital_connect', {})).isError).toBe(true);
+    expect(started).toHaveLength(2);
   });
   it('enable previews without writing; only the page confirm sets types and syncs', async () => {
     const { dir, call, calls } = await setup();
