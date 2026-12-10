@@ -2,8 +2,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { DocumentReference, Identifier, Observation, Resource } from '@medplum/fhirtypes';
 import { COMPARTMENT } from '../engine.ts';
-import { APPLE, sha256 as sha } from '../identity.ts';
-import { sourceKey } from '../smart/auth.ts';
+import { APPLE } from '../identity.ts';
+import { keyFor, sourceKey } from '../smart/auth.ts';
 import { mapForGa, type PendingBinary } from '../smart/fetch.ts';
 import type { SourceRec } from '../smart/store.ts';
 import { appleDate, type AhClinical } from './read.ts';
@@ -30,7 +30,7 @@ export type ClinicalGroup = { src: SourceRec; resources: Resource[]; binaries: P
 // Every R4 clinical record of the export: one Patient with the union of the Patient files' identifiers, then the other records
 // mapped once per FHIR base (references between a base's records resolve within one import call). Each record carries the
 // hospital's portal-style identifier first and Apple's sourceURL second.
-export function mapClinical(dir: string, refs: AhClinical[]): { resources: Resource[]; groups: ClinicalGroup[]; skips: { clinicalVersionUnsupported: number; clinicalUnreadable: number } } {
+export function mapClinical(dir: string, refs: AhClinical[], saved: SourceRec[] = []): { resources: Resource[]; groups: ClinicalGroup[]; skips: { clinicalVersionUnsupported: number; clinicalUnreadable: number } } {
   const ids = new Map<string, Identifier>();
   let clinicalVersionUnsupported = 0;
   let clinicalUnreadable = 0;
@@ -52,13 +52,14 @@ export function mapClinical(dir: string, refs: AhClinical[]): { resources: Resou
     g.rs.push(r);
     g.url.set(`${r.resourceType}/${r.id}`, ref.sourceURL);
   }
-  // The key is the host: a second base on that host (another tenant) gets its own, so its ids never collide with the first's.
-  // The first in sorted order keeps the plain key (matching a portal sync of it), whatever order the export lists them in.
-  const taken = new Set<string>();
+  // Keyed as a portal sync of each base is (keyFor): a connected hospital (saved) keeps its key; of the others, a second base on a
+  // host (another tenant) gets its own, so its ids never collide with the first's; the first in sorted order keeps the plain key,
+  // whatever order the export lists them in.
+  const known = [...saved];
   for (const base of [...bases.keys()].sort()) {
     const src = bases.get(base)!.src;
-    if (taken.has(src.key)) src.key = `${src.key}-${sha(base).slice(0, 8)}`;
-    else taken.add(src.key);
+    src.key = keyFor(base, known);
+    known.push(src);
   }
   const groups: ClinicalGroup[] = [];
   for (const g of bases.values()) {

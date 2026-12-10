@@ -8,9 +8,9 @@ import { COMPARTMENT, importResources, type ImportReport } from '../engine.ts';
 import { DATED } from '../identity.ts';
 import { withImportLock } from '../lock.ts';
 import { mapForGa } from '../smart/fetch.ts';
-import { sourceKey } from '../smart/auth.ts';
+import { keyFor } from '../smart/auth.ts';
 import { uploadBinaries } from '../smart/sync.ts';
-import type { SourceRec } from '../smart/store.ts';
+import { readSources, smartDir, type SourceRec } from '../smart/store.ts';
 import { readFhirExport } from './read.ts';
 
 const PATIENT: Resource = { resourceType: 'Patient', id: 'fhir-export-patient' }; // what Patient/fhir-export-patient means in a file with no Patient
@@ -36,7 +36,8 @@ export type FhirExportReport = ImportReport & { skippedTypes: Record<string, num
 // An Epic FHIR export file, identified exactly like a portal sync of `fhirBase` so a later `ga connect` + `ga sync` links to these records.
 export async function importFhirExport(client: MedplumClient, cfg: GaConfig, path: string, patientId: string, opts: { fhirBase: string } & BatchOpts): Promise<FhirExportReport> {
   void cfg;
-  const src: SourceRec = { key: sourceKey(opts.fhirBase), name: new URL(opts.fhirBase).hostname, fhirBase: opts.fhirBase };
+  // keyed as a portal sync of that address would be, so a connected hospital on a shared host is not mixed with this one
+  const src: SourceRec = { key: keyFor(opts.fhirBase, readSources(smartDir())), name: new URL(opts.fhirBase).hostname, fhirBase: opts.fhirBase };
   const read = readFhirExport(path);
   const mapped = mapForGa(read.resources, src); // after it: a reference to PATIENT, outside the file, would be dropped
   const resources = withPatient(mapped.resources);

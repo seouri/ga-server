@@ -1,6 +1,7 @@
 import type { Identifier, Resource } from '@medplum/fhirtypes';
 import { type ClinicalGroup, ecgItems, mapClinical } from './clinical.ts';
 import { Daily } from './daily.ts';
+import { readSources, smartDir } from '../smart/store.ts';
 import { type AhClinical, readItems } from './read.ts';
 import { Readings, short } from './readings.ts';
 
@@ -68,7 +69,7 @@ export async function* appleBatches(dir: string, opts: { size: number; timeZone:
   for (const o of daily.sums()) { add(o); yield* drain(); }
   for (const g of together(daily.rings, firstId)) { add(...g); yield* drain(); }
   for (const o of daily.sleep()) { add(o); yield* drain(); }
-  const cl = mapClinical(dir, refs), ecg = ecgItems(dir);
+  const cl = mapClinical(dir, refs, readSources(smartDir())), ecg = ecgItems(dir);
   for (const g of together(ecg.items, (t) => t.keys)) { add(...g.flatMap((t) => t.build())); yield* drain(); }
   if (buf.length) yield { index: index++, resources: buf };
   return { exportDate, skips: { nested, archiveOnly, ...rd.skips, ...daily.skips, ...cl.skips, ...ecg.skips }, clinical: { resources: cl.resources, groups: cl.groups } };

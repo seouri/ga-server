@@ -2,7 +2,7 @@
 // The search runs here: the name typed never leaves the computer.
 import { readFileSync } from 'node:fs';
 import { GaError } from '../config.ts';
-import { sourceKey } from './auth.ts';
+import { sameBase } from './auth.ts';
 
 export type Org = { name: string; state: string; fhirBase: string };
 const SHOWN = 20;
@@ -23,7 +23,7 @@ export function findOrgs(query: string, orgs: Org[] = loadOrgs()): Org[] {
 
 // An https address passes through; otherwise the FHIR base of the organization the name leads to: an exact name, else every
 // organization holding the words, on one address. Epic's name labels a new source only: a source already saved keeps its name.
-export function resolveFhirBase(arg: string, saved: { key: string }[], orgs?: Org[]): { fhirBase: string; name?: string } {
+export function resolveFhirBase(arg: string, saved: { fhirBase: string }[], orgs?: Org[]): { fhirBase: string; name?: string } {
   if (/^https?:\/\//i.test(arg)) return { fhirBase: arg };
   if (!norm(arg)) throw new GaError('give an organization name or FHIR address');
   const hits = findOrgs(arg, orgs);
@@ -31,7 +31,7 @@ export function resolveFhirBase(arg: string, saved: { key: string }[], orgs?: Or
   for (const pick of [exact, hits]) {
     if (!pick.length || new Set(pick.map((o) => o.fhirBase)).size > 1) continue;
     const fhirBase = pick[0].fhirBase;
-    const name = pick.length === 1 && !saved.some((s) => s.key === sourceKey(fhirBase)) ? pick[0].name : undefined;
+    const name = pick.length === 1 && !saved.some((s) => sameBase(s.fhirBase, fhirBase)) ? pick[0].name : undefined;
     return { fhirBase, ...(name && { name }) };
   }
   if (!hits.length) {

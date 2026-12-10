@@ -22,6 +22,20 @@ const READ_TYPES = ['AllergyIntolerance', 'Binary', 'CarePlan', 'CareTeam', 'Con
 export const SCOPE = ['offline_access', 'launch/patient', ...READ_TYPES.map((t) => `patient/${t}.read`)].join(' ');
 
 export const sourceKey = (fhirBase: string): string => new URL(fhirBase).hostname.toLowerCase().replaceAll('.', '-');
+const trimmed = (fhirBase: string): string => {
+  const u = new URL(fhirBase);
+  return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
+};
+// One portal however its address is written: the host's case and a final / do not matter.
+export const sameBase = (a: string, b: string): boolean => trimmed(a).toLowerCase() === trimmed(b).toLowerCase();
+// A FHIR base's source key: the saved source's at that address; else the host (sourceKey), unless another address on that host
+// holds it (a shared Epic host): then the host plus a hash of the address, as the Apple Health import keys a second tenant.
+export function keyFor(fhirBase: string, sources: SourceRec[]): string {
+  const saved = sources.find((s) => sameBase(s.fhirBase, fhirBase));
+  if (saved) return saved.key;
+  const host = sourceKey(fhirBase);
+  return sources.some((s) => s.key === host) ? `${host}-${hash(trimmed(fhirBase)).slice(0, 8)}` : host;
+}
 
 const isLocal = (u: string): boolean => ['127.0.0.1', 'localhost'].includes(new URL(u).hostname);
 
@@ -120,10 +134,10 @@ async function exchange(
   const r = await oidc.authorizationCodeGrant(config, current, { pkceCodeVerifier: verifier, expectedState: state }).catch((e: unknown) => {
     throw oauthError(e, 'authorization');
   });
-  const key = sourceKey(base);
+  const sources = readSources(dir);
+  const key = keyFor(base, sources);
   const t = toTokens(r);
   saveSecret(dir, key, t);
-  const sources = readSources(dir);
   const prev = sources.find((s) => s.key === key);
   const rec: SourceRec = { ...prev, key, name: name ?? prev?.name ?? key, fhirBase: base, patient: t.patient };
   writeSources(dir, [...sources.filter((s) => s.key !== key), rec]);

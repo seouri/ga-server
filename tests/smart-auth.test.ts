@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { generateKeyPair, exportJWK } from 'jose';
 import { completeLogin } from '../src/smart/actions.ts';
-import { accessToken, connect, finishLogin, pendingName, resultName, startLogin, SCOPE, sourceKey, waitForLogin } from '../src/smart/auth.ts';
+import { accessToken, connect, finishLogin, keyFor, pendingName, resultName, startLogin, SCOPE, sourceKey, waitForLogin } from '../src/smart/auth.ts';
+import { createHash } from 'node:crypto';
 import type { Tokens } from '../src/smart/auth.ts';
 import { ensureKeys, loadSecret, readSources, saveSecret } from '../src/smart/store.ts';
 import { startMock } from './smart/mock-server.ts';
@@ -46,7 +47,41 @@ describe('sourceKey', () => {
   });
 });
 
+describe('keyFor', () => {
+  const a = { key: 'fhir-shared-example', name: 'A', fhirBase: 'https://fhir.shared.example/A/api/FHIR/R4' };
+  it("is the saved source's key at that address, however the address is written", () => {
+    expect(keyFor('https://FHIR.shared.example/A/api/FHIR/R4/', [a])).toBe('fhir-shared-example');
+  });
+  it('is the host while no other address holds it', () => {
+    expect(keyFor('https://fhir.shared.example/B/api/FHIR/R4', [])).toBe('fhir-shared-example');
+  });
+  it("on a host another address holds: the host plus the address's hash, as the Apple Health import keys a second tenant", () => {
+    const hash = createHash('sha256').update('https://fhir.shared.example/B/api/FHIR/R4').digest('hex').slice(0, 8);
+    expect(keyFor('https://fhir.shared.example/B/api/FHIR/R4/', [a])).toBe(`fhir-shared-example-${hash}`);
+  });
+});
+
 describe('connect', () => {
+  it('two hospitals on one host are two sources: the second never takes over the first', async () => {
+    const { m: first, src: a } = await setup();
+    const tokensA = loadSecret<Tokens>(dir, a.key)!;
+    const { publicJwks } = await ensureKeys(dir);
+    const second = await startMock({ clientId, jwks: publicJwks });
+    try {
+      const b = await connect(dir, second.fhirBase, clientId, browser, { name: 'Second', port: 0 });
+      expect(b.key).toBe(keyFor(second.fhirBase, [a]));
+      expect(b.key).not.toBe(a.key);
+      expect(readSources(dir)).toEqual([a, b]);
+      expect(loadSecret<Tokens>(dir, a.key)).toEqual(tokensA);
+      // reconnecting either keeps its own key
+      expect((await connect(dir, second.fhirBase, clientId, browser, { port: 0 })).key).toBe(b.key);
+      expect((await connect(dir, first.fhirBase, clientId, browser, { port: 0 })).key).toBe(a.key);
+      expect(readSources(dir)).toHaveLength(2);
+    } finally {
+      await second.close();
+    }
+  });
+
   it('stores encrypted tokens and upserts sources.json', async () => {
     const { m, src } = await setup();
     expect(src).toMatchObject({ key: '127-0-0-1', name: 'Test Hospital', fhirBase: m.fhirBase, patient: 'synthetic-patient-1' });
@@ -246,6 +281,19 @@ describe('startLogin / finishLogin', () => {
       const b = { state: l.state, search: new URL((await fetch(l.url, { redirect: 'manual' })).headers.get('location')!).search };
       await run(b.search);
       expect(results()).toEqual([`${resultName(b.state)}.enc`]);
+    });
+
+    it("another hospital on the same host keeps its own result: one login's dry run never deletes the other's", async () => {
+      const a = await start();
+      await run(a.search);
+      const second = await startMock({ clientId, jwks: (await ensureKeys(dir)).publicJwks, redirectUri });
+      try {
+        const l = await startLogin(dir, second.fhirBase, clientId, redirectUri);
+        await run(new URL((await fetch(l.url, { redirect: 'manual' })).headers.get('location')!).search);
+        expect(results().sort()).toEqual([`${resultName(a.state)}.enc`, `${resultName(l.state)}.enc`].sort());
+      } finally {
+        await second.close();
+      }
     });
 
     it('a later failure for the same hospital leaves the success result alone', async () => {

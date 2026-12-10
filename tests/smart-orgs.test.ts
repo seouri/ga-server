@@ -38,7 +38,9 @@ describe('resolveFhirBase', () => {
     expect(resolveFhirBase('north valley health', [], orgs).fhirBase).toBe('https://fhir.nv.example/api/FHIR/R4');
   });
   it("a source already saved keeps its name: Epic's name labels a new source only", () => {
-    expect(resolveFhirBase('agnes', [{ key: 'fhir-sa-example' }], ORGS)).toEqual({ fhirBase: 'https://fhir.sa.example/api/FHIR/R4' });
+    expect(resolveFhirBase('agnes', [{ fhirBase: 'https://FHIR.sa.example/api/FHIR/R4/' }], ORGS)).toEqual({ fhirBase: 'https://fhir.sa.example/api/FHIR/R4' });
+    // another hospital on the same host is another source: this one is still new
+    expect(resolveFhirBase('agnes', [{ fhirBase: 'https://fhir.sa.example/other/api/FHIR/R4' }], ORGS).name).toBe("St. Agnès Children's Hospital");
   });
   it('several addresses: lists them and asks for a narrower name or the address', () => {
     expect(() => resolveFhirBase('river', [], ORGS)).toThrow(/2 Epic organizations match "river".*Lake & River Medical \(MN\): https:\/\/fhir\.lr\.example.*River Medical Group \(WI\)/s);

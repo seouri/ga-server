@@ -5,7 +5,7 @@ Load a FHIR export file (one JSON file: `{"fhir": {"<Type>": [resources]}, "atta
     ga import <fhir-export.json> --fhir-base <FHIR base URL>
 
 `--fhir-base` is required. Records get the identifier a portal sync of that server would give them
-(`urn:ga-server:id:smart:<host key>` with value `<Type>/<id>`), so a later `ga connect <base>` and `ga sync` links to these
+(`urn:ga-server:id:smart:<host key>` with value `<Type>/<id>`; on a host another connected hospital holds, the host plus a hash of the address, as `ga connect` keys it), so a later `ga connect <base>` and `ga sync` links to these
 records instead of duplicating them. They carry the tag `src-fhir-export`. Importing the same file again changes nothing.
 
 `attachments` (`resourceType`, `resourceId`, `path`, `contentType`, `contentBase64`) are placed at the dotted `path` under that

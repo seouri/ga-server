@@ -226,6 +226,13 @@ describe('Apple clinical records and ECG', () => {
       const sys = (rs: AhClinical[]) => Object.fromEntries((mapClinical(cdir, rs).resources as Condition[]).map((c) => [c.identifier?.[1].value, c.identifier?.[0].system]));
       expect(sys([tenant, crefs[2]])).toEqual(sys([crefs[2], tenant]));
     });
+    it('a hospital already connected through its portal keeps its key, so its Apple copies link to the sync', () => {
+      const tenant = { ...crefs[2], sourceURL: 'https://fhir.example.org/api/FHIR/R4-tenant2/Condition/c1' };
+      const saved = [{ key: sourceKey(base), name: 'B', fhirBase: 'https://fhir.example.org/api/FHIR/R4-tenant2' }];
+      const cs = mapClinical(cdir, [crefs[2], tenant], saved).resources as Condition[];
+      const plain = `urn:ga-server:id:smart:${sourceKey(base)}`;
+      expect(cs.map((c) => c.identifier?.[0].system)).toEqual([`${plain}-${sha256(base).slice(0, 8)}`, plain]);
+    });
     it('holds an inline pdf as a pending binary', () => {
       const g = mapClinical(cdir, crefs).groups[0];
       expect(g.binaries).toHaveLength(1);
