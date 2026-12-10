@@ -6,7 +6,7 @@ import OpenAI from 'openai';
 import type { MedplumClient } from '@medplum/core';
 import type { Resource } from '@medplum/fhirtypes';
 import QRCode from 'qrcode';
-import { GaError, getClient, loadConfig } from '../config.ts';
+import { GaError, gatewayPort, getClient, loadConfig } from '../config.ts';
 import { writeAtomic } from '../smart/store.ts';
 import { vaccineGaps } from '../vaccines.ts';
 import { ask, offersVaccines } from './ask.ts';
@@ -61,7 +61,8 @@ async function baseUrl(): Promise<string> {
 // "https://<machine>.<tailnet>.ts.net (Funnel on)" followed by a line like "|-- / proxy http://127.0.0.1:8110".
 async function funnelHint(): Promise<void> {
   const out = (await tailscale('funnel', 'status')) ?? '';
-  if (!/Funnel on/.test(out) || !/proxy http:\/\/(127\.0\.0\.1|localhost):8110\b/.test(out)) console.log('Links work after you run: tailscale funnel --bg 8110');
+  const port = gatewayPort();
+  if (!/Funnel on/.test(out) || !new RegExp(`proxy http://(127\\.0\\.0\\.1|localhost):${port}\\b`).test(out)) console.log(`Links work after you run: tailscale funnel --bg ${port}`);
 }
 
 async function printLink(s: Share, token: string): Promise<void> {

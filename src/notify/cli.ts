@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultConfigPath, GaError } from '../config.ts';
+import { defaultConfigPath, GaError, gatewayPort } from '../config.ts';
 import { writeAtomic } from '../smart/store.ts';
 import { writeJson } from '../gateway/store.ts';
 import { normalizeHandle } from './imessage.ts';
@@ -70,6 +70,6 @@ export async function notifyCommand(args: string[], deps: NotifyDeps = {}): Prom
     const s = readSettings(dir);
     if (!s || s.off) throw new GaError('notify is not set up or is off');
     const { bridge } = await import('./imessage.ts');
-    await bridge({ url: 'http://127.0.0.1:8110', token: readFileSync(join(dir, 'token'), 'utf8').trim(), dbPath: join(homedir(), 'Library', 'Messages', 'chat.db'), owner: s.to, also: s.also, every: 5000, dir });
+    await bridge({ url: `http://127.0.0.1:${gatewayPort()}`, token: readFileSync(join(dir, 'token'), 'utf8').trim(), dbPath: join(homedir(), 'Library', 'Messages', 'chat.db'), owner: s.to, also: s.also, every: 5000, dir });
   } else throw new GaError(USAGE);
 }

@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import { getClient, loadConfig, medplumOnly, MOVED, storeKind } from '../src/config.ts';
+import { gatewayPort, getClient, loadConfig, medplumOnly, MOVED, storeKind } from '../src/config.ts';
 import { MedplumClient } from '@medplum/core';
 import { onStore } from './temp-store.ts';
 
@@ -65,4 +65,12 @@ test('a Medplum client refuses every request once the config on disk says "store
   await client.readResource('Patient', 'p', { cache: 'no-cache' });
   expect(calls).toBe(2);
   vi.unstubAllEnvs();
+});
+
+test('gatewayPort: GA_GATEWAY_PORT, else the install\'s .env line (a second person\'s copy), else 8110', () => {
+  const env = join(mkdtempSync(join(tmpdir(), 'ga-env-')), '.env');
+  expect(gatewayPort({}, env)).toBe(8110); // no .env
+  writeFileSync(env, 'TZ=UTC\nGA_GATEWAY_PORT=8210\n# GA_GATEWAY_PORT=9999\n');
+  expect(gatewayPort({}, env)).toBe(8210);
+  expect(gatewayPort({ GA_GATEWAY_PORT: '8310' }, env)).toBe(8310);
 });

@@ -40,6 +40,14 @@ export function loadConfig(path = defaultConfigPath()): GaConfig {
   return cfg;
 }
 
+// This install's gateway port on the host (hints, the texts bridge): GA_GATEWAY_PORT, else its line in the install's .env (a second
+// person's copy; launchd starts the bridge without it in the environment), else 8110.
+export function gatewayPort(env: Record<string, string | undefined> = process.env, envFile = join(dirname(fileURLToPath(import.meta.url)), '..', '.env')): number {
+  let v = env.GA_GATEWAY_PORT;
+  if (!v) try { v = [...readFileSync(envFile, 'utf8').matchAll(/^GA_GATEWAY_PORT=(\d+)\s*$/gm)].at(-1)?.[1]; } catch { /* no .env */ }
+  return Number(v) || 8110;
+}
+
 const DEFAULT_STORE_URL = 'http://127.0.0.1:8120/';
 // Where GA's own store is, for its clients and its server alike: GA_STORE_URL, else the config's storeUrl, else the default.
 export const storeUrl = (cfg?: Partial<GaConfig>, env: Record<string, string | undefined> = process.env): string => env.GA_STORE_URL || cfg?.storeUrl || DEFAULT_STORE_URL;
