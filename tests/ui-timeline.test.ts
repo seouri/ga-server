@@ -1,7 +1,7 @@
 import type { Resource } from '@medplum/fhirtypes';
 import { expect, test } from 'vitest';
 import { cardiacStudy } from '../src/identity.ts';
-import { buildTimeline, drugKey, encounterKind } from '../src/ui/timeline.ts';
+import { buildTimeline, drugKey, encounterKind, flagsOf } from '../src/ui/timeline.ts';
 
 const cat = (...codes: string[]) => codes.map((code) => ({ coding: [{ code }] }));
 const enc = (id: string, cls: string, types: string[], start: string, end = start): Resource => ({ resourceType: 'Encounter', id, status: 'finished', class: { display: cls }, type: types.map((t) => ({ coding: [{ display: t }] })), period: { start, end } });
@@ -116,4 +116,11 @@ test('buildTimeline: a child\'s growth measures get lanes; systolic and diastoli
   expect(wz?.clinic.map((p) => p[3])).toEqual(['w1']);
   expect(wz?.doubted).toMatchObject([{ id: 'w2', why: expect.stringMatching(/more than 4 standard deviations/) }]);
   expect(typo.wearables.find((w) => w.key === 'weight')?.clinic).toHaveLength(2);
+});
+
+test('flagsOf: one set of review flags for the lanes and the detail, a possible duplicate among them', () => {
+  const tag = (...codes: string[]) => ({ meta: { tag: codes.map((code) => ({ system: 'urn:ga-server:tag', code })) } });
+  const t = buildTimeline([{ resourceType: 'DiagnosticReport', id: 'r1', status: 'final', category: [{ coding: [{ code: 'RAD' }], text: 'imaging' }], code: { text: 'XR chest' }, effectiveDateTime: '2024-01-01', ...tag('possible-duplicate', 'person-edited') } as Resource], '2026-11-23');
+  expect(t.studies[0].flags).toEqual(['possible-duplicate', 'edited by a person']);
+  expect(flagsOf({ resourceType: 'Observation', ...tag('extracted-by-llm') } as Resource)).toEqual(['read by AI from a document']);
 });

@@ -72,6 +72,13 @@ export const encounterLabel = (e: Encounter): string => {
   return (types.slice(0, 2).join(', ') || text(e.type?.[0]) || e.class?.display || 'Encounter');
 };
 
+// GA's review tags as flags, for the lanes and the detail alike (possible-duplicate as lab_results gives it).
+export const flagsOf = (r: Resource): string[] | undefined => {
+  const f = [hasTag(r, 'extracted-by-llm') && 'read by AI from a document', hasTag(r, 'possible-duplicate') && 'possible-duplicate', hasTag(r, 'src-apple-clinical') && 'from Apple Health records',
+    hasTag(r, 'src-apple-health') && 'from Apple Health', hasTag(r, 'person-edited') && 'edited by a person', hasTag(r, 'source-conflict') && 'a newer source differs from this record'].filter((x): x is string => !!x);
+  return f.length ? f : undefined;
+};
+
 export const drugName = (r: MedicationRequest | MedicationStatement): string => text(r.medicationCodeableConcept) ?? r.medicationReference?.display ?? 'Medication';
 // One row per drug: the name up to its strength ("sertraline 100 mg tablet" and "sertraline 50 mg tablet" are one course).
 // One series per test or measure. Apple Health readings go by their name (home readings stay apart from clinic ones). Lab results
@@ -94,10 +101,6 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
   const left: Record<string, number> = {};
   const skip = (why: string, n = 1) => { left[why] = (left[why] ?? 0) + n; };
   const byId = new Map(all.map((r) => [`${r.resourceType}/${r.id}`, r]));
-  const flagsOf = (r: Resource): string[] | undefined => {
-    const f = [hasTag(r, 'extracted-by-llm') && 'read by AI from a document', hasTag(r, 'src-apple-clinical') && 'from Apple Health records'].filter((x): x is string => !!x);
-    return f.length ? f : undefined;
-  };
 
   // Encounters. A day procedure is recorded twice by Epic (the hospital encounter and its surgery log): one mark per day.
   const encounters: Ev[] = [];

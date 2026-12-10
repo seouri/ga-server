@@ -38,11 +38,12 @@ export function growthZAtAge(measure: GrowthMeasure, sex: 'male' | 'female', age
   return { z: lmsZ(value, at(0), at(1), at(2)), reference: 'CDC 2000' };
 }
 
+// A date as written (its first ten characters, YYYY-MM-DD) as a day number.
+const day = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) / 86400000;
 // The same from dates as written (YYYY-MM-DD, or the first ten characters of a date and time): age in whole days.
 export function growthZ(measure: GrowthMeasure, sex: string | undefined, birthDate: string | undefined, date: string, value: number): GrowthZ | undefined {
   if ((sex !== 'male' && sex !== 'female') || !birthDate || !/^\d{4}-\d{2}-\d{2}/.test(birthDate) || !/^\d{4}-\d{2}-\d{2}/.test(date)) return undefined;
-  const day = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
-  return growthZAtAge(measure, sex, (day(date) - day(birthDate)) / 86400000, value);
+  return growthZAtAge(measure, sex, day(date) - day(birthDate), value);
 }
 
 // Screening of a series of z-scores for readings that are probably errors (a mistyped weight, a wrong unit). These rules are
@@ -54,7 +55,6 @@ export const Z_SCREEN = { maxAbs: 4, maxJump: 2, jumpDays: 365 };
 export type ZPoint = { t: string; z: number };
 // For each point, in the order given (oldest first): undefined when it stands, else the reason it is set aside.
 export function screenZ(points: ZPoint[], rule = Z_SCREEN): (string | undefined)[] {
-  const day = (t: string) => Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1, Number(t.slice(8, 10))) / 86400000;
   let last: ZPoint | undefined;
   return points.map((p) => {
     if (Math.abs(p.z) > rule.maxAbs) return `more than ${rule.maxAbs} standard deviations from the reference (z ${p.z})`;

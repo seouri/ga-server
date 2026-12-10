@@ -6,7 +6,7 @@ import type { DiagnosticReport, DocumentReference, Encounter, ImagingStudy, Medi
 import { cardiacStudy, geneticTest, hasTag } from '../identity.ts';
 import { highLow } from '../labs.ts';
 import { noteText } from '../notes.ts';
-import { day, drugKey, drugName, encounterKind, encounterLabel, hasCat, seriesKey, text, titled, type Row } from './timeline.ts';
+import { day, drugKey, flagsOf, drugName, encounterKind, encounterLabel, hasCat, seriesKey, text, titled, type Row } from './timeline.ts';
 
 export type Cell = string | { v: string; q?: string; alert?: true };
 export type Section = { title: string; note?: string } & (
@@ -116,11 +116,6 @@ export function makeDetails(all: Resource[]): (q: Query) => Detail | undefined {
   for (const s of series.values()) s.sort((a, b) => (dateOf(a) ?? '').localeCompare(dateOf(b) ?? ''));
   const link = (r: Resource, label = nameOf(r)): Cell => ({ v: label, q: `ref=${r.resourceType}/${r.id}` });
   const dated = <T extends Resource>(rs: T[]): T[] => [...rs].sort((a, b) => (dateOf(b) ?? '').localeCompare(dateOf(a) ?? ''));
-  const flagsOf = (r: Resource): string[] | undefined => {
-    const f = [hasTag(r, 'extracted-by-llm') && 'read by AI from a document', hasTag(r, 'src-apple-clinical') && 'from Apple Health records', hasTag(r, 'src-apple-health') && 'from Apple Health',
-      hasTag(r, 'person-edited') && 'edited by a person', hasTag(r, 'source-conflict') && 'a newer source differs from this record'].filter((x): x is string => !!x);
-    return f.length ? f : undefined;
-  };
   const cell = (o: Observation): Cell => { const v = valueOf(o) ?? ''; return highLow(o) ? { v: `${v} (${highLow(o)})`, alert: true } : v; };
   const group = (r: Resource): string => {
     if (r.resourceType === 'Observation') return ({ 'Lab result': 'Lab tests', 'Genetic result': 'Genetic tests', 'Vital sign': 'Vital signs (clinic)', 'Home measurement': 'Home measurements (Apple Health)', Assessment: 'Assessments',
