@@ -1,38 +1,63 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { flag, growthZ, growthZAtAge, screenZ } from '../src/growth.ts';
 
-// Cases from the validation files of the CDC's growth-chart programs (CDC-DNPAO/CDCAnthro: output of the CDC SAS program and of WHO Anthro): no patient data.
-test('CDC 2000, 2 to 20 years: weight-for-age and height-for-age z as the CDC SAS program gives them', () => {
-  const cases: [sex: 'male' | 'female', months: number, kg: number, cm: number, waz: number, haz: number][] = [
-    ['male', 197.880903, 88.000000, 176.0000, 1.72368, 0.19890],
-    ['male', 239.310062, 39.490000, 157.0000, -4.75776, -2.75181],
-    ['female', 203.466119, 70.100000, 171.7000, 1.20229, 1.35918],
-    ['male', 156.517454, 50.348744, 160.0200, 0.46373, 0.45614],
-    ['female', 219.597536, 67.585252, 172.7200, 0.94973, 1.47755],
-    ['female', 230.735113, 88.450497, 162.5600, 1.87660, -0.11074],
-  ];
-  for (const [sex, months, kg, cm, waz, haz] of cases) {
-    expect(growthZAtAge('weight', sex, months * 30.4375, kg)).toMatchObject({ reference: 'CDC 2000' });
-    expect(growthZAtAge('weight', sex, months * 30.4375, kg)?.z).toBeCloseTo(waz, 3);
-    expect(growthZAtAge('height', sex, months * 30.4375, cm)?.z).toBeCloseTo(haz, 3);
+// Every check here is built from the CDC's own files in config/growth (no other source): each row's published percentiles.
+const DIR = new URL('../config/growth/', import.meta.url);
+const HASHES: Record<string, string> = {
+  'wtage.csv': '3406c9d125bcb69c062a9e84eb8c0209bfe9346542bdc1d308643750dcc241b7',
+  'statage.csv': '45130d2a9d7c50c54a47e7ba626b66c61d4554bc2d901198cedd9419a53f7251',
+  'WHO-Boys-Weight-for-age-Percentiles.csv': '6fcb43be71ced3fb068d992a86f2a50ef7bb4c2b615b4554e67b6371578d0d7f',
+  'WHO-Girls-Weight-for-age-Percentiles.csv': '00a152538466f649d58d66665e8f1fc0ab25bc3157c4706197eb772925ef7cae',
+  'WHO-Boys-Length-for-age-Percentiles.csv': '42df3d55815c8f55bd64bffdda466913a24caeed6a9b3c7c651569a45b20d6f9',
+  'WHO-Girls-Length-for-age-Percentiles.csv': '1b06300e72c137078e6fbed4a52238c04e2a3c445665e7f739ae62f34c294911',
+};
+test('the reference files are byte for byte the ones the CDC serves (config/growth/README.md)', () => {
+  for (const [name, sha] of Object.entries(HASHES)) expect(createHash('sha256').update(readFileSync(new URL(name, DIR))).digest('hex'), name).toBe(sha);
+});
+
+// A CDC file's rows as objects by header name (the test's own reader, independent of src/growth.ts).
+const rows = (name: string) => {
+  const [head, ...lines] = readFileSync(new URL(name, DIR), 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
+  const cols = head.split(',');
+  return lines.map((l) => Object.fromEntries(l.split(',').map((v, i) => [cols[i], Number(v)]))).filter((r) => !Number.isNaN(r[cols[0]]));
+};
+const Z97 = 1.8807936081512509; // the 97th percentile of the standard normal; the 2.3rd and 97.7th are WHO's -2 and +2
+
+test('CDC 2000, 2 to 20 years: at every row of wtage.csv and statage.csv, P3, P50 and P97 give z -1.88, 0 and 1.88', () => {
+  for (const [file, measure] of [['wtage.csv', 'weight'], ['statage.csv', 'height']] as const) {
+    const all = rows(file);
+    expect(all.length).toBe(436);
+    for (const r of all) {
+      const sex = r.Sex === 1 ? 'male' : 'female', days = r.Agemos * 30.4375;
+      expect(growthZAtAge(measure, sex, days, r.P50)).toMatchObject({ reference: 'CDC 2000', z: expect.closeTo(0, 6) });
+      expect(growthZAtAge(measure, sex, days, r.P3)?.z, `${file} ${sex} ${r.Agemos}`).toBeCloseTo(-Z97, 4);
+      expect(growthZAtAge(measure, sex, days, r.P97)?.z, `${file} ${sex} ${r.Agemos}`).toBeCloseTo(Z97, 4);
+    }
   }
 });
 
-test('WHO, under 24 months: weight-for-age and length-for-age z as WHO Anthro gives them (two decimals)', () => {
-  const cases: [sex: 'male' | 'female', days: number, kg: number, cm: number, zwei: number, zlen: number][] = [
-    ['male', 259, 8.2, 68.3, -0.61, -1.35],
-    ['male', 289, 8.5, 71.1, -0.56, -0.67],
-    ['female', 411, 8.8, 71.7, -0.43, -1.55],
-    ['female', 289, 9.8, 75.2, 1.29, 1.8],
-    ['female', 320, 8.6, 67.2, 0.0, -1.98],
-    ['female', 350, 9.5, 76.7, 0.59, 1.3],
-  ];
-  for (const [sex, days, kg, cm, zwei, zlen] of cases) {
-    expect(growthZAtAge('weight', sex, days, kg)).toMatchObject({ reference: 'WHO' });
-    expect(Math.abs((growthZAtAge('weight', sex, days, kg)?.z as number) - zwei)).toBeLessThan(0.011);
-    expect(Math.abs((growthZAtAge('height', sex, days, cm)?.z as number) - zlen)).toBeLessThan(0.006);
+test('WHO, under 24 months: at every month of the four WHO files, the 2.3rd, 50th and 97.7th percentiles give z -2, 0 and 2', () => {
+  for (const [file, sex, measure] of [['WHO-Boys-Weight-for-age-Percentiles.csv', 'male', 'weight'], ['WHO-Girls-Weight-for-age-Percentiles.csv', 'female', 'weight'],
+    ['WHO-Boys-Length-for-age-Percentiles.csv', 'male', 'height'], ['WHO-Girls-Length-for-age-Percentiles.csv', 'female', 'height']] as const) {
+    const all = rows(file);
+    expect(all.map((r) => r.Month)).toEqual(Array.from({ length: 25 }, (_, i) => i));
+    for (const r of all.filter((x) => x.Month < 24)) { // month 24 is 730.5 days: the CDC chart's (its row only brackets the WHO band)
+      const days = r.Month * 30.4375;
+      expect(growthZAtAge(measure, sex, days, r['50th'])).toMatchObject({ reference: 'WHO', z: expect.closeTo(0, 6) });
+      expect(growthZAtAge(measure, sex, days, r['2nd (2.3rd)'])?.z, `${file} ${r.Month}`).toBeCloseTo(-2, 4);
+      expect(growthZAtAge(measure, sex, days, r['98th (97.7th)'])?.z, `${file} ${r.Month}`).toBeCloseTo(2, 4);
+    }
   }
+});
+
+test('between two rows, L, M and S are interpolated linearly by age in months (WHO by month, the CDC by half month)', () => {
+  const who = rows('WHO-Girls-Length-for-age-Percentiles.csv'), cdc = rows('statage.csv').filter((r) => r.Sex === 1);
+  // L is 1 in WHO's length table, so the interpolated median is the mean of the two rows' medians
+  expect(growthZAtAge('height', 'female', 5.5 * 30.4375, (who[5].M + who[6].M) / 2)?.z).toBeCloseTo(0, 9);
+  const [a, b] = [cdc[10], cdc[11]], mid = (a.Agemos + b.Agemos) / 2, L = (a.L + b.L) / 2, M = (a.M + b.M) / 2, S = (a.S + b.S) / 2;
+  expect(growthZAtAge('height', 'male', mid * 30.4375, M * (1 + L * S * 1.5) ** (1 / L))?.z).toBeCloseTo(1.5, 9);
 });
 
 test('growthZ: age from the dates as written; no answer without sex or birth date, before birth, or past 20 years', () => {
@@ -78,10 +103,10 @@ test('plausible-value limits: WHO on the z-score under 2 years, the CDC on the m
   expect(growthZAtAge('weight', 'female', 0, 1.0)?.implausible).toBeUndefined();
   expect(growthZAtAge('weight', 'female', 15 * 365.25, 30)?.implausible).toBeUndefined();
   // a weight ten times too large, a height in the wrong unit
-  expect(growthZAtAge('weight', 'male', 100, 52)?.implausible).toMatch(/WHO's limits for a plausible weight \(z 47.41; limits -6 to 5\)/);
+  expect(growthZAtAge('weight', 'male', 100, 52)?.implausible).toMatch(/WHO's limits for a plausible weight \(z 47.43; limits -6 to 5\)/);
   expect(growthZAtAge('height', 'male', 10 * 365.25, 70)?.implausible).toMatch(/the CDC's limits for a plausible height \(modified z -10.66; limits -5 to 4\)/);
   // the CDC's modified z: (x - M) / half the distance from M to the value at z +2 (above M) or z -2 (below), at 120.5 months
-  const [l, m, s] = (JSON.parse(readFileSync(new URL('../config/growth-reference.json', import.meta.url), 'utf8')) as { cdc: { boys: number[][] } }).cdc.boys[97];
+  const { L: l, M: m, S: s } = rows('wtage.csv').find((r) => r.Sex === 1 && r.Agemos === 120.5)!;
   const at2 = (z: number) => m * (1 + l * s * z) ** (1 / l);
   expect(growthZAtAge('weight', 'male', 120.5 * 30.4375, m + 8.5 * 0.5 * (at2(2) - m))?.implausible).toMatch('modified z 8.5;');
   expect(growthZAtAge('weight', 'male', 120.5 * 30.4375, m - 4.9 * 0.5 * (m - at2(-2)))?.implausible).toBeUndefined();
@@ -98,11 +123,11 @@ test('screenZ: a wrong first reading does not set aside the real ones after it: 
 });
 
 test('WHO weight beyond 3 SD: measured in units of the distance between the 2nd and 3rd SD, as WHO specifies', () => {
-  const [l, m, s] = (JSON.parse(readFileSync(new URL('../config/growth-reference.json', import.meta.url), 'utf8')) as { who: { girls: number[][] } }).who.girls[100];
+  const { L: l, M: m, S: s } = rows('WHO-Girls-Weight-for-age-Percentiles.csv')[3]; // month 3
   const at = (z: number) => m * (1 + l * s * z) ** (1 / l);
-  expect(growthZAtAge('weight', 'female', 100, at(3) + 0.5 * (at(3) - at(2)))?.z).toBeCloseTo(3.5, 6);
-  expect(growthZAtAge('weight', 'female', 100, at(-3) - 0.5 * (at(-2) - at(-3)))?.z).toBeCloseTo(-3.5, 6);
-  expect(growthZAtAge('weight', 'female', 100, at(2.5))?.z).toBeCloseTo(2.5, 6); // within 3: the plain LMS z
+  expect(growthZAtAge('weight', 'female', 3 * 30.4375, at(3) + 0.5 * (at(3) - at(2)))?.z).toBeCloseTo(3.5, 6);
+  expect(growthZAtAge('weight', 'female', 3 * 30.4375, at(-3) - 0.5 * (at(-2) - at(-3)))?.z).toBeCloseTo(-3.5, 6);
+  expect(growthZAtAge('weight', 'female', 3 * 30.4375, at(2.5))?.z).toBeCloseTo(2.5, 6); // within 3: the plain LMS z
 });
 
 test('day 730 is WHO, day 731 CDC 2000; the same child reads a little differently on the two (a small jump is expected)', () => {

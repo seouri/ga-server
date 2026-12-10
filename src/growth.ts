@@ -1,42 +1,67 @@
 // Weight-for-age and height-for-age z-scores of a child, as the CDC recommends for the United States: the WHO growth standards
-// under 24 months, the CDC 2000 growth charts from 2 to 20 years. Methods and references: docs/clinical-methods.md.
-// config/growth-reference.json holds the published L, M, S parameters: WHO by day of age (0 to 731), CDC by half month (23.5 to 240).
+// under 24 months, the CDC 2000 growth charts from 2 to 20 years. Methods and references: docs/z-scores.md.
+// The L, M, S parameters are read from the CDC's own files in config/growth (byte for byte as cdc.gov serves them; README there):
+// WHO by month of age (0 to 24), CDC 2000 by half month (24 to 240).
 import { readFileSync } from 'node:fs';
 
-type Row = [number, number, number, number, number, number]; // weight L, M, S; height (length) L, M, S
-type Ref = { cdc: { ages: number[]; boys: Row[]; girls: Row[] }; who: { boys: Row[]; girls: Row[] } };
 export type GrowthMeasure = 'weight' | 'height'; // kg; cm
 // implausible: the reason the value is outside the published limits for a biologically plausible value (below), if it is.
 export type GrowthZ = { z: number; reference: 'WHO' | 'CDC 2000'; implausible?: string };
+type Sex = 'male' | 'female';
+type Table = { ages: number[]; l: number[]; m: number[]; s: number[] }; // ascending ages in months
 
-let ref: Ref | undefined;
-const table = (): Ref => (ref ??= JSON.parse(readFileSync(new URL('../config/growth-reference.json', import.meta.url), 'utf8')) as Ref);
+const FILES: Record<GrowthMeasure, { who: Record<Sex, string>; cdc: string }> = {
+  weight: { who: { male: 'WHO-Boys-Weight-for-age-Percentiles.csv', female: 'WHO-Girls-Weight-for-age-Percentiles.csv' }, cdc: 'wtage.csv' },
+  height: { who: { male: 'WHO-Boys-Length-for-age-Percentiles.csv', female: 'WHO-Girls-Length-for-age-Percentiles.csv' }, cdc: 'statage.csv' },
+};
+// One CDC file as a table, by column name. The files keep the CDC's bytes: a BOM, CR LF or LF line endings, and (in some)
+// a repeated header row, which has no number in its first column and is dropped. sex: keep the rows of that Sex (1 male,
+// 2 female), for the CDC 2000 files; the WHO files are one per sex and have no Sex column.
+function read(name: string, sex?: Sex): Table {
+  const [head, ...lines] = readFileSync(new URL(`../config/growth/${name}`, import.meta.url), 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim());
+  const cols = head.split(',').map((c) => c.trim()), at = (c: string) => { const i = cols.indexOf(c); if (i < 0) throw new Error(`${name}: no ${c} column`); return i; };
+  const [age, l, m, s, sx] = [at(sex ? 'Agemos' : 'Month'), at('L'), at('M'), at('S'), sex ? at('Sex') : -1];
+  const rows = lines.map((x) => x.split(',').map(Number)).filter((r) => Number.isFinite(r[age]) && (!sex || r[sx] === (sex === 'male' ? 1 : 2))).sort((a, b) => a[age] - b[age]);
+  if (!rows.length) throw new Error(`${name}: no rows${sex ? ` for ${sex}` : ''}`);
+  return { ages: rows.map((r) => r[age]), l: rows.map((r) => r[l]), m: rows.map((r) => r[m]), s: rows.map((r) => r[s]) };
+}
+const tables = new Map<string, Table>();
+const table = (measure: GrowthMeasure, reference: GrowthZ['reference'], sex: Sex): Table => {
+  const key = `${measure}|${reference}|${sex}`;
+  return tables.get(key) ?? tables.set(key, reference === 'WHO' ? read(FILES[measure].who[sex]) : read(FILES[measure].cdc, sex)).get(key)!;
+};
+// L, M and S at an age in months, interpolated linearly between the two rows around it; undefined outside the table's ages.
+function lmsAt(t: Table, months: number): [number, number, number] | undefined {
+  const n = t.ages.length;
+  if (months < t.ages[0] || months > t.ages[n - 1]) return undefined;
+  let i = 0;
+  while (i < n - 2 && t.ages[i + 1] <= months) i++;
+  const f = n === 1 ? 0 : (months - t.ages[i]) / (t.ages[i + 1] - t.ages[i]);
+  const at = (v: number[]) => v[i] + f * (v[i + 1] - v[i]);
+  return [at(t.l), at(t.m), at(t.s)];
+}
+
 const DAYS_PER_MONTH = 30.4375;
-const lmsZ = (x: number, l: number, m: number, s: number): number => (Math.abs(l) < 0.01 ? Math.log(x / m) / s : ((x / m) ** l - 1) / (l * s));
-const lmsValue = (z: number, l: number, m: number, s: number): number => (Math.abs(l) < 0.01 ? m * Math.exp(s * z) : m * (1 + l * s * z) ** (1 / l));
+// The log form is the limit at L = 0 only: rows with L near 0 (-0.003 in statage.csv at 39.5 months) take the power form, as the CDC does.
+const lmsZ = (x: number, l: number, m: number, s: number): number => (l === 0 ? Math.log(x / m) / s : ((x / m) ** l - 1) / (l * s));
+const lmsValue = (z: number, l: number, m: number, s: number): number => (l === 0 ? m * Math.exp(s * z) : m * (1 + l * s * z) ** (1 / l));
 
-// The z-score at an age in days. Under 24 months: WHO, the table row of that day; a weight z beyond 3 (or -3) is measured in
-// units of the distance between the 2nd and 3rd standard deviations, as WHO specifies. From 24 months: CDC 2000, its parameters
-// interpolated between the half-month ages. No reference past 240 months, for a value that is not positive, or before birth.
-export function growthZAtAge(measure: GrowthMeasure, sex: 'male' | 'female', ageDays: number, value: number): GrowthZ | undefined {
+// The z-score at an age in days (age in months: days / 30.4375). Under 24 months: WHO; a weight z beyond 3 (or -3) is measured
+// in units of the distance between the 2nd and 3rd standard deviations, as WHO specifies. From 24 months (exactly 24 is the CDC's):
+// CDC 2000. No reference past 240 months, for a value that is not positive, or before birth.
+export function growthZAtAge(measure: GrowthMeasure, sex: Sex, ageDays: number, value: number): GrowthZ | undefined {
   if (!(value > 0) || !(ageDays >= 0)) return undefined;
-  const t = table(), o = measure === 'weight' ? 0 : 3;
-  if (ageDays < 24 * DAYS_PER_MONTH) {
-    const row = (sex === 'male' ? t.who.boys : t.who.girls)[Math.round(ageDays)];
-    if (!row) return undefined;
-    const [l, m, s] = [row[o], row[o + 1], row[o + 2]];
+  const months = ageDays / DAYS_PER_MONTH;
+  if (months < 24) {
+    const [l, m, s] = lmsAt(table(measure, 'WHO', sex), months)!;
     let z = lmsZ(value, l, m, s);
     if (measure === 'weight' && z > 3) { const sd3 = lmsValue(3, l, m, s); z = 3 + (value - sd3) / (sd3 - lmsValue(2, l, m, s)); }
     if (measure === 'weight' && z < -3) { const sd3 = lmsValue(-3, l, m, s); z = -3 + (value - sd3) / (lmsValue(-2, l, m, s) - sd3); }
     return { z, reference: 'WHO', ...flag(measure, 'WHO', z) };
   }
-  const months = ageDays / DAYS_PER_MONTH, ages = t.cdc.ages, rows = sex === 'male' ? t.cdc.boys : t.cdc.girls;
-  if (months > ages[ages.length - 1]) return undefined;
-  let i = 0;
-  while (i < ages.length - 2 && ages[i + 1] <= months) i++;
-  const f = Math.max(0, Math.min(1, (months - ages[i]) / (ages[i + 1] - ages[i])));
-  const at = (k: number) => rows[i][o + k] + f * (rows[i + 1][o + k] - rows[i][o + k]);
-  const [l, m, s] = [at(0), at(1), at(2)];
+  const lms = lmsAt(table(measure, 'CDC 2000', sex), months);
+  if (!lms) return undefined;
+  const [l, m, s] = lms;
   // The CDC's modified z: the distance from the median in units of half the distance from the median to z +2 (above it) or -2 (below).
   const modified = (value - m) / (0.5 * Math.abs(lmsValue(value > m ? 2 : -2, l, m, s) - m));
   return { z: lmsZ(value, l, m, s), reference: 'CDC 2000', ...flag(measure, 'CDC 2000', modified) };
