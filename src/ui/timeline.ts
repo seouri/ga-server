@@ -76,7 +76,7 @@ export const encounterLabel = (e: Encounter): string => {
 
 // GA's review tags as flags, for the lanes and the detail alike (possible-duplicate as lab_results gives it).
 export const flagsOf = (r: Resource): string[] | undefined => {
-  const f = [hasTag(r, 'extracted-by-llm') && 'read by AI from a document', hasTag(r, 'possible-duplicate') && 'possible-duplicate', hasTag(r, 'src-apple-clinical') && 'from Apple Health records',
+  const f = [hasTag(r, 'extracted-by-llm') && 'read from a document by AI', hasTag(r, 'possible-duplicate') && 'possible-duplicate', hasTag(r, 'src-apple-clinical') && 'from Apple Health records',
     hasTag(r, 'src-apple-health') && 'from Apple Health', hasTag(r, 'person-edited') && 'edited by a person', hasTag(r, 'source-conflict') && 'a newer source differs from this record'].filter((x): x is string => !!x);
   return f.length ? f : undefined;
 };

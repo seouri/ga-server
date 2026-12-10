@@ -123,7 +123,7 @@ test('flagsOf: one set of review flags for the lanes and the detail, a possible 
   const tag = (...codes: string[]) => ({ meta: { tag: codes.map((code) => ({ system: 'urn:ga-server:tag', code })) } });
   const t = buildTimeline([{ resourceType: 'DiagnosticReport', id: 'r1', status: 'final', category: [{ coding: [{ code: 'RAD' }], text: 'imaging' }], code: { text: 'XR chest' }, effectiveDateTime: '2024-01-01', ...tag('possible-duplicate', 'person-edited') } as Resource], '2026-11-23');
   expect(t.studies[0].flags).toEqual(['possible-duplicate', 'edited by a person']);
-  expect(flagsOf({ resourceType: 'Observation', ...tag('extracted-by-llm') } as Resource)).toEqual(['read by AI from a document']);
+  expect(flagsOf({ resourceType: 'Observation', ...tag('extracted-by-llm') } as Resource)).toEqual(['read from a document by AI']);
 });
 
 const vitalOf = (id: string, code: string, text: string, value: number, unit: string, when: string): Resource =>
