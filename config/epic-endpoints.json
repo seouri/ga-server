@@ -216,7 +216,6 @@
 {"name":"Clackamas County Health Centers","state":"OR","fhirBase":"https://webprd.ochin.org/prd-fhir/MYCHARTCLACKAMAS/api/FHIR/R4"},
 {"name":"Clark Fork Valley Hospital","state":"MT","fhirBase":"https://haikuwa.providence.org/fhirproxy/api/FHIR/R4"},
 {"name":"Cleveland Clinic","state":"","fhirBase":"https://api.ccf.org/mu/api/FHIR/R4"},
-{"name":"Cleveland Clinic","state":"OH","fhirBase":"https://api.ccf.org/mu/api/FHIR/R4"},
 {"name":"Clinica Romero","state":"CA","fhirBase":"https://webprd.ochin.org/prd-fhir/MYCHARTCR/api/FHIR/R4"},
 {"name":"Clinica Sierra Vista","state":"CA","fhirBase":"https://epicproxy.et1430.epichosted.com/APIPROXYPRD/CSV/api/FHIR/R4"},
 {"name":"Clinicas Del Camino Real","state":"","fhirBase":"https://webprd.ochin.org/prd-fhir/CLINICAS/api/FHIR/R4"},

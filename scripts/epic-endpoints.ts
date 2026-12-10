@@ -18,7 +18,8 @@ const organizations = res
   .filter((r) => r.resourceType === 'Organization' && r.name && r.endpoint?.length)
   .flatMap((o) => o.endpoint!.map((e) => ({ name: o.name!, state: (o.address as { state?: string }[] | undefined)?.[0]?.state ?? '', fhirBase: base.get(e.reference) })))
   .filter((o): o is { name: string; state: string; fhirBase: string } => !!o.fhirBase)
-  .sort((a, b) => a.name.localeCompare(b.name) || a.fhirBase.localeCompare(b.fhirBase));
+  .sort((a, b) => a.name.localeCompare(b.name) || a.fhirBase.localeCompare(b.fhirBase))
+  .filter((o, i, all) => !i || o.name !== all[i - 1].name || o.fhirBase !== all[i - 1].fhirBase); // Epic lists a few twice
 if (organizations.length < 500) throw new Error(`only ${organizations.length} organizations: not Epic's brands file?`);
 writeFileSync(new URL('../config/epic-endpoints.json', import.meta.url), `${JSON.stringify({ source: SOURCE, fetched: new Date().toISOString().slice(0, 10), organizations }, null, 0).replaceAll('},{', '},\n{')}\n`);
 console.log(`${organizations.length} organizations`);

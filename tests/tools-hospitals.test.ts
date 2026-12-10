@@ -59,16 +59,17 @@ describe('hospital tools', () => {
       return { url: 'https://portal.example/auth', state: 's' };
     });
     expect((await t.call('hospital_connect', { organization: one.name })).json.url).toMatch(/^https:/);
-    expect(started).toEqual([one.fhirBase]);
+    await t.call('hospital_connect', { organization: one.name, name: 'Mine' });
+    expect(started).toEqual([one.fhirBase, one.fhirBase]);
     // a source already saved under its own name keeps it when reconnected by organization name
     writeSources(t.dir, [{ ...src, key: sourceKey(one.fhirBase), fhirBase: one.fhirBase }]);
     await t.call('hospital_connect', { organization: one.name });
-    expect(names).toEqual([one.name, undefined]);
+    expect(names).toEqual([one.name, 'Mine', undefined]);
     const many = await t.call('hospital_connect', { organization: 'health' });
     expect(many.isError).toBe(true);
     expect(many.msg).toMatch(/Epic organizations match "health"/);
     expect((await t.call('hospital_connect', {})).isError).toBe(true);
-    expect(started).toHaveLength(2);
+    expect(started).toHaveLength(3);
   });
   it('enable previews without writing; only the page confirm sets types and syncs', async () => {
     const { dir, call, calls } = await setup();
