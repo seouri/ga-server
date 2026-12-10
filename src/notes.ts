@@ -63,13 +63,18 @@ async function load<T extends DocumentReference | Communication | DiagnosticRepo
   when: { since?: string; until?: string } = {},
 ): Promise<Cached> {
   const subject = `Patient/${patientId}`;
-  // The window goes to the server on the sort's date, so a record older than SCAN newer ones is still read. It is part of the
-  // cache key: shortcut: one cached entry per window asked for in this process; bound it if a long-running gateway grows.
-  // shortcut: a record without that date (a note dated only by context.period, a result only by issued) falls outside a window.
+  // The window goes to the server on the sort's date, so a record older than SCAN newer ones is still read; a day wider on each
+  // side, as the server compares instants and rows are dated by their local day (the exact window is applied to the rows).
+  // Records without that date (a note dated only by its visit, a message only by when it arrived) are read by a second search.
+  // It is part of the cache key: shortcut: one cached entry per window asked for in this process; bound it if a long-running gateway grows.
+  const shift = (d: string | undefined, days: number) => d && new Date(Date.parse(d) + days * 86_400_000).toISOString().slice(0, 10);
   const range = new URLSearchParams();
-  dateRange(range, sort, when.since, when.until);
+  dateRange(range, sort, when.since, when.until); // validates both dates
+  const windowed = !!range.size;
+  if (windowed) { range.delete(sort); dateRange(range, sort, shift(when.since, -1), shift(when.until, 1)); }
+  const base = only; // the stamp covers every record of the type, so a new undated one reloads a windowed entry too
   only = [...only, ...range];
-  const b = await client.search(type as 'Communication', new URLSearchParams([['subject', subject], ...only, ['_sort', '-_lastUpdated'], ['_count', '1'], ['_elements', 'id,meta'], ['_total', 'accurate']]), { cache: 'no-cache' });
+  const b = await client.search(type as 'Communication', new URLSearchParams([['subject', subject], ...base, ['_sort', '-_lastUpdated'], ['_count', '1'], ['_elements', 'id,meta'], ['_total', 'accurate']]), { cache: 'no-cache' });
   // No total: cannot tell a delete, so always reload.
   const stamp = b.total === undefined ? undefined : `${b.total}|${b.entry?.[0]?.resource?.meta?.lastUpdated}`;
   const mine = cache.get(client) ?? cache.set(client, new Map()).get(client)!;
@@ -77,7 +82,15 @@ async function load<T extends DocumentReference | Communication | DiagnosticRepo
   const hit = mine.get(key);
   if (stamp && hit?.stamp === stamp) return hit;
   const q = new URLSearchParams([['subject', subject], ...only, ['_sort', `-${sort},_id`], ['_count', '100']]);
-  const { rows, more } = await collect(client, type, q, row, Infinity, SCAN);
+  const found = await collect(client, type, q, row, Infinity, SCAN), rows = found.rows;
+  let more = found.more;
+  if (windowed) {
+    const undated = new URLSearchParams([...q].filter(([k]) => k !== sort));
+    undated.append(`${sort}:missing`, 'true');
+    const extra = await collect(client, type, undated, row, Infinity, SCAN);
+    rows.push(...extra.rows.filter((r) => !rows.some((x) => x.id === r.id)));
+    more ||= extra.more;
+  }
   const fresh = { stamp: stamp ?? '', rows, more };
   if (stamp) mine.set(key, fresh);
   return fresh;

@@ -167,3 +167,25 @@ test('notesSearch: a note or message an agent typed from a PDF is flagged, as la
   const rows = (await notesSearch(client, 'ai', { text: 'repeat labs' })).rows;
   expect(Object.fromEntries(rows.map((r) => [r.id, r.flags]))).toEqual({ a1: ['read from a document by AI'], m1: ['read from a document by AI'], h1: undefined });
 });
+
+test('notesSearch: a window still finds a note dated only by its visit and a message only by when it arrived, and a note late on the last day', async () => {
+  // A server that filters as FHIR says: a date range leaves out records without that date; date:missing=true returns only those.
+  const docs = [
+    lu({ ...(doc('visit', 'knee pain at the visit') as object), date: undefined, context: { period: { start: '2024-05-01' } } }),
+    lu(doc('dated', 'knee pain', { date: '2024-05-01' })),
+    lu(doc('late', 'knee pain', { date: '2024-12-31T23:30:00-05:00' })),
+    lu(doc('outside', 'knee pain', { date: '2023-05-01' })),
+  ];
+  const msgs = [lu({ resourceType: 'Communication', id: 'recv', status: 'completed', received: '2024-05-01', payload: [{ contentString: 'knee pain' }] })];
+  const filter = (rs: any[], q: URLSearchParams, p: string) => {
+    if (q.get(`${p}:missing`) === 'true') return rs.filter((r) => !r[p]);
+    const range = q.getAll(p);
+    return rs.filter((r) => range.every((x) => r[p] && (x.startsWith('ge') ? new Date(r[p]) >= new Date(x.slice(2)) : new Date(r[p]) < new Date(x.slice(2)))));
+  };
+  const client = { search: async (t: string, q: URLSearchParams) => {
+    const all = t === 'DocumentReference' ? filter(docs, q, 'date') : t === 'Communication' ? filter(msgs, q, 'sent') : [];
+    return { resourceType: 'Bundle', total: all.length, entry: (q.get('_count') === '1' ? all.slice(0, 1) : all).map((resource) => ({ resource })) };
+  } } as unknown as MedplumClient;
+  const r = await notesSearch(client, 'window', { text: 'knee', since: '2024-01-01', until: '2024-12-31' });
+  expect(r.rows.map((x) => x.id).sort()).toEqual(['dated', 'late', 'recv', 'visit']);
+});
