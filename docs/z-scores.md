@@ -27,7 +27,11 @@ A hospital record contains mistakes: a weight typed with the decimal point in th
 
 The rules in force:
 
-1. **More than 4 standard deviations.** A z-score above 4 or below -4 is set aside.
+1. **Outside the published limits for a plausible value.** Each reference's own program flags biologically implausible values, and GA uses its limits:
+   - **Under 24 months (WHO)**, on the z-score: weight below -6 or above 5; length or height below -6 or above 6. These are the flags of WHO's own `anthro` package (`fwei`: zwei < -6 or zwei > 5; `flen`: abs(zlen) > 6). The CDC's SAS program for the WHO charts lists the same limits but flags a value at exactly 5 or 6 as well; GA follows WHO's package, so a value at a limit stands.
+   - **From 2 to 20 years (CDC 2000)**, on the CDC's *modified* z-score: weight below -5 or above 8; height below -5 or above 4 (the cut points of the CDC's SAS program, changed in 2016). The modified z-score is the distance of the value from the median M in units of half the distance from M to the value at z = +2 (for a value above M) or z = -2 (below M): (x - M) / (0.5 x (M x (1 + 2LS)^(1/L) - M)) above, (x - M) / (0.5 x (M - M x (1 - 2LS)^(1/L))) below. The ordinary LMS z-score cannot reach far into the tails (it is bounded at some ages), so it cannot tell a value ten times too large from a merely high one; the modified z-score can.
+
+   These limits are wide on purpose: they catch mistyped values and wrong units, not unusual children. A very small newborn (weight z about -5.9) or a teenager with severe weight loss (z about -4.6) stands.
 2. **A jump of 2 standard deviations within a year.** Going through the readings oldest first, a z-score that differs by 2 or more from the last accepted z-score is set aside, when that accepted reading is no more than 365 days older. The comparison is always with the last reading that passed, never with one that was set aside, so the reading after an error is judged against the last good one.
 
 **What happens to a point that is set aside:**
@@ -37,16 +41,19 @@ The rules in force:
 - It does not take part in the lane's scale or in the screening of later points.
 - Nothing is removed from the record. The reading itself stays where it was, including in its own Weight or Height lane, where a value far outside the others is drawn at the lane's edge.
 
-Code: `screenZ` and its thresholds `Z_SCREEN` in `src/growth.ts`. To change a rule, change it there, update this section and the tests in `tests/growth.test.ts`.
+Code: the limits `IMPLAUSIBLE` and `flag`, `screenZ` and its thresholds `Z_SCREEN`, in `src/growth.ts`. To change a rule, change it there, update this section and the tests in `tests/growth.test.ts`.
 
 ## What the screening does not do
 
 - It does not correct anything, and it does not guess what the reading should have been.
 - It cannot tell an error from a real, rapid change. A child who truly loses or gains 2 standard deviations in a year (severe illness, or recovery from it) will have that reading set aside. The question mark means "look at this reading", not "this reading is wrong".
-- The first reading of a series has nothing before it to be compared with, so only the 4 standard deviation rule applies to it. If the first reading is the wrong one and is within 4, the readings after it are judged against it.
+- The first reading of a series has nothing before it to be compared with, so only the plausible-value limits apply to it. If the first reading is the wrong one and is within those limits, the readings after it are judged against it.
+- It does not know about premature birth. Age is counted from the birth date, never corrected for gestation, so a preterm baby's early z-scores are very low, and the catch-up that follows can be set aside as a jump. It does not know about conditions that change growth either (malnutrition, eating disorders, short-stature syndromes, growth hormone treatment): their real readings can fall outside the expected pattern and be set aside. In both cases the question mark means "look at this reading", not "this reading is wrong".
 - It applies to the two z-score lanes only. Weight, height and the other lanes show every reading as recorded.
 
 ## Sources and validation
+
+- **Plausible-value limits**: WHO, `anthro` R package (the WHO Child Growth Standards software), documentation of `anthro_zscores`, https://cran.r-project.org/web/packages/anthro/anthro.pdf; CDC, "SAS Program for WHO Growth Charts", https://www.cdc.gov/growth-chart-training/hcp/computer-programs/sas-who.html; CDC, "SAS Program for CDC Growth Charts" (Table 2, flags on the modified z-score), https://www.cdc.gov/growth-chart-training/hcp/computer-programs/sas.html; CDC, "Modified z-scores in the CDC growth charts" (definition and worked example), https://www.cdc.gov/growth-chart-training/media/pdfs/Modified-Z-scores-508.pdf.
 
 - **Parameters and validation cases**: the CDC's `CDCAnthro` R package (github.com/CDC-DNPAO/CDCAnthro, version 0.6.1), whose tables come from cdc.gov/growthcharts (percentile data files) and the WHO standards. Only the published parameters were taken, not the package's code.
 - **Validation of the computation**: against that package's test files, GA gives the CDC SAS program's weight-for-age and height-for-age z to four decimals on 10,000 cases each, and WHO Anthro's length-for-age z (two decimals) on 6,708 cases; its WHO weight-for-age z differs from WHO Anthro's rounded value by at most 0.007. `tests/growth.test.ts` keeps a sample of those cases and the cases for the screening rules.

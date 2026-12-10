@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { growthZ, growthZAtAge, screenZ } from '../src/growth.ts';
+import { flag, growthZ, growthZAtAge, screenZ } from '../src/growth.ts';
 
 // Cases from the validation files of the CDC's growth-chart programs (CDC-DNPAO/CDCAnthro: output of the CDC SAS program and of WHO Anthro): no patient data.
 test('CDC 2000, 2 to 20 years: weight-for-age and height-for-age z as the CDC SAS program gives them', () => {
@@ -45,19 +46,44 @@ test('growthZ: age from the dates as written; no answer without sex or birth dat
   expect(growthZ('weight', 'male', '2020-01-01', '2023-01-01', 0)).toBeUndefined();
 });
 
-test('screenZ: beyond 4 SD, or 2 SD from the last accepted reading within a year, is set aside', () => {
+test('screenZ: a value outside the plausible limits, or 2 SD from the last accepted reading within a year, is set aside', () => {
   const why = screenZ([
     { t: '2021-03-03', z: 0.1 },
-    { t: '2021-03-07', z: 31.5 }, // beyond 4
+    { t: '2021-03-07', z: 31.5, implausible: 'outside the limits' },
     { t: '2021-03-18', z: 0.2 },   // compared with 0.1, not with the reading set aside
     { t: '2021-08-01', z: 2.3 },   // 2.1 from 0.2 within a year
     { t: '2021-09-01', z: 0.4 },   // compared with 0.2
     { t: '2023-03-01', z: 2.5 },   // 2.1 from 0.4, but more than a year later: stands
-    { t: '2023-04-01', z: -4.2 },  // beyond -4
+    { t: '2023-04-01', z: -4.2, implausible: 'outside the limits' },
     { t: '2023-05-01', z: 0.5 },   // exactly 2.0 from 2.5 within a year
   ]);
   expect(why.map((w) => w === undefined)).toEqual([true, false, true, false, true, true, false, false]);
-  expect(why[1]).toMatch(/more than 4 standard deviations/);
+  expect(why[1]).toBe('outside the limits');
   expect(why[3]).toMatch(/a change of 2.1 standard deviations within a year/);
 });
 
+test('plausible-value limits: WHO on the z-score under 2 years, the CDC on the modified z-score from 2 to 20; a value at a limit stands', () => {
+  const at = (m: 'weight' | 'height', r: 'WHO' | 'CDC 2000', lo: number, hi: number) => {
+    expect(flag(m, r, lo).implausible).toBeUndefined();
+    expect(flag(m, r, hi).implausible).toBeUndefined();
+    expect(flag(m, r, lo - 0.01).implausible).toMatch(`limits ${lo} to ${hi}`);
+    expect(flag(m, r, hi + 0.01).implausible).toMatch(`limits ${lo} to ${hi}`);
+  };
+  at('weight', 'WHO', -6, 5);
+  at('height', 'WHO', -6, 6);
+  at('weight', 'CDC 2000', -5, 8);
+  at('height', 'CDC 2000', -5, 4);
+  // real extremes stand: a very small newborn (z about -5.9), a 15-year-old girl of 30 kg (z about -4.6)
+  expect(growthZAtAge('weight', 'female', 0, 1.0)).toMatchObject({ reference: 'WHO', z: expect.closeTo(-5.85, 1) });
+  expect(growthZAtAge('weight', 'female', 0, 1.0)?.implausible).toBeUndefined();
+  expect(growthZAtAge('weight', 'female', 15 * 365.25, 30)?.implausible).toBeUndefined();
+  // a weight ten times too large, a height in the wrong unit
+  expect(growthZAtAge('weight', 'male', 100, 52)?.implausible).toMatch(/WHO's limits for a plausible weight \(z 47.41; limits -6 to 5\)/);
+  expect(growthZAtAge('height', 'male', 10 * 365.25, 70)?.implausible).toMatch(/the CDC's limits for a plausible height \(modified z -10.66; limits -5 to 4\)/);
+  // the CDC's modified z: (x - M) / half the distance from M to the value at z +2 (above M) or z -2 (below), at 120.5 months
+  const [l, m, s] = (JSON.parse(readFileSync(new URL('../config/growth-reference.json', import.meta.url), 'utf8')) as { cdc: { boys: number[][] } }).cdc.boys[97];
+  const at2 = (z: number) => m * (1 + l * s * z) ** (1 / l);
+  expect(growthZAtAge('weight', 'male', 120.5 * 30.4375, m + 8.5 * 0.5 * (at2(2) - m))?.implausible).toMatch('modified z 8.5;');
+  expect(growthZAtAge('weight', 'male', 120.5 * 30.4375, m - 4.9 * 0.5 * (m - at2(-2)))?.implausible).toBeUndefined();
+  expect(growthZAtAge('weight', 'male', 120.5 * 30.4375, m - 5.1 * 0.5 * (m - at2(-2)))?.implausible).toMatch('modified z -5.1;');
+});

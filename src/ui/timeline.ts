@@ -353,14 +353,14 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
   }
   // Growth z-scores: one for each clinic weight and height that has a reference at that age (birth to 20 years).
   for (const [from, to, measure] of [[W.weight, W.weightZ, 'weight'], [W.height, W.heightZ, 'height']] as const) {
-    const zs: [string, number, undefined, string][] = [];
+    const zs: [string, number, undefined, string, string | undefined][] = [];
     for (const p of [...from.clinic].sort((a, b) => a[0].localeCompare(b[0]))) {
       const g = growthZ(measure, person.gender, person.birthDate, p[0], exact.get(p) ?? p[1]);
-      if (g) zs.push([p[0], Math.round(g.z * 100) / 100, undefined, p[3]]);
+      if (g) zs.push([p[0], Math.round(g.z * 100) / 100, undefined, p[3], g.implausible]);
     }
     // Probable errors (docs/z-scores.md) are set aside, not drawn as values.
-    const why = screenZ(zs.map((p) => ({ t: p[0], z: p[1] })));
-    zs.forEach((p, i) => { if (why[i]) (to.doubted ??= []).push({ t: p[0], id: p[3], why: why[i] as string }); else to.clinic.push(p); });
+    const why = screenZ(zs.map((p) => ({ t: p[0], z: p[1], implausible: p[4] })));
+    zs.forEach((p, i) => { if (why[i]) (to.doubted ??= []).push({ t: p[0], id: p[3], why: why[i] as string }); else to.clinic.push([p[0], p[1], undefined, p[3]]); });
   }
   const bySeries = [...labs.values()].map((s) => ({ ...s, points: s.points.sort((a, b) => a[0].localeCompare(b[0])) })).sort((a, b) => b.points.length - a.points.length);
   const wearables = Object.values(W).filter((w) => w.points.length || w.clinic.length || w.doubted?.length)

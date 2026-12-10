@@ -115,7 +115,7 @@ test('buildTimeline: a child\'s growth measures get lanes; systolic and diastoli
   const typo = buildTimeline([vital('w1', '29463-7', 'Body weight', 5.2, 'kg', '2020-08-01T16:00:00Z'), vital('w2', '29463-7', 'Body weight', 52, 'kg', '2020-08-05T16:00:00Z')], '2026-11-23', { gender: 'male', birthDate: '2020-05-10' });
   const wz = typo.wearables.find((w) => w.key === 'weightZ');
   expect(wz?.clinic.map((p) => p[3])).toEqual(['w1']);
-  expect(wz?.doubted).toMatchObject([{ id: 'w2', why: expect.stringMatching(/more than 4 standard deviations/) }]);
+  expect(wz?.doubted).toMatchObject([{ id: 'w2', why: expect.stringMatching(/outside WHO's limits for a plausible weight/) }]);
   expect(typo.wearables.find((w) => w.key === 'weight')?.clinic).toHaveLength(2);
 });
 
