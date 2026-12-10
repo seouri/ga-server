@@ -1,7 +1,8 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { uiHandler } from '../src/ui/server.ts';
+import { readFileSync } from 'node:fs';
+import { UI_PORT, uiHandler } from '../src/ui/server.ts';
 import { buildTimeline } from '../src/ui/timeline.ts';
 
 let server: http.Server, port: number;
@@ -82,4 +83,11 @@ test('a secret of the same length in other characters is refused, not an error',
   };
   expect(await call('/api/timeline', `ga_ui=${'é'.repeat(22)}`)).toBe(403);
   expect(await call(`/?k=${encodeURIComponent('é'.repeat(22))}`)).toBe(403);
+});
+
+test('the default port is none of the ports GA\'s services use', () => {
+  const compose = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
+  const used = new Set([...compose.matchAll(/(?:127\.0\.0\.1:|:-)(\d{4,5})/g)].map((m) => Number(m[1])));
+  expect(used.has(8120)).toBe(true); // GA's own store
+  expect(used.has(UI_PORT)).toBe(false);
 });

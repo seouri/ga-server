@@ -72,7 +72,8 @@ async function planned(client: MedplumClient, patientId: string): Promise<Timeli
   } catch { return []; }
 }
 
-export async function serveUi(port = 8120): Promise<void> {
+export const UI_PORT = 8130; // not 8120: GA's own store (ga-store) listens there
+export async function serveUi(port = UI_PORT): Promise<void> {
   const cfg = loadConfig();
   const pid = cfg.patientId as string;
   const client = await getClient(cfg);
