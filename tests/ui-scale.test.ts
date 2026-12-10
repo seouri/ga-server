@@ -56,3 +56,9 @@ test('laneRange: a lone value far off its neighbour (a slipped decimal, a weight
   const many = Array.from({ length: 200 }, (_, i) => 60 + i / 10);
   expect(laneRange([...many, 600])).toEqual({ lo: 60.2, hi: 79.8 }); // from 100 values on: the top and bottom 1 in 100
 });
+
+test('laneRange: a z-score or percentile lane keeps every value, however far apart (real extremes are the point of those lanes)', () => {
+  expect(laneRange([0.1, 0.2, 1.2], false, 'SD')).toEqual({ lo: 0.1, hi: 1.2 });
+  expect(laneRange([3, 40, 50], false, '%')).toEqual({ lo: 3, hi: 50 });
+  expect(laneRange([70, 71, 72, 7.2], false, 'kg')).toEqual({ lo: 70, hi: 72 }); // a measurement lane still leaves out a slipped decimal
+});

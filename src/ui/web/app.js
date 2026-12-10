@@ -52,7 +52,7 @@ function prepare(d) {
       // A reading with one value arrives with null in the second place (JSON has no undefined): null, like undefined, means no second value.
       const pts = w.points.map((p) => [toDay(p[0]), p[1], p[2]]), clinic = w.clinic.map((p) => [toDay(p[0]), p[1], p[2], p[3]]);
       const vals = [...pts, ...clinic].flatMap((p) => (p[2] == null ? [p[1]] : [p[1], p[2]]));
-      return { ...w, pts, clinic, doubted: (w.doubted ?? []).map((p) => ({ ...p, d: toDay(p.t) })), ...laneRange(vals, w.draw === 'bars') };
+      return { ...w, pts, clinic, doubted: (w.doubted ?? []).map((p) => ({ ...p, d: toDay(p.t) })), ...laneRange(vals, w.draw === 'bars', w.unit) };
     }),
   };
 }
