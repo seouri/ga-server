@@ -92,6 +92,30 @@ test('buildTimeline: pairs doubled records, keeps echo measurements out of labs,
   expect(t.min).toBe('2014-04-30');
 });
 
+test('buildTimeline: BMI lane: the clinic\'s recorded BMI, else computed from that day\'s weight and height; a child\'s BMI z-score; none from a weight set aside', () => {
+  const vital = (id: string, code: string, text: string, value: number, unit: string, when: string): Resource =>
+    ({ resourceType: 'Observation', id, status: 'final', category: cat('vital-signs'), code: { coding: [{ system: 'http://loinc.org', code }], text }, valueQuantity: { value, unit, code: unit }, effectiveDateTime: when }) as Resource;
+  const recs = [
+    vital('w1', '29463-7', 'Body weight', 20, 'kg', '2023-01-01T10:00:00Z'), vital('h1', '8302-2', 'Body height', 110, 'cm', '2023-01-01T10:00:00Z'),
+    vital('w2', '29463-7', 'Body weight', 44, '[lb_av]', '2023-06-01T10:00:00Z'), vital('h2', '8302-2', 'Body height', 44, '[in_i]', '2023-06-01T10:00:00Z'),
+    vital('b2', '39156-5', 'Body mass index (BMI) [Ratio]', 15.9, 'kg/m2', '2023-06-01T10:00:00Z'), // recorded: GA computes none that day
+    vital('w3', '29463-7', 'Body weight', 200, 'kg', '2023-08-01T10:00:00Z'), vital('h3', '8302-2', 'Body height', 112, 'cm', '2023-08-01T10:00:00Z'), // a typo
+  ];
+  const t = buildTimeline(recs, '2026-11-23', { gender: 'male', birthDate: '2018-01-01' });
+  const w = (k: string) => t.wearables.find((x) => x.key === k);
+  expect(w('bmi')?.clinic.map((p) => [p[0], p[1], p[3]])).toEqual([['2023-01-01T10:00:00Z', 16.5, 'w1'], ['2023-06-01T10:00:00Z', 15.9, 'b2']]);
+  expect(w('bmi')?.computed).toMatch(/computed by GA from the clinic weight and height/);
+  expect(w('bmiZ')?.clinic.map((p) => [p[1], p[3]])).toEqual([
+    [Math.round(growthZ('bmi', 'male', '2018-01-01', '2023-01-01', 20 / 1.1 ** 2)!.z * 100) / 100, 'w1'],
+    [Math.round(growthZ('bmi', 'male', '2018-01-01', '2023-06-01', 15.9)!.z * 100) / 100, 'b2'],
+  ]);
+  expect(w('bmiZ')?.computed).toMatch(/CDC extended BMI-for-age/);
+  // an adult: BMI from the nearest height within a year; no z-score
+  const grown = buildTimeline([recs[0], vital('h9', '8302-2', 'Body height', 170, 'cm', '2022-06-01T10:00:00Z')], '2026-11-23', { gender: 'male', birthDate: '1970-01-01' });
+  expect(grown.wearables.find((x) => x.key === 'bmi')?.clinic.map((p) => p[1])).toEqual([6.9]);
+  expect(grown.wearables.some((x) => x.key === 'bmiZ')).toBe(false);
+});
+
 test('buildTimeline: a child\'s growth measures get lanes; systolic and diastolic filed apart are one reading', () => {
   const vital = (id: string, code: string, text: string, value: number, unit: string, when: string): Resource =>
     ({ resourceType: 'Observation', id, status: 'final', category: cat('vital-signs'), code: { coding: [{ system: 'http://loinc.org', code }], text }, valueQuantity: { value, unit, code: unit }, effectiveDateTime: when }) as Resource;

@@ -334,7 +334,7 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
         "A one-call snapshot of the user's health record in GA: call this first for any personal health question, then drill down with the other tools. " +
         'Returns age and sex; problems, medications and allergies (currency "current" or "unconfirmed" by the hospital currency rule; an allergy row with currency "none known" says no known allergies, never an allergy); key labs ' +
         '(A1c, glucose, lipids, creatinine, eGFR, ALT, AST, hemoglobin, platelets, potassium, sodium, TSH, whichever exist: the lab_results summary entry, ' +
-        'latest and previous value); latest weight, BMI, blood pressure and resting heart rate per setting (clinic/home); health maintenance ' +
+        'latest and previous value); latest weight, BMI (clinic: recorded, or computed by GA from weight and height), blood pressure and resting heart rate per setting (clinic/home); health maintenance ' +
         '(screenings, vaccines and the doctor\'s planned follow-ups worth raising now, upcoming within 6 months, and the byTheWay line; call health_maintenance for dates, why and citations); the last visit; imported sources with their last import date. Each item has its date and source. ' +
         'Lists and key labs are {rows, total, truncated?}. Flag "read from a document by AI": the value was read from a document by AI; tell the user to check it. ' +
         'A section that failed holds {error}.',
@@ -406,7 +406,11 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
         'daily summaries instead (kind "daily mean", "daily total", "daily" activity rings, "nightly" sleep): use it for long-range trends, steps and sleep; ' +
         'never mix summaries with readings. Daily summaries exist for heart rate, heart rate variability, respiratory rate (means), steps, distance, ' +
         'flights climbed (totals), activity rings and sleep; weight, blood pressure, SpO2, BMI, resting heart rate and clinic vitals are readings only ' +
-        '(daily: true then returns the readings, with a hint saying so). truncated: more results exist; use daily: true or narrow the dates.',
+        '(daily: true then returns the readings, with a hint saying so). truncated: more results exist; use daily: true or narrow the dates. ' +
+        'name "bmi" also returns BMIs computed by GA from a clinic weight and height (kind "computed", ids: the weight and height read; ' +
+        'from 2 years of age; an adult\'s weight takes the nearest height within a year, a child\'s the same day\'s) on days the clinic recorded none, ' +
+        'and for ages 2-20 forAge: the BMI-for-age z-score and percentile (CDC extended charts, 2022), with implausible when a value is outside the CDC\'s limits. ' +
+        'Say a computed BMI is computed by GA; report z and percentile as given, without a weight category.',
       inputSchema: {
         name: z.string().min(1).optional(),
         ...dates,
@@ -467,7 +471,7 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
       description:
         'Cardiovascular risk from inputs you read from GA: AHA PREVENT 10-year and 30-year (ages 30-59) total CVD, ASCVD and heart failure, and ' +
         'the 2013 Pooled Cohort Equations (10-year). Optional hba1c (%) and/or uacr (mg/g) select the PREVENT HbA1c, UACR or full model; ' +
-        'bmi (kg/m2) is needed for heart failure. Social deprivation index is not supported. Use this instead of computing risk yourself. ' +
+        'bmi (kg/m2; vitals name "bmi": recorded or computed by GA) is needed for heart failure. Social deprivation index is not supported. Use this instead of computing risk yourself. ' +
         'Cholesterol in mg/dL; returns probabilities (0-1), the PREVENT model used, and notes on out-of-range inputs (null, never extrapolated).',
       inputSchema: {
         age: z.number(), sex: z.enum(['male', 'female']), totalC: z.number(), hdlC: z.number(), sbp: z.number(),
@@ -490,7 +494,7 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
         'Returns each value, its band (low/indeterminate/high), the cut-offs used (age 65 or over: low cut-offs FIB-4 2.0, NFS 0.12), citations and notes. Albumin in g/dL, platelets in 10^9/L (other units are refused).',
       inputSchema: {
         age: z.number().describe('years'), ast: z.number().describe('AST, U/L'), alt: z.number().describe('ALT, U/L'),
-        platelets: z.number().describe('platelets, 10^9/L'), bmi: z.number().optional().describe('kg/m2'),
+        platelets: z.number().describe('platelets, 10^9/L'), bmi: z.number().optional().describe('kg/m2; vitals name "bmi": recorded or computed by GA'),
         albumin: z.number().optional().describe('albumin, g/dL'), ifgOrDiabetes: z.boolean().optional().describe('impaired fasting glucose or diabetes'),
       },
       annotations: { readOnlyHint: true },

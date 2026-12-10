@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import type { MedplumClient } from '@medplum/core';
 import type { Observation } from '@medplum/fhirtypes';
+import { growthZ } from '../src/growth.ts';
+import { healthSummary } from '../src/health.ts';
 import { vitalRow, vitals } from '../src/vitals.ts';
 
 const apple = { tag: [{ system: 'urn:ga-server:tag', code: 'src-apple-health' }] };
@@ -119,4 +121,42 @@ test('pairBloodPressure: a blood pressure percentile is not a pressure, alone or
   const out = pairBloodPressure([...real, ...pct]);
   expect(out.filter((x) => x.component).map((x) => x.component!.map((c) => c.valueQuantity?.value))).toEqual([[120, 80]]);
   expect(out.filter((x) => !x.component).map((x) => x.id)).toEqual(['p1', 'p2']);
+});
+
+// A store that answers by code (the concept's member codes) and drops Apple Health records when the query says _tag:not.
+const store = (obs: Observation[], birthDate = '1970-01-01') => ({
+  readResource: async () => ({ resourceType: 'Patient', id: 'p', gender: 'female', birthDate }),
+  searchOne: async () => undefined,
+  search: async (_t: string, q: URLSearchParams) => {
+    const codes = q.get('code')?.split(',').map((c) => c.split('|')[1]);
+    const notApple = q.getAll('_tag:not').length > 0;
+    const hit = (x: Observation) => (codes ? x.code?.coding?.some((c) => codes.includes(c.code!)) : false) && !(notApple && x.meta?.tag?.some((t) => t.code === 'src-apple-health'));
+    return { resourceType: 'Bundle', entry: obs.filter(hit).map((resource) => ({ resource })) };
+  },
+}) as unknown as MedplumClient;
+const vs = (id: string, code: string, value: number, unit: string, date: string, meta?: Observation['meta']): Observation =>
+  o(id, { id, meta, category: [{ coding: [{ code: 'vital-signs' }] }], code: { text: id, coding: [{ system: 'http://loinc.org', code }] }, valueQuantity: { value, unit, code: unit }, effectiveDateTime: date });
+
+test('vitals bmi: a BMI computed by GA from a clinic weight and height, on a day the clinic recorded none, citing both records', async () => {
+  const { rows } = await vitals(store([
+    vs('w1', '29463-7', 154, '[lb_av]', '2026-03-01'), vs('h1', '8302-2', 65, '[in_i]', '2025-10-01'),
+    vs('w2', '29463-7', 70, 'kg', '2026-05-01'), vs('b2', '39156-5', 25.1, 'kg/m2', '2026-05-01'), // recorded that day
+    vs('w3', '29463-7', 69, 'kg', '2026-06-01', apple), // a home weight: not used
+  ]), 'p', { name: 'bmi' });
+  expect(rows.map((r) => [r.date, r.value, r.kind])).toEqual([['2026-05-01', '25.1 kg/m2', 'reading'], ['2026-03-01', '25.6 kg/m2', 'computed']]);
+  expect(rows[1]).toMatchObject({ name: 'BMI (computed by GA)', setting: 'clinic', source: 'computed by GA from the weight of 2026-03-01 and the height of 2025-10-01', ids: ['w1', 'h1'] });
+  expect(rows[1].forAge).toBeUndefined();
+});
+
+test("vitals bmi: a child's BMI, recorded or computed, carries its BMI-for-age z-score and percentile", async () => {
+  const { rows } = await vitals(store([vs('w1', '29463-7', 20, 'kg', '2023-01-01'), vs('h1', '8302-2', 110, 'cm', '2023-01-01'), vs('b2', '39156-5', 15.9, 'kg/m2', '2023-06-01')], '2018-01-01'), 'p', { name: 'bmi' });
+  expect(rows.map((r) => r.forAge?.reference)).toEqual(['CDC extended BMI-for-age (2022)', 'CDC extended BMI-for-age (2022)']);
+  const g = growthZ('bmi', 'female', '2018-01-01', '2023-01-01', 20 / 1.1 ** 2)!;
+  expect(rows[1].forAge).toMatchObject({ z: Math.round(g.z * 100) / 100, percentile: Math.round(g.percentile! * 100) / 100 });
+});
+
+test("health_summary: the newest clinic BMI is GA's computed one when the clinic recorded none since", async () => {
+  const client = store([vs('w1', '29463-7', 70, 'kg', '2026-03-01'), vs('h1', '8302-2', 170, 'cm', '2026-03-01'), vs('b0', '39156-5', 23.9, 'kg/m2', '2025-01-01')]);
+  const { vitals: v } = await healthSummary(client, 'p', Promise.resolve([]));
+  expect(Array.isArray(v) && v.filter((r) => /bmi/i.test(r.name ?? '')).map((r) => [r.date, r.value])).toEqual([['2026-03-01', '24.2 kg/m2']]);
 });

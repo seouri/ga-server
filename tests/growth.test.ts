@@ -12,6 +12,7 @@ const HASHES: Record<string, string> = {
   'WHO-Girls-Weight-for-age-Percentiles.csv': '00a152538466f649d58d66665e8f1fc0ab25bc3157c4706197eb772925ef7cae',
   'WHO-Boys-Length-for-age-Percentiles.csv': '42df3d55815c8f55bd64bffdda466913a24caeed6a9b3c7c651569a45b20d6f9',
   'WHO-Girls-Length-for-age-Percentiles.csv': '1b06300e72c137078e6fbed4a52238c04e2a3c445665e7f739ae62f34c294911',
+  'bmi-age-2022.csv': '7f416a213157a5209bb6cbfd1b19292510248f3f31fe43c9ff63f6d8e39f7890',
 };
 test('the reference files are byte for byte the ones the CDC serves (config/growth/README.md)', () => {
   for (const [name, sha] of Object.entries(HASHES)) expect(createHash('sha256').update(readFileSync(new URL(name, DIR))).digest('hex'), name).toBe(sha);
@@ -139,4 +140,37 @@ test('day 730 is WHO, day 731 CDC 2000; the same child reads a little differentl
     expect([who.reference, cdc.reference]).toEqual(['WHO', 'CDC 2000']);
     expect(Math.abs(who.z - cdc.z)).toBeLessThan(0.6);
   }
+});
+
+test('BMI-for-age, 2 to 20 years: at every row of bmi-age-2022.csv, each published percentile and z-score column gives that percentile and z', () => {
+  const all = rows('bmi-age-2022.csv');
+  expect(all.length).toBe(438);
+  const pct = { P3: 3, P5: 5, P10: 10, P25: 25, P50: 50, P75: 75, P85: 85, P90: 90, P95: 95, P98: 98, P99: 99, P99_9: 99.9, P99_99: 99.99 };
+  const zs = { Z2neg: -2, Z1_5neg: -1.5, Z1neg: -1, Z0_5neg: -0.5, Z0: 0, Z0_5: 0.5, Z1: 1, Z1_5: 1.5, Z2: 2, Z2_5: 2.5, Z3: 3, Z3_5: 3.5, Z4: 4, Z4_5: 4.5, Z5: 5 };
+  for (const r of all.filter((x) => x.agemos <= 240)) {
+    const sex = r.sex === 1 ? 'male' : 'female', days = r.agemos * 30.4375, at = `${sex} ${r.agemos}`;
+    for (const [col, p] of Object.entries(pct)) expect(growthZAtAge('bmi', sex, days, r[col])?.percentile, `${at} ${col}`).toBeCloseTo(p, 2);
+    for (const [col, z] of Object.entries(zs)) expect(growthZAtAge('bmi', sex, days, r[col])?.z, `${at} ${col}`).toBeCloseTo(z, 3);
+  }
+});
+
+test("BMI-for-age above the 95th percentile: the CDC's worked example (a boy, 50.5 months, BMI 22.6: 99.7683rd percentile); continuous at the 95th", () => {
+  const days = 50.5 * 30.4375;
+  expect(growthZAtAge('bmi', 'male', days, 22.6)).toMatchObject({ reference: 'CDC 2022 extended', percentile: expect.closeTo(99.7683, 4) });
+  const r = rows('bmi-age-2022.csv').find((x) => x.sex === 1 && x.agemos === 50.5)!;
+  const p95 = r.M * (1 + r.L * r.S * 1.6448536269514722) ** (1 / r.L);
+  expect(growthZAtAge('bmi', 'male', days, p95 - 1e-7)?.z).toBeCloseTo(1.6448536, 5);
+  expect(growthZAtAge('bmi', 'male', days, p95 + 1e-7)?.z).toBeCloseTo(1.6448536, 5);
+});
+
+test('BMI-for-age: none under 24 months (no BMI reference there) or past 240; CDC limits on the modified z, below -4 or above 8', () => {
+  expect(growthZAtAge('bmi', 'female', 730, 16)).toBeUndefined();
+  expect(growthZAtAge('bmi', 'female', 731, 16)).toMatchObject({ reference: 'CDC 2022 extended' });
+  expect(growthZAtAge('bmi', 'female', 7305, 21)).toBeDefined();
+  expect(growthZAtAge('bmi', 'female', 7306, 21)).toBeUndefined();
+  expect(flag('bmi', 'CDC 2022 extended', -4).implausible).toBeUndefined();
+  expect(flag('bmi', 'CDC 2022 extended', 8).implausible).toBeUndefined();
+  expect(flag('bmi', 'CDC 2022 extended', -4.01).implausible).toMatch("the CDC's limits for a plausible bmi (modified z -4.01; limits -4 to 8)");
+  expect(growthZAtAge('bmi', 'male', 10 * 365.25, 70)?.implausible).toMatch('limits -4 to 8'); // pounds entered as kilograms
+  expect(growthZAtAge('bmi', 'male', 10 * 365.25, 30)?.implausible).toBeUndefined(); // severe obesity stands
 });

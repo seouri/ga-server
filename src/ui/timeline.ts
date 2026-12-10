@@ -8,6 +8,7 @@ import { concept } from '../lists.ts';
 import { concepts } from '../concepts.ts';
 import { noteText } from '../notes.ts';
 import { loadSchedule } from '../vaccines.ts';
+import { pairBmi, toCm, toKg, type Measure } from '../bmi.ts';
 import { growthZ, screenZ } from '../growth.ts';
 
 export type Row = [string, string];
@@ -17,6 +18,8 @@ export type EncounterKind = 'inpatient' | 'emergency' | 'procedure' | 'visit' | 
 export type Course = { label: string; current: boolean; unconfirmed?: string; t: string; end: string; orders: { t: string; end: string; status?: string; text?: string }[] };
 export type LabSeries = { key: string; label: string; concept?: string; rank?: number; unit?: string; points: [string, number, number | null, number | null, 'high' | 'low' | '', string][] };
 const GROWTH_NOTE = 'computed by GA from the clinic reading: WHO growth standards under 2 years, CDC 2000 growth charts from 2 to 20';
+const BMI_NOTE = "the clinic's recorded BMI; on a day without one, computed by GA from the clinic weight and height of that day (an adult's: the nearest height within a year), from 2 years of age";
+const BMI_Z_NOTE = "computed by GA from the BMI: the CDC extended BMI-for-age charts (2022), 2 to 20 years";
 export type Wearable = { key: string; label: string; unit: string; draw: 'line' | 'bars' | 'range'; series?: string; computed?: string; // computed: GA worked the points out; how
   doubted?: { t: string; id: string; why: string }[]; // computed points set aside as probable errors: drawn as a question mark, not as a value
   points: [string, number, number?][]; clinic: [string, number, number | undefined, string][] };
@@ -286,6 +289,8 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
     height: { key: 'height', label: 'Height', unit: 'cm', draw: 'line', points: [], clinic: [] },
     heightZ: { key: 'heightZ', label: 'Height z-score', unit: 'SD', draw: 'line', points: [], clinic: [], computed: GROWTH_NOTE },
     head: { key: 'head', label: 'Head circumference', unit: 'cm', draw: 'line', points: [], clinic: [] },
+    bmi: { key: 'bmi', label: 'BMI', unit: 'kg/m2', draw: 'line', points: [], clinic: [], computed: BMI_NOTE },
+    bmiZ: { key: 'bmiZ', label: 'BMI z-score', unit: 'SD', draw: 'line', points: [], clinic: [], computed: BMI_Z_NOTE },
     bmiPct: { key: 'bmiPct', label: 'BMI percentile', unit: '%', draw: 'line', points: [], clinic: [] },
     bp: { key: 'bp', label: 'Blood pressure', unit: 'mmHg', draw: 'range', points: [], clinic: [] },
     rhr: { key: 'rhr', label: 'Resting heart rate', unit: '/min', draw: 'line', points: [], clinic: [] },
@@ -304,17 +309,9 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
   // A source that files systolic and diastolic pressure as two records of one instant (Epic C-CDA): paired after the loop.
   const halves = new Map<string, { s?: number; d?: number; id: string }>();
   const unit = (o: Observation) => (o.valueQuantity?.code ?? o.valueQuantity?.unit ?? '').toLowerCase();
-  // Converted to cm and kg exactly; shown rounded (0.1 cm, 0.1 kg from pounds, 0.01 kg from grams and ounces). A z-score is
-  // computed from the exact value (exact), not from the one shown.
-  type Converted = [exact: number, shownTo?: number] | undefined;
-  const length = (o: Observation, v: number): Converted => {
-    const u = unit(o);
-    return u === 'cm' ? [v] : u === '[in_i]' || u === 'in' || u === 'inch' || u === 'inches' ? [v * 2.54, 10] : u === 'm' ? [v * 100, 10] : undefined;
-  };
-  const mass = (o: Observation, v: number): Converted => {
-    const u = unit(o);
-    return u === 'kg' ? [v] : u === '[lb_av]' || u === 'lb' || u === 'lbs' ? [v * 0.45359237, 10] : u === 'g' ? [v / 1000, 100] : u === '[oz_av]' || u === 'oz' ? [v * 0.028349523125, 100] : undefined;
-  };
+  // Converted to cm and kg exactly (src/bmi.ts); shown rounded. A z-score or BMI is computed from the exact value, not from the one shown.
+  const length = (o: Observation, v: number) => toCm(unit(o), v);
+  const mass = (o: Observation, v: number) => toKg(unit(o), v);
   const exact = new WeakMap<object, number>();
   const clinic = (w: Wearable, t: string, [value, shownTo]: [number, number?], id?: string) => {
     const p: [string, number, undefined, string] = [t, shownTo ? Math.round(value * shownTo) / shownTo : value, undefined, id ?? ''];
@@ -360,6 +357,7 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
         if (cm === undefined) skip('clinic head circumferences in a unit the page does not convert'); else clinic(W.head, t, cm, o.id);
       }
       else if (v !== undefined && (code === '59576-9' || /^(body mass index|bmi).*percentile/i.test(name))) W.bmiPct.clinic.push([t, v, undefined, o.id ?? '']);
+      else if (v !== undefined && (code === '39156-5' || /^(body mass index|bmi)\b/i.test(name)) && /^kg\/m2$/i.test(unit(o))) W.bmi.clinic.push([t, v, undefined, o.id ?? '']);
       else skip('clinic vital signs not drawn yet (pulse, temperature, monitoring during procedures)');
       continue;
     }
@@ -387,6 +385,15 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
     const why = screenZ(zs.map((p) => ({ t: p[0], z: p[1], implausible: p[4] })));
     zs.forEach((p, i) => { if (why[i]) (to.doubted ??= []).push({ t: p[0], id: p[3], why: why[i] as string }); else to.clinic.push([p[0], p[1], undefined, p[3]]); });
   }
+  // BMI: the clinic's recorded ones, then one computed from each weight and height (src/bmi.ts) on the other days, except from a
+  // weight or height whose z-score was set aside as a probable error. A child's BMI z-score from either, screened like the others.
+  const doubted = new Set([...(W.weightZ.doubted ?? []), ...(W.heightZ.doubted ?? [])].map((d) => d.id));
+  const measures = (w: Wearable): Measure[] => w.clinic.filter((p) => !doubted.has(p[3])).map((p) => ({ t: p[0], value: exact.get(p) ?? p[1], id: p[3] }));
+  for (const b of pairBmi(measures(W.weight), measures(W.height), person, new Set(W.bmi.clinic.map((p) => p[0].slice(0, 10))))) clinic(W.bmi, b.t, [b.bmi, 10], b.weight.id);
+  W.bmi.clinic.sort((a, b) => a[0].localeCompare(b[0]));
+  const bz = W.bmi.clinic.flatMap((p) => { const g = growthZ('bmi', person.gender, person.birthDate, p[0], exact.get(p) ?? p[1]); return g ? [{ p, z: Math.round(g.z * 100) / 100, implausible: g.implausible }] : []; });
+  const bmiWhy = screenZ(bz.map((b) => ({ t: b.p[0], z: b.z, implausible: b.implausible })));
+  bz.forEach((b, i) => { if (bmiWhy[i]) (W.bmiZ.doubted ??= []).push({ t: b.p[0], id: b.p[3], why: bmiWhy[i] as string }); else W.bmiZ.clinic.push([b.p[0], b.z, undefined, b.p[3]]); });
   const bySeries = [...labs.values()].map((s) => ({ ...s, points: s.points.sort((a, b) => a[0].localeCompare(b[0])) })).sort((a, b) => b.points.length - a.points.length);
   const wearables = Object.values(W).filter((w) => w.points.length || w.clinic.length || w.doubted?.length)
     .map((w) => ({ ...w, points: w.points.sort((a, b) => a[0].localeCompare(b[0])), clinic: w.clinic.sort((a, b) => a[0].localeCompare(b[0])) }));

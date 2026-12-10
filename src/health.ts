@@ -9,7 +9,7 @@ import { part, SOURCES } from './whats-new.ts';
 import { endpointStatus } from './smart/sync.ts';
 import { healthMaintenance, raiseNow } from './maintenance.ts';
 import { ageOn } from './vaccines.ts';
-import { newestFirst, pairBloodPressure, readingRows, vitalSearches } from './vitals.ts';
+import { newestFirst, pairBloodPressure, readingRows, vitalSearches, withComputedBmi } from './vitals.ts';
 
 const VITALS = ['weight', 'bmi', 'blood pressure', 'resting heart rate'];
 
@@ -20,11 +20,13 @@ export async function healthSummary(client: MedplumClient, patientId: string, ep
   const subject = `Patient/${patientId}`;
   // Newest reading per setting, by name and by concept code; one row per reading (a separate systolic and diastolic pair up, and the same
   // reading from a document and another source is one: readingRows). BP is found by text: "blood pressure" as a concept is only the panel.
+  // BMI: also GA's computed one from a clinic weight and height (withComputedBmi), when the clinic recorded none that day.
   const vital = async (name: string) => {
     const found = await Promise.all(vitalSearches(name).flatMap((p) => [true, false].map((home) => collect(client, 'Observation', new URLSearchParams([
       ['subject', subject], ['category', 'vital-signs'], p, [home ? '_tag' : '_tag:not', `${TAG}|src-apple-health`], ['_sort', '-date,_id'], ['_count', '2'],
     ]), (o: Observation) => o, Infinity, 1))));
-    const rows = newestFirst(readingRows(pairBloodPressure([...new Map(found.flatMap((f) => f.rows).map((o) => [o.id, o])).values()])));
+    const read = newestFirst(readingRows(pairBloodPressure([...new Map(found.flatMap((f) => f.rows).map((o) => [o.id, o])).values()])));
+    const rows = name === 'bmi' ? await withComputedBmi(client, patientId, read) : read;
     return [rows.find((r) => r.setting === 'home'), rows.find((r) => r.setting !== 'home')].filter((r) => !!r);
   };
   // shortcut: a source counts only when it left an Observation (a medication-only PDF is not listed); check DocumentReferences too if that matters.

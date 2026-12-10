@@ -1,7 +1,9 @@
 // vitals: clinic and Apple Health vital signs as compact rows; Apple's daily summaries only on request (AGENTS.md "Apple Health data").
 import type { MedplumClient } from '@medplum/core';
-import type { Observation } from '@medplum/fhirtypes';
+import type { Observation, Patient } from '@medplum/fhirtypes';
+import { pairBmi, toCm, toKg, type Converted, type Measure } from './bmi.ts';
 import { codesFor, conceptNamed, conceptOf, isVitalCode } from './concepts.ts';
+import { growthZ } from './growth.ts';
 import { hasTag, isClinic, sameNumbers, TAG } from './identity.ts';
 import { collect, dateRange, fit, isPanel, labRow, qty, type LabRow } from './labs.ts';
 
@@ -10,7 +12,9 @@ export const SUMMARY = /, (daily mean|daily total|daily|nightly)\b/i;
 // Names that have such a summary; weight, BP, SpO2 and clinic vitals are readings only.
 const HAS_DAILY = /heart|respirat|step|distance|flight|sleep|activ|ring/i;
 
-type VitalRow = LabRow & { kind: string; setting: 'home' | 'clinic' | 'unknown'; ids?: string[] };
+// forAge: a BMI's BMI-for-age, from 2 to 20 years (src/growth.ts).
+type ForAge = { z: number; percentile: number; reference: string; implausible?: string };
+type VitalRow = LabRow & { kind: string; setting: 'home' | 'clinic' | 'unknown'; ids?: string[]; forAge?: ForAge };
 
 // The searches for a vital name: its text, plus its concept's member codes ("weight": 29463-7). Two searches: Medplum can't OR code and code:text.
 export const vitalSearches = (name: string): [string, string][] => {
@@ -83,6 +87,37 @@ export function readingRows(obs: Observation[]): VitalRow[] {
   return kept.map((k) => k.r);
 }
 
+const BMI_REF = 'CDC extended BMI-for-age (2022)';
+const forAge = (person: Patient, date: string | undefined, bmi: number): { forAge?: ForAge } => {
+  const g = date && growthZ('bmi', person.gender, person.birthDate, date, bmi);
+  return g ? { forAge: { z: Math.round(g.z * 100) / 100, percentile: Math.round(g.percentile! * 100) / 100, reference: BMI_REF, ...(g.implausible ? { implausible: g.implausible } : {}) } } : {};
+};
+// BMI rows: the recorded ones with a child's BMI-for-age, and one computed by GA (src/bmi.ts) from each clinic weight and height
+// (not Apple Health's) on a day with no recorded clinic BMI. Heights are read without the date range: an adult's weight takes the
+// nearest height within a year, which may lie outside it.
+export async function withComputedBmi(client: MedplumClient, patientId: string, recorded: VitalRow[], since?: string, until?: string): Promise<VitalRow[]> {
+  const measures = async (name: string, to: (unit: string, v: number) => Converted, dated: boolean): Promise<Measure[]> => {
+    const found = await Promise.all(vitalSearches(name).map((p) => {
+      const q = new URLSearchParams([['subject', `Patient/${patientId}`], ['category', 'vital-signs'], ['_tag:not', `${TAG}|src-apple-health`], ['_sort', '-date,_id'], ['_count', '100'], p]);
+      if (dated) dateRange(q, 'date', since, until);
+      return collect(client, 'Observation', q, (o: Observation) => {
+        const v = o.valueQuantity?.value, t = o.effectiveDateTime, x = v === undefined || !t ? undefined : to(o.valueQuantity?.code ?? o.valueQuantity?.unit ?? '', v);
+        return x && o.id && t ? { t, value: x[0], id: o.id } : undefined;
+      }, 2000);
+    }));
+    return [...new Map(found.flatMap((f) => f.rows).map((m) => [m.id, m])).values()];
+  };
+  const [person, weights, heights] = await Promise.all([client.readResource('Patient', patientId) as Promise<Patient>, measures('weight', toKg, true), measures('height', toCm, false)]);
+  const recordedDays = new Set(recorded.filter((r) => r.setting !== 'home' && r.date).map((r) => r.date!));
+  const computed: VitalRow[] = pairBmi(weights, heights, person, recordedDays).map((b) => ({
+    date: b.t.slice(0, 10), name: 'BMI (computed by GA)', value: `${b.bmi.toFixed(1)} kg/m2`, kind: 'computed', setting: 'clinic',
+    source: `computed by GA from the weight of ${b.weight.t.slice(0, 10)} and the height of ${b.height.t.slice(0, 10)}`, ids: [b.weight.id, b.height.id],
+    ...forAge(person, b.t, b.bmi),
+  }));
+  const kgm2 = (r: VitalRow) => /^[\d.]+ kg\/m2$/i.test(r.value ?? '') ? parseFloat(r.value!) : undefined;
+  return newestFirst([...recorded.map((r) => (kgm2(r) === undefined ? r : { ...r, ...forAge(person, r.date, kgm2(r)!) })), ...computed]);
+}
+
 export async function vitals(
   client: MedplumClient,
   patientId: string,
@@ -106,7 +141,8 @@ export async function vitals(
   }));
   const obs = [...new Map(found.flatMap((f) => f.rows).map((o) => [o.id, o])).values()];
   const paired = pairBloodPressure(obs);
-  const rows = newestFirst(daily ? paired.map(vitalRow) : readingRows(paired));
+  const read = newestFirst(daily ? paired.map(vitalRow) : readingRows(paired));
+  const rows = !daily && name && conceptNamed(name)?.name.toLowerCase() === 'body mass index' ? await withComputedBmi(client, patientId, read, since, until) : read;
   // Weight, BP and most vitals have no Apple daily summary: an empty daily answer would read as "no data".
   if (daily && !rows.length) {
     const r = await vitals(client, patientId, { name, since, until, limit });
