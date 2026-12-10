@@ -111,11 +111,14 @@ export async function notesSearch(
       return { body, order: o.basedOn?.find((b) => b.reference)?.reference, date: (o.effectiveDateTime ?? o.issued)?.slice(0, 10), kind: `report text: findings${o.basedOn?.[0]?.display ? ` (${o.basedOn[0].display})` : ''}`, type: 'Observation', id: o.id };
     }, [['category', 'study-finding']]),
   ]);
-  // A study's findings read as part of its report: one row, opened by the report's id. Findings with no report stay their own rows.
-  const byOrder = new Map<string, Body>(reports.rows.flatMap((r): [string, Body][] => (r.order ? [[r.order, { ...r }]] : [])));
+  // A study's findings read as part of its report: one row, opened by the id of the order's first report (a preliminary and a
+  // final report on one order are both rows). Findings with no report stay their own rows.
+  const copies = reports.rows.map((r) => ({ ...r }));
+  const byOrder = new Map<string, Body>();
+  for (const r of copies) if (r.order && !byOrder.has(r.order)) byOrder.set(r.order, r);
   const loose: Body[] = [];
   for (const f of findings.rows) { const r = f.order ? byOrder.get(f.order) : undefined; if (r) r.body = `${r.body}${r.body ? '\n' : ''}${f.body}`; else loose.push(f); }
-  const reportRows = [...reports.rows.filter((r) => !r.order), ...byOrder.values()].filter((r) => r.body);
+  const reportRows = copies.filter((r) => r.body);
   const inRange = (d?: string) => (!since && !until) || (d !== undefined && (!since || d >= since) && (!until || d <= until));
   // The same text stored twice (Epic re-issues a note's id; two exports then hold it twice) is one row.
   const once = new Set<string>();

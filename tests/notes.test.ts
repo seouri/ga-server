@@ -130,3 +130,15 @@ test('notesSearch: a note stored twice under two ids with the same day, kind and
   const { client } = fake({ DocumentReference: [lu(doc('d1', 'Colonoscopy  to the cecum.')), lu(doc('d2', 'Colonoscopy to the cecum.')), lu(doc('d3', 'Colonoscopy to the cecum.', { date: '2020-01-01' }))], Communication: [] });
   expect((await notesSearch(client, 'twice', { text: 'cecum' })).rows.map((r) => r.id).sort()).toEqual(['d1', 'd3']);
 });
+
+test('notesSearch: a preliminary and a final report on one order are both searchable; the order\'s findings join the first', async () => {
+  const order = { reference: 'ServiceRequest/s2', display: 'ECHO' };
+  const rep = (id: string, conclusion: string) => lu({ resourceType: 'DiagnosticReport', id, status: id === 'p' ? 'preliminary' : 'final', code: { text: 'Echo' }, basedOn: [order], effectiveDateTime: '2025-06-01', conclusion });
+  const { client } = fake({
+    DiagnosticReport: [rep('p', 'Preliminary: mild aortic dilation.'), rep('f', 'Final: aortic root 4.1 cm.')],
+    Observation: [lu({ resourceType: 'Observation', id: 'f1', status: 'final', code: { text: 'Aortic Valve Finding' }, basedOn: [order], effectiveDateTime: '2025-06-01',
+      category: [{ coding: [{ code: 'study-finding' }] }], hasMember: [{ display: 'FINDINGS - AORTIC VALVE - TRILEAFLET' }] })],
+  });
+  expect((await notesSearch(client, 'prelim', { text: 'aortic' })).rows.map((r) => r.id).sort()).toEqual(['f', 'p']);
+  expect((await notesSearch(client, 'prelim', { text: 'trileaflet' })).rows.map((r) => r.id)).toEqual(['p']);
+});
