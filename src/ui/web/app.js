@@ -127,7 +127,7 @@ function course(m, y, put) {
     const o1 = Math.max(GUTTER, X(toDay(o.t))), o2 = Math.min(S.left + S.width, X(toDay(o.end)));
     if (o2 >= GUTTER && o1 <= S.left + S.width) { rect(o1, y + 11, Math.max(1, o2 - o1), 2.5, c); line(o1, y + 9, o1, y + 15, c); }
   }
-  hit(a, y, Math.max(8, b - a), 16, m, m.current ? 'Current medication' : 'Past medication');
+  hit(a, y, Math.max(8, b - a), 16, m, m.current ? 'Current medication' : m.unconfirmed ? 'Medication, unconfirmed' : 'Past medication');
   put(m.label, m.current ? Math.min(a + 2, S.left + S.width - width(m.label, 10.5) - 2) : a + 2, y + 7, m.current ? (c === K.sel ? K.sel : K.ink) : c, { size: 10.5 });
 }
 function laneMeds(y) {
@@ -367,7 +367,7 @@ function tipFor(h, x) {
   if (h.kind === 'Lab') return `<b>${esc(it.series.label)}</b> <span class="${it.flag ? 'a' : ''}">${it.v} ${esc(it.series.unit ?? '')}${it.flag ? ` (${it.flag})` : ''}</span><br><span class="d">${fmt(it.d)}${it.lo != null || it.hi != null ? ` · range ${it.lo ?? ''}–${it.hi ?? ''}` : ''}</span>`;
   if (h.kind === 'Diagnosis at a visit') return `<b>${esc(it.label)}</b><br><span class="d">${fmt(it.d)} · coded at ${it.n} visit${it.n > 1 ? 's' : ''}</span>`;
   if (h.kind === 'Clinic reading') return `<b>${esc(it.label)}</b> ${esc(it.value)}<br><span class="d">${fmt(it.d)}${it.note ? ` · ${esc(it.note)}` : ''}</span>`;
-  if (it.orders) return `<b>${esc(it.label)}</b><br><span class="d">${h.kind} · ${fmt(it.d, false)} – ${it.current ? 'now' : fmt(it.d2, false)} · ${it.orders.length} order${it.orders.length > 1 ? 's' : ''}</span>`;
+  if (it.orders) return `<b>${esc(it.label)}</b><br><span class="d">${h.kind} · ${fmt(it.d, false)} – ${it.current ? 'now' : fmt(it.d2, false)} · ${it.orders.length} order${it.orders.length > 1 ? 's' : ''}${it.unconfirmed ? `<br>${esc(it.unconfirmed)}` : ''}</span>`;
   return `<b>${esc(it.label)}</b>${it.sub ? ` · ${esc(it.sub)}` : ''}<br><span class="d">${h.kind} · ${fmt(it.d)}${it.d2 && !it.orders && h.kind !== 'Problem' ? ` – ${fmt(it.d2)}` : h.kind === 'Problem' && !it.d2 ? ' – now' : ''}${it.also?.length ? ` · also recorded as ${esc(it.also.join(', '))}` : ''}</span>`;
 }
 // ---- the side panel. The server describes a record, a series, a drug, a diagnosis or a list as a title, facts and sections;

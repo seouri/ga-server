@@ -1,7 +1,8 @@
 // ga ui: the record as chronology lanes. buildTimeline is pure (records in, lanes out); loadRecords reads the store.
 import type { MedplumClient } from '@medplum/core';
-import type { CodeableConcept, Condition, DiagnosticReport, DocumentReference, Encounter, ImagingStudy, Immunization, MedicationRequest, MedicationStatement, Observation, Procedure, Resource, ResourceType } from '@medplum/fhirtypes';
-import { cardiacStudy, hasTag } from '../identity.ts';
+import type { CodeableConcept, Condition, DiagnosticReport, Endpoint, DocumentReference, Encounter, ImagingStudy, Immunization, MedicationRequest, MedicationStatement, Observation, Procedure, Resource, ResourceType } from '@medplum/fhirtypes';
+import { currencyContext, explain } from '../current.ts';
+import { cardiacStudy, hasTag, LAST_SEEN, SRC_DATE } from '../identity.ts';
 import { conceptMatch, highLow, searchAll } from '../labs.ts';
 import { concepts } from '../concepts.ts';
 import { noteText } from '../notes.ts';
@@ -11,7 +12,8 @@ import { growthZ, screenZ } from '../growth.ts';
 export type Row = [string, string];
 export type Ev = { id?: string; t: string; end?: string; label: string; sub?: string; kind?: string; rows?: Row[]; also?: string[]; text?: string; ref?: string; flags?: string[] };
 export type EncounterKind = 'inpatient' | 'emergency' | 'procedure' | 'visit' | 'hospital' | 'contact';
-export type Course = { label: string; current: boolean; t: string; end: string; orders: { t: string; end: string; status?: string; text?: string }[] };
+// unconfirmed: why a course with no current order may have stopped (the currency rule, worded as current_medications words it).
+export type Course = { label: string; current: boolean; unconfirmed?: string; t: string; end: string; orders: { t: string; end: string; status?: string; text?: string }[] };
 export type LabSeries = { key: string; label: string; concept?: string; rank?: number; unit?: string; points: [string, number, number | null, number | null, 'high' | 'low' | '', string][] };
 const GROWTH_NOTE = 'computed by GA from the clinic reading: WHO growth standards under 2 years, CDC 2000 growth charts from 2 to 20';
 export type Wearable = { key: string; label: string; unit: string; draw: 'line' | 'bars' | 'range'; series?: string; computed?: string; // computed: GA worked the points out; how
@@ -95,12 +97,17 @@ export const seriesKey = (o: Observation): string => {
 };
 export const drugKey = (name: string): string => (/^[^\d(]+/.exec(name)?.[0] ?? name).trim().toLowerCase().replace(/\s+(tablet|capsule|oral|topical)$/, '') || name.toLowerCase();
 
-// person: the patient's sex and birth date, for a child's growth z-scores (none drawn without both).
-export function buildTimeline(all: Resource[], today: string, person: { gender?: string; birthDate?: string } = {}): Timeline {
+// person: the patient's sex and birth date, for a child's growth z-scores (none drawn without both). currency: the portals'
+// Endpoints and the newest whole-record import, for the currency rule (src/current.ts) as current_medications applies it; the
+// newest import is found in `all` when not given.
+export function buildTimeline(all: Resource[], today: string, person: { gender?: string; birthDate?: string } = {}, currency: { endpoints?: Endpoint[]; newestImport?: number } = {}): Timeline {
   const of = <T extends Resource>(type: T['resourceType']) => all.filter((r): r is T => r.resourceType === type);
   const left: Record<string, number> = {};
   const skip = (why: string, n = 1) => { left[why] = (left[why] ?? 0) + n; };
   const byId = new Map(all.map((r) => [`${r.resourceType}/${r.id}`, r]));
+  const ctx = currencyContext(all, currency.endpoints ?? [], currency.newestImport);
+  // An active record the rule cannot confirm is drawn to the day a source last listed it.
+  const lastListed = (r: Resource) => day((r as { extension?: { url: string; valueDateTime?: string }[] }).extension?.find((e) => e.url === LAST_SEEN || e.url === SRC_DATE)?.valueDateTime);
 
   // Encounters. A day procedure is recorded twice by Epic (the hospital encounter and its surgery log): one mark per day.
   const encounters: Ev[] = [];
@@ -136,7 +143,9 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
     if (hasCat(c, /^problem-list-item$/)) {
       const t = c.onsetDateTime ?? c.onsetPeriod?.start ?? c.recordedDate;
       if (!t) { skip('problems without a date'); continue; }
-      problems.push({ id: c.id, ref: `Condition/${c.id}`, t, end: c.abatementDateTime, label, kind: text(c.clinicalStatus)?.toLowerCase(), rows: [['On the problem list since', day(t)], ...(c.recordedDate ? [['Recorded', day(c.recordedDate)] as Row] : [])] });
+      const e = explain(c, ctx), unconfirmed = e?.currency === 'unconfirmed' ? e.reason : undefined;
+      problems.push({ id: c.id, ref: `Condition/${c.id}`, t, end: c.abatementDateTime ?? (unconfirmed ? lastListed(c) || day(t) : undefined), label, kind: text(c.clinicalStatus)?.toLowerCase(),
+        ...(unconfirmed ? { sub: `unconfirmed: ${unconfirmed}` } : {}), rows: [['On the problem list since', day(t)], ...(c.recordedDate ? [['Recorded', day(c.recordedDate)] as Row] : [])] });
     } else {
       const t = encDay(c.encounter?.reference) || day(c.onsetDateTime ?? c.recordedDate);
       if (!t) { skip('visit diagnoses without a date'); continue; }
@@ -157,17 +166,18 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
     // inpatient or outpatient: given in a care setting (a day procedure's sedation), not a prescription (community, discharge)
     if (hasCat(mr, /^(inpatient|outpatient)$/) && !hasCat(mr, /^(community|discharge)$/)) { (given.get(day(t)) ?? given.set(day(t), new Set()).get(day(t))!).add(name); continue; }
     if (mr.intent === 'plan' || mr.intent === 'proposal') { skip('planned or patient-reported medication entries'); continue; }
-    const active = m.status === 'active';
-    const stop = mr.dispenseRequest?.validityPeriod?.end ?? mr.dosageInstruction?.[0]?.timing?.repeat?.boundsPeriod?.end ?? ms.effectivePeriod?.end;
+    const e = explain(m, ctx), active = e?.currency === 'current', unconfirmed = e?.currency === 'unconfirmed' ? e.reason : undefined;
+    const stop = unconfirmed ? lastListed(m) : mr.dispenseRequest?.validityPeriod?.end ?? mr.dosageInstruction?.[0]?.timing?.repeat?.boundsPeriod?.end ?? ms.effectivePeriod?.end;
     const end = active ? today : stop && stop > t ? stop : t;
     const key = drugKey(name);
     const c = courses.get(key) ?? courses.set(key, { label: key, current: false, t, end, orders: [] }).get(key)!;
-    c.orders.push({ t, end, status: m.status, text: name });
+    c.orders.push({ t, end, status: unconfirmed ? 'active, unconfirmed' : m.status, text: name });
     if (t < c.t) c.t = t;
     if (end > c.end) c.end = end;
     c.current ||= active;
+    if (unconfirmed && (!c.unconfirmed || end >= c.end)) c.unconfirmed = unconfirmed;
   }
-  const medications = [...courses.values()].map((c) => ({ ...c, orders: c.orders.sort((a, b) => a.t.localeCompare(b.t)) }))
+  const medications = [...courses.values()].map(({ unconfirmed, ...c }) => ({ ...c, ...(unconfirmed && !c.current ? { unconfirmed } : {}), orders: c.orders.sort((a, b) => a.t.localeCompare(b.t)) }))
     .sort((a, b) => Number(b.current) - Number(a.current) || b.end.localeCompare(a.end));
   const procedureDrugs = [...given].map(([t, n]) => ({ t, names: [...n].sort() })).sort((a, b) => a.t.localeCompare(b.t));
 

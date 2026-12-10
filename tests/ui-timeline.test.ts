@@ -154,3 +154,24 @@ test('buildTimeline: a z-score lane whose readings are all set aside still shows
   expect(wz?.clinic).toEqual([]);
   expect(wz?.doubted?.map((d) => d.id)).toEqual(['w1', 'w2']);
 });
+
+test('buildTimeline: a medication or problem the portal stopped returning is not drawn as running to today (the currency rule of current_medications)', () => {
+  const seen = (when: string) => ({ identifier: [{ system: 'urn:ga-server:id:smart:portal', value: 'X/1' }], extension: [{ url: 'urn:ga-server:ext:last-seen', valueDateTime: when }] });
+  const endpoint = { resourceType: 'Endpoint', status: 'active', identifier: [{ system: 'urn:ga-server:id:smart-source', value: 'portal' }],
+    extension: [{ url: 'urn:ga-server:ext:smart-last-success', valueDateTime: '2026-11-20T08:00:00Z' }, { url: 'urn:ga-server:ext:smart-enabled-types', valueString: 'MedicationRequest,Condition' }] } as never;
+  const all = [
+    { resourceType: 'MedicationRequest', id: 'm1', status: 'active', intent: 'order', category: cat('community'), medicationReference: { display: 'lisinopril 10 mg tablet' }, authoredOn: '2024-01-10', subject: {}, ...seen('2025-06-01T08:00:00Z') },
+    { resourceType: 'MedicationRequest', id: 'm2', status: 'active', intent: 'order', category: cat('community'), medicationReference: { display: 'metformin 500 mg tablet' }, authoredOn: '2024-01-10', subject: {}, ...seen('2026-11-20T08:00:00Z') },
+    { resourceType: 'Condition', id: 'c1', category: cat('problem-list-item'), clinicalStatus: { coding: [{ code: 'active' }] }, code: { text: 'Back pain' }, onsetDateTime: '2023-01-01', subject: {}, ...seen('2025-06-01T08:00:00Z') },
+    { resourceType: 'Condition', id: 'c2', category: cat('problem-list-item'), clinicalStatus: { coding: [{ code: 'active' }] }, code: { text: 'Asthma' }, onsetDateTime: '2023-01-01', subject: {}, ...seen('2026-11-20T08:00:00Z') },
+  ] as Resource[];
+  const t = buildTimeline(all, '2026-11-23', {}, { endpoints: [endpoint] });
+  const med = (k: string) => t.medications.find((m) => m.label === k)!;
+  expect(med('metformin')).toMatchObject({ current: true, end: '2026-11-23' });
+  expect(med('lisinopril')).toMatchObject({ current: false, end: '2025-06-01', unconfirmed: expect.stringMatching(/stopped returning it \(last returned 2025-06-01\); it may have been stopped/) });
+  const problem = (l: string) => t.problems.find((p) => p.label === l)!;
+  expect(problem('Asthma').end).toBeUndefined();
+  expect(problem('Back pain')).toMatchObject({ end: '2025-06-01', sub: expect.stringMatching(/^unconfirmed: the hospital portal stopped returning it/) });
+  // a portal record whose portal has no Endpoint is unconfirmed, as the rule says
+  expect(buildTimeline(all, '2026-11-23').medications.some((m) => m.current)).toBe(false);
+});

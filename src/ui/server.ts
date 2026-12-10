@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import type { MedplumClient } from '@medplum/core';
 import { getClient, loadConfig } from '../config.ts';
 import { healthMaintenance } from '../maintenance.ts';
+import { newestEpicImport } from '../share/scope.ts';
+import { patientEndpoints } from '../smart/sync.ts';
 import { makeDetails, type Detail, type Query } from './detail.ts';
 import { buildTimeline, loadRecords, type Timeline } from './timeline.ts';
 
@@ -81,8 +83,9 @@ export async function serveUi(port = UI_PORT): Promise<void> {
   let cached: { at: number; value: Promise<{ timeline: Timeline; detail: (q: Query) => Detail | undefined }> } | undefined;
   const read = (fresh: boolean) => { // one read of the record serves the timeline and every detail asked of it; reloading the page reads again after a minute
     if (!cached || (fresh && Date.now() - cached.at > 60_000)) {
-      const value = Promise.all([loadRecords(client, pid), planned(client, pid), client.readResource('Patient', pid)])
-        .then(([all, plan, patient]) => ({ timeline: { ...buildTimeline(all, new Date().toLocaleDateString('en-CA'), { gender: patient.gender, birthDate: patient.birthDate }), planned: plan }, detail: makeDetails(all) }));
+      const value = Promise.all([loadRecords(client, pid), planned(client, pid), client.readResource('Patient', pid), patientEndpoints(client, pid), newestEpicImport(client, pid)])
+        .then(([all, plan, patient, endpoints, newestImport]) => ({
+          timeline: { ...buildTimeline(all, new Date().toLocaleDateString('en-CA'), { gender: patient.gender, birthDate: patient.birthDate }, { endpoints, newestImport }), planned: plan }, detail: makeDetails(all) }));
       cached = { at: Date.now(), value };
       value.catch(() => { cached = undefined; });
     }
