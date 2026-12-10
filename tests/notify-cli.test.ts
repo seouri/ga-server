@@ -22,6 +22,16 @@ describe('ga notify', () => {
     await expect(notifyCommand(['setup', '--to', '+15551230000', '--also', 'nope'], setupEnv().deps)).rejects.toThrow(/usage/);
   });
 
+  it('setup in a second person\'s copy (.env names its own project) refuses, leaving the first install\'s job alone', async () => {
+    const e = setupEnv();
+    writeFileSync(join(e.root, '.env'), 'TZ=UTC\nCOMPOSE_PROJECT_NAME=ga-second\n');
+    await expect(notifyCommand(['setup', '--to', '+15551230000'], e.deps)).rejects.toThrow(/second.*copy|first install/);
+    await expect(notifyCommand(['off'], e.deps)).rejects.toThrow(/first install/);
+    expect(existsSync(e.plist)).toBe(false);
+    expect(e.calls).toEqual([]);
+    expect(readSettings(e.dir)).toBeUndefined();
+  });
+
   it('setup writes settings, 0600 token, plist, bootstraps', async () => {
     const e = setupEnv();
     await notifyCommand(['setup', '--to', '+1 (555) 123-0000', '--digest', '08:30', '--sleep', '22:00-07:00'], e.deps);

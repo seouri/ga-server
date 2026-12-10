@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultConfigPath, GaError, gatewayPort } from '../config.ts';
+import { defaultConfigPath, envValue, GaError, gatewayPort } from '../config.ts';
 import { writeAtomic } from '../smart/store.ts';
 import { writeJson } from '../gateway/store.ts';
 import { normalizeHandle } from './imessage.ts';
@@ -29,6 +29,11 @@ export async function notifyCommand(args: string[], deps: NotifyDeps = {}): Prom
   const plist = join(deps.plistDir ?? join(homedir(), 'Library', 'LaunchAgents'), `${LABEL}.plist`);
   const [cmd, ...rest] = args;
 
+  // The bridge's launchd job has one fixed name per computer: a second person's copy (its .env names its own compose project,
+  // as setup.sh checks for npm link) would replace or remove the first install's.
+  if ((cmd === 'setup' || cmd === 'off') && envValue('COMPOSE_PROJECT_NAME', join(dirname(dirname(cfgPath)), '.env'))) {
+    throw new GaError('texts serve the first install on this computer only (one background job per computer); this is a second person\'s copy (COMPOSE_PROJECT_NAME in its .env), so ga notify setup and off are refused here');
+  }
   if (cmd === 'setup') {
     const raw = rest.indexOf('--to') < 0 ? undefined : rest[rest.indexOf('--to') + 1];
     const opt = (k: string) => { const i = rest.indexOf(k); return i < 0 ? undefined : rest[i + 1]; };
