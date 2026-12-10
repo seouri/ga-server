@@ -7,7 +7,7 @@ import { currencyContext, explain } from '../current.ts';
 import { cardiacStudy, geneticTest, hasTag } from '../identity.ts';
 import { highLow } from '../labs.ts';
 import { noteText } from '../notes.ts';
-import { day, drugKey, flagsOf, drugName, encounterKind, encounterLabel, hasCat, seriesKey, text, titled, visitDiagnosis, type Row } from './timeline.ts';
+import { day, drugKey, flagsOf, drugName, givenThere, encounterKind, encounterLabel, hasCat, seriesKey, text, titled, visitDiagnosis, type Row } from './timeline.ts';
 
 export type Cell = string | { v: string; q?: string; alert?: true };
 export type Section = { title: string; note?: string } & (
@@ -219,7 +219,7 @@ export function makeDetails(all: Resource[], currency: { endpoints?: Endpoint[];
       fact('By', people(r.performer), 'performer', 'performedPeriod', 'performedDateTime');
       table(d, 'Report', (r.report ?? []).flatMap((x) => { const rep = byId.get(x.reference ?? ''); return rep ? [[link(rep)]] : []; }));
       table(d, 'Also recorded that day', sameDay('Procedure').map((x) => [link(x), say((x as Any).category) ?? '']), undefined, 'The hospital often records one procedure twice: as the order and as the surgical record.');
-      table(d, 'Drugs given that day', (sameDay('MedicationRequest') as MedicationRequest[]).filter((m) => hasCat(m, /^(inpatient|outpatient)$/) && !hasCat(m, /^(community|discharge)$/)).map((m) => [link(m), m.dosageInstruction?.[0]?.text ?? '']));
+      table(d, 'Drugs given that day', (sameDay('MedicationRequest') as MedicationRequest[]).filter((m) => givenThere(m, ctx)).map((m) => [link(m), m.dosageInstruction?.[0]?.text ?? '']));
     } else if (r.resourceType === 'DiagnosticReport') {
       fact('By', say(r.performer), 'performer', 'presentedForm', 'conclusion', 'result');
       const results = (r.result ?? []).map((x) => byId.get(x.reference ?? '') as Observation | undefined);

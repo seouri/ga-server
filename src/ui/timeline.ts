@@ -1,7 +1,7 @@
 // ga ui: the record as chronology lanes. buildTimeline is pure (records in, lanes out); loadRecords reads the store.
 import type { MedplumClient } from '@medplum/core';
 import type { CodeableConcept, Condition, DiagnosticReport, Endpoint, DocumentReference, Encounter, ImagingStudy, Immunization, MedicationRequest, MedicationStatement, Observation, Procedure, Resource, ResourceType } from '@medplum/fhirtypes';
-import { currencyContext, explain, isPlanned } from '../current.ts';
+import { currencyContext, explain, isPlanned, type Ctx } from '../current.ts';
 import { cardiacStudy, hasTag, LAST_SEEN, SRC_DATE } from '../identity.ts';
 import { conceptMatch, highLow, searchAll } from '../labs.ts';
 import { concept } from '../lists.ts';
@@ -86,6 +86,10 @@ export const flagsOf = (r: Resource): string[] | undefined => {
 export const mistaken = (c: Condition): boolean => !!c.verificationStatus?.coding?.some((x) => x.code === 'refuted' || x.code === 'entered-in-error');
 // A diagnosis coded at a visit: not the problem list, not a health concern (a C-CDA Health Concerns entry), not withdrawn.
 export const visitDiagnosis = (r: Resource): boolean => r.resourceType === 'Condition' && !hasCat(r, /^(problem-list-item|health-concern)$/) && !mistaken(r);
+// Given in a care setting (inpatient or outpatient: a day procedure's sedation), not a prescription (community, discharge), and
+// not current: an order the currency rule confirms as current is a course, as current_medications lists it.
+export const givenThere = (m: MedicationRequest | MedicationStatement, ctx: Ctx): boolean =>
+  hasCat(m as MedicationRequest, /^(inpatient|outpatient)$/) && !hasCat(m as MedicationRequest, /^(community|discharge)$/) && explain(m, ctx)?.currency !== 'current';
 export const drugName = (r: MedicationRequest | MedicationStatement): string => text(r.medicationCodeableConcept) ?? r.medicationReference?.display ?? 'Medication';
 // One row per drug: the name up to its strength or a bracket ("sertraline 100 mg tablet" and "sertraline 50 mg tablet" are one course);
 // a digit inside the name stays (vitamin B12, omega-3).
@@ -175,8 +179,7 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
     const mr = m as MedicationRequest, ms = m as MedicationStatement;
     const t = mr.authoredOn ?? ms.effectivePeriod?.start ?? ms.effectiveDateTime ?? ms.dateAsserted;
     if (!t) { skip('medications without a date'); continue; }
-    // inpatient or outpatient: given in a care setting (a day procedure's sedation), not a prescription (community, discharge)
-    if (hasCat(mr, /^(inpatient|outpatient)$/) && !hasCat(mr, /^(community|discharge)$/)) { (given.get(day(t)) ?? given.set(day(t), new Set()).get(day(t))!).add(name); continue; }
+    if (givenThere(m, ctx)) { (given.get(day(t)) ?? given.set(day(t), new Set()).get(day(t))!).add(name); continue; }
     if (isPlanned(m)) { skip('medications planned or proposed in a plan of treatment (C-CDA), not taken yet'); continue; }
     const e = explain(m, ctx), active = e?.currency === 'current', unconfirmed = e?.currency === 'unconfirmed' ? e.reason : undefined;
     const stop = unconfirmed ? lastListed(m) : mr.dispenseRequest?.validityPeriod?.end ?? mr.dosageInstruction?.[0]?.timing?.repeat?.boundsPeriod?.end ?? ms.effectivePeriod?.end;

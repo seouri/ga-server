@@ -224,3 +224,15 @@ test('buildTimeline: only a C-CDA plan of treatment is left out as planned; a po
   ] as Resource[], '2026-11-23', {}, { endpoints: [portal] });
   expect(t.medications.map((m) => [m.label, m.current])).toEqual([['metformin', true]]);
 });
+
+test('buildTimeline: a current clinic-setting order (outpatient, confirmed by the portal) is a course; one given and done is listed with its day', () => {
+  const mr = (id: string, name: string, status: string, extra: object = {}) => ({ resourceType: 'MedicationRequest', id, status, intent: 'order', category: cat('outpatient'), medicationReference: { display: name }, authoredOn: '2026-03-02T10:00:00Z', subject: {}, ...extra }) as Resource;
+  const all = [mr('m1', 'adalimumab 40 mg/0.4 mL pen', 'active', seenNow), mr('m2', 'midazolam (PF) 1 mg/mL', 'completed'),
+    { resourceType: 'Procedure', id: 'p1', status: 'completed', code: { text: 'Colonoscopy' }, performedDateTime: '2026-03-02T11:00:00Z' } as Resource];
+  const t = buildTimeline(all, '2026-11-23', {}, { endpoints: [portal] });
+  expect(t.medications.map((m) => [m.label, m.current])).toEqual([['adalimumab', true]]);
+  expect(t.procedureDrugs).toEqual([{ t: '2026-03-02', names: ['midazolam (PF) 1 mg/mL'] }]);
+  const given = makeDetails(all, { endpoints: [portal] })({ ref: 'Procedure/p1' })!.sections.find((s) => s.title === 'Drugs given that day');
+  expect(JSON.stringify(given)).toMatch('midazolam');
+  expect(JSON.stringify(given)).not.toMatch('adalimumab');
+});
