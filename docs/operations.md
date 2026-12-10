@@ -4,13 +4,13 @@ Back to the [README](../README.md).
 
 ## Where data lives
 
-A new install keeps your record in GA's own store, a SQLite file served by the `ga-store` service, which `./setup.sh` sets up. Installs from before December 2026 keep it in Medplum, a FHIR server with Postgres, until `ga migrate-store` moves it ([GA's own store](#gas-own-store) below); to set up a new install on Medplum anyway, run `GA_STORE=medplum ./setup.sh`. Each store is a compose profile, named in `.env`: `COMPOSE_PROFILES=sqlite` (`ga-store` and its backup) or `COMPOSE_PROFILES=medplum` (Medplum, its Postgres and Redis, and their backup); `./setup.sh` writes the line and `ga migrate-store --yes` changes it. A Medplum install set up before this has no such line: add it once with `printf '\nCOMPOSE_PROFILES=medplum\n' >> .env` (or re-run `./setup.sh`), else a plain `docker compose up -d` leaves Medplum out.
+A new install keeps your record in GA's own store, a SQLite file served by the `ga-store` service, which `./setup.sh` sets up. Installs from before December 2026 keep it in Medplum, a FHIR server with Postgres, until `ga migrate-store` moves it ([GA's own store](#gas-own-store) below); to set up a new install on Medplum anyway, run `GA_STORE=medplum ./setup.sh`. `<project>` is the install's compose project name, which `docker compose config | head -1` prints in its folder. Each store is a compose profile, named in `.env`: `COMPOSE_PROFILES=sqlite` (`ga-store` and its backup) or `COMPOSE_PROFILES=medplum` (Medplum, its Postgres and Redis, and their backup); `./setup.sh` writes the line and `ga migrate-store --yes` changes it. A Medplum install set up before this has no such line: add it once with `printf '\nCOMPOSE_PROFILES=medplum\n' >> .env` (or re-run `./setup.sh`), else a plain `docker compose up -d` leaves Medplum out.
 
 | What | Where |
 |---|---|
 | GA's own store: records, stored files (PDFs, notes, export archives), access token | `.ga/store/ga.db`, `.ga/store/binary/`, `.ga/store/token` |
-| Medplum installs: health records (FHIR database) | Docker volume `ga-server_ga-postgres` |
-| Medplum installs: stored files | Docker volume `ga-server_ga-binary` |
+| Medplum installs: health records (FHIR database) | Docker volume `<project>_ga-postgres` (the first install's: `ga-server_ga-postgres`) |
+| Medplum installs: stored files | Docker volume `<project>_ga-binary` (the first install's: `ga-server_ga-binary`) |
 | Config (on Medplum also the admin password and client secret) | `.ga/config.json` (gitignored, mode 0600) |
 | Portal signing key, client ID, sources, encrypted tokens | `.ga/smart/` |
 | Shares and their encrypted link tokens | `.ga/share/` |
@@ -54,14 +54,14 @@ Every night a backup service writes one dated folder (`<date_time>`; in a second
 
 ## Restore
 
-From one of those folders: set `B=$PWD/backups/<date_time>` (a copy's: `<project name>_<date_time>`; absolute: `docker run -v` treats a relative path as a volume name). Don't run `setup.sh` first: the backup already holds your record and config. A folder with `ga.db` is GA's own store; one with `ga-postgres.dump` is Medplum. On the same or a new Mac, after cloning the repo:
+From one of those folders: set `B=$PWD/backups/<date_time>` (a copy's: `<project name>_<date_time>`; absolute: `docker run -v` treats a relative path as a volume name). Don't run `setup.sh` first: the backup already holds your record and config. Run every step in the folder of the install you restore; for a second person's copy, first write its `.env` lines ("A second person", above), which the backup does not hold, so Docker restores into the copy and not the first install. A folder with `ga.db` is GA's own store; one with `ga-postgres.dump` is Medplum. On the same or a new Mac, after cloning the repo:
 
 GA's own store:
 
 ```sh
 mkdir -m 700 .ga && tar xzf $B/dot-ga.tgz -C .ga
 mkdir -p -m 700 .ga/store/binary && cp $B/ga.db .ga/store/ga.db && tar xzf $B/ga-binary.tgz -C .ga/store/binary
-npm install && npm link
+npm install && npm link   # in a second person's copy: npm install only
 grep -q '^COMPOSE_PROFILES=' .env 2>/dev/null || printf '\nCOMPOSE_PROFILES=sqlite\n' >> .env
 docker compose up -d
 ```
@@ -72,12 +72,12 @@ Medplum:
 
 ```sh
 mkdir -m 700 .ga && tar xzf $B/dot-ga.tgz -C .ga
-npm install && npm link
+npm install && npm link   # in a second person's copy: npm install only
 docker compose up -d --wait medplum-server
 docker compose stop medplum-server ga-sync ga-gateway
 docker compose exec -T postgres sh -c 'dropdb -U medplum medplum && createdb -U medplum medplum'
 docker compose exec -T postgres pg_restore -U medplum -d medplum --no-owner < $B/ga-postgres.dump
-docker run --rm -v ga-server_ga-binary:/b -v $B:/in postgres:16 tar xzf /in/ga-binary.tgz -C /b
+docker compose run --rm --no-deps -v "$B":/in binary-perms tar xzf /in/ga-binary.tgz -C /binary   # this install's stored-files volume
 grep -q '^COMPOSE_PROFILES=' .env 2>/dev/null || printf '\nCOMPOSE_PROFILES=medplum\n' >> .env
 docker compose up -d
 ```
@@ -87,8 +87,8 @@ docker compose up -d
 ```sh
 docker compose --profile medplum --profile sqlite down     # stops GA; your records stay
 docker compose --profile medplum --profile sqlite down -v  # also DELETES Medplum's records and stored files (back up first)
-npm unlink -g ga-server                # removes the ga command
-tailscale funnel reset                 # stops exposing GA to the internet
+npm unlink -g ga-server                # removes the ga command (skip in a second person's copy: the command is the first install's)
+tailscale funnel reset                 # stops exposing GA to the internet (skip in a second person's copy: it also turns off the first install's)
 ```
 
 Then delete the repo folder, which includes `.ga/` with your keys and tokens and, on GA's own store, every record (`.ga/store/`): back up first, and keep the backup encrypted. Also remove GA's access in each hospital's MyChart (or `ga disconnect <source>` first).
@@ -101,7 +101,7 @@ Run `node src/cli.ts concepts apply` after an upgrade. The learned maps are in G
 
 GA's own store supports the full FHIR spec (checked against Medplum and the AEGIS Touchstone basic suite; docs/superpowers/specs/2026-11-08-sqlite-store-design.md, "Next phase"). Switching is your step. First the dry run: `ga migrate-store` (CLI only) stops `ga-sync`, `ga-gateway` and `ga-store`, copies your record from Medplum into `.ga/store/ga.db`, checks it (every record's version and patient, every stored file, and GA's read tools answering the same on both), writes a report of counts (no record contents) to `.ga/store/migrate-report.json` and starts `ga-sync` and `ga-gateway` again, still on Medplum (if it cannot stop or start them, it prints the command; then run it with `--services-stopped`). Medplum is only read. To run it again, move `.ga/store/ga.db` (and `ga.db-wal`, `ga.db-shm`, `binary/`) aside first. When the report checks out, move those aside once more and run `ga migrate-store --yes`: it copies and checks again and, only if everything matches, switches `.ga/config.json` to the store and adds `COMPOSE_PROFILES=sqlite` to `.env`, so `docker compose up -d` starts `ga-store` and no longer Medplum (`medplum` in its `COMPOSE_PROFILES` line becomes `sqlite`; a line naming neither is yours, and it asks you to add `sqlite` to it). Medplum keeps running, untouched, until you remove it.
 
-**Removing Medplum after the switch.** Once GA has run well on its own store, Medplum is unused: nothing writes to it after the switch, and its backup service skips every night. Its last backup is the newest folder in `./backups` holding `ga-postgres.dump`; rename it so nightly pruning (newest 7 dated folders) never removes it: `mv backups/<date_time> backups/medplum-final-<date_time>`. That folder is your way back. Then remove Medplum's services and DELETE their volumes: `docker compose --profile medplum rm -sf postgres redis binary-perms medplum-server medplum-app ga-backup && docker volume rm ga-server_ga-postgres ga-server_ga-binary`. GA's own store, `.ga/` and `./backups` are untouched. To go back: restore that folder's `ga-postgres.dump` and `ga-binary.tgz` as above (skip the `.ga` line: yours is newer), set `"store": "medplum"` in `.ga/config.json` and `COMPOSE_PROFILES=medplum` in `.env`, then `docker compose up -d`; records added since the switch are only in GA's own store.
+**Removing Medplum after the switch.** Once GA has run well on its own store, Medplum is unused: nothing writes to it after the switch, and its backup service skips every night. Its last backup is the newest folder in `./backups` holding `ga-postgres.dump`; rename it so nightly pruning (newest 7 dated folders) never removes it: `mv backups/<date_time> backups/medplum-final-<date_time>`. That folder is your way back. Then remove Medplum's services and DELETE their volumes: ``p=$(docker compose config | sed -n '1s/^name: //p') && docker compose --profile medplum rm -sf postgres redis binary-perms medplum-server medplum-app ga-backup && docker volume rm "${p}_ga-postgres" "${p}_ga-binary"` in the install's folder (`p` is its project name: in a second person's copy its own, so the first install's volumes stay). GA's own store, `.ga/` and `./backups` are untouched. To go back: restore that folder's `ga-postgres.dump` and `ga-binary.tgz` as above (skip the `.ga` line: yours is newer), set `"store": "medplum"` in `.ga/config.json` and `COMPOSE_PROFILES=medplum` in `.env`, then `docker compose up -d`; records added since the switch are only in GA's own store.
 
 GA's own store answers the FHIR requests GA and other FHIR clients make: read, search (with includes, chains, `_filter` and terminology modifiers), create, update, patch, delete, history, batches and transactions, GraphQL, terminology operations and `Patient/$everything`. It speaks JSON only. What it leaves out, and where it differs from Medplum on purpose (a transaction is all or nothing, Binaries are files without versions), is listed in `src/store/README.md`; each unsupported feature gives an error, never a wrong answer.
 
