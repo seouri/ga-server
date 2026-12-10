@@ -1019,3 +1019,13 @@ test.each([
     expect(readFileSync(config, 'utf8')).toBe(before);
   } finally { await store.close(); }
 });
+
+test('an interval bound with an empty or unreadable value and a number in its translation is converted, not named', () => {
+  for (const own of ['value=""', 'value="n/a"', 'nullFlavor="OTH"']) {
+    const out = convertCcdaLocal(EPIC.replace('<value xsi:type="REAL" value="1.1"/>',
+      `<value xsi:type="IVL_PQ"><low ${own}><translation value="0.2"><originalText>u/L</originalText></translation></low></value>`));
+    const inr = out.resources.find((r): r is Observation => r.resourceType === 'Observation' && JSON.stringify(r.identifier).includes('EX-RES-2'));
+    expect(out.notImported, own).toEqual([]);
+    expect(JSON.stringify(inr), own).toContain('0.2');
+  }
+});

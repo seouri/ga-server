@@ -284,7 +284,8 @@ export function convertCcdaLocal(xml: string): { resources: Resource[]; notImpor
         // An interval with no number on either bound (the library reads a bound's own value, else its translation's).
         ((type === 'IVL_PQ' || type === 'IVL_REAL') && !['low', 'high'].some((k) => {
           const b = (o.value as X)[k] as X | undefined;
-          return Number.isFinite(Number.parseFloat((b?.['@_value'] ?? (arr(b?.translation)[0] as X | undefined)?.['@_value'] ?? '') as string));
+          const num = (v: unknown) => Number.isFinite(Number.parseFloat((v ?? '') as string));
+          return num(b?.['@_value']) || num((arr(b?.translation)[0] as X | undefined)?.['@_value']); // as the library: an empty or unreadable own value falls back
         }));
       if (type && (unread || (!VALUE_TYPES.has(type) && !(type === 'ED' && textED(o.value as CcdaReference))))) add(name, root0(o.templateId), 1, `${type} value not converted`);
       for (const er of o.entryRelationship ?? []) for (const c of er.observation ?? []) walk(c, true);
