@@ -33,3 +33,14 @@ test.each([
 ])('%s', (_, config, gaStore, want, env?: string) => {
   expect(profile(config, gaStore, env)).toBe(want);
 });
+
+// setup.sh reads this install's ports from .env with envval: quotes and a trailing comment are Docker's, not the value.
+test.each([['GA_STORE_PORT=8220'], ['GA_STORE_PORT="8220"'], ["GA_STORE_PORT='8220'"], ['GA_STORE_PORT=8220 # second person'], ['GA_STORE_PORT="8220" # x']])('envval reads %s', (line) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ga-envval-'));
+  try {
+    writeFileSync(join(dir, '.env'), `TZ=UTC\nGA_STORE_PORT=1\n${line}\n`);
+    const r = spawnSync('sh', ['-c', `. "${SCRIPT}"; echo "[$(envval GA_STORE_PORT)][$(envval GA_FHIR_PORT)]"`], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim()).toBe('[8220][]');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

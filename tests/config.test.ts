@@ -73,4 +73,9 @@ test('gatewayPort: GA_GATEWAY_PORT, else the install\'s .env line (a second pers
   writeFileSync(env, 'TZ=UTC\nGA_GATEWAY_PORT=8210\n# GA_GATEWAY_PORT=9999\n');
   expect(gatewayPort({}, env)).toBe(8210);
   expect(gatewayPort({ GA_GATEWAY_PORT: '8310' }, env)).toBe(8310);
+  // Quotes and a trailing comment, as Docker reads them.
+  for (const line of ['GA_GATEWAY_PORT="8210"', "GA_GATEWAY_PORT='8210'", 'GA_GATEWAY_PORT=8210 # second person', 'GA_GATEWAY_PORT="8210"  # x', ' GA_GATEWAY_PORT=8210\t']) {
+    writeFileSync(env, `${line}\n`);
+    expect(gatewayPort({}, env), line).toBe(8210);
+  }
 });

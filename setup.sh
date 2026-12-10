@@ -47,7 +47,7 @@ if [ "$profile" = sqlite ]; then
   echo "==> docker compose --profile sqlite up -d ga-store (waits until GA's store is ready)"
   docker compose --profile sqlite up -d --wait --wait-timeout 120 ga-store
   # This install's store port (.env GA_STORE_PORT: a second person on this computer has their own): written to .ga/config.json.
-  sport=$(sed -n 's/^GA_STORE_PORT=//p' .env 2>/dev/null | tail -1)
+  sport=$(envval GA_STORE_PORT)
   echo "==> ga setup"
   GA_STORE=sqlite GA_STORE_PORT="$sport" node src/cli.ts setup
   echo "==> docker compose --profile sqlite up -d"
@@ -56,7 +56,7 @@ else
   echo "==> docker compose --profile medplum up -d (waits until the FHIR server is healthy)"
   docker compose --profile medplum up -d --wait --wait-timeout 300
   # This install's FHIR port (.env GA_FHIR_PORT: a second person on this computer has their own); default 8103.
-  port=$(sed -n 's/^GA_FHIR_PORT=//p' .env 2>/dev/null | tail -1)
+  port=$(envval GA_FHIR_PORT)
   echo "==> ga setup"
   GA_STORE=medplum node src/cli.ts setup "http://localhost:${port:-8103}/"
 fi

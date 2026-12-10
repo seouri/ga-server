@@ -43,9 +43,16 @@ export function loadConfig(path = defaultConfigPath()): GaConfig {
 // This install's gateway port on the host (hints, the texts bridge): GA_GATEWAY_PORT, else its line in the install's .env (a second
 // person's copy; launchd starts the bridge without it in the environment), else 8110.
 export function gatewayPort(env: Record<string, string | undefined> = process.env, envFile = join(dirname(fileURLToPath(import.meta.url)), '..', '.env')): number {
-  let v = env.GA_GATEWAY_PORT;
-  if (!v) try { v = [...readFileSync(envFile, 'utf8').matchAll(/^GA_GATEWAY_PORT=(\d+)\s*$/gm)].at(-1)?.[1]; } catch { /* no .env */ }
-  return Number(v) || 8110;
+  return Number(env.GA_GATEWAY_PORT || envValue('GA_GATEWAY_PORT', envFile)) || 8110;
+}
+
+// A variable's last line in a .env file as Docker Compose reads it: quotes and a trailing " # comment" are not the value.
+export function envValue(name: string, envFile: string): string | undefined {
+  let text: string;
+  try { text = readFileSync(envFile, 'utf8'); } catch { return undefined; } // no .env
+  const v = [...text.matchAll(new RegExp(`^[ \\t]*${name}=(.*)$`, 'gm'))].at(-1)?.[1].trim();
+  const quoted = v && /^(["'])(.*?)\1/.exec(v);
+  return quoted ? quoted[2] : v?.replace(/\s+#.*$/, '');
 }
 
 const DEFAULT_STORE_URL = 'http://127.0.0.1:8120/';
