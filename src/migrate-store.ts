@@ -15,8 +15,7 @@ import type { Bundle, Resource } from '@medplum/fhirtypes';
 import { bearer, defaultConfigPath, GaError, type GaConfig, loadConfig, storeKind, storeServeOptions, storeUrl } from './config.ts';
 import { writeAtomic } from './smart/store.ts';
 import { GA_STORE_TYPES, gaStoreError } from './store-serve.ts';
-import { serveStore } from './store/server.ts';
-import { Store, StoreError } from './store/store.ts';
+import { serveStore, Store, StoreError } from 'gannet';
 import { NORMALIZED, type ReplayRow, guard, guardState, patientRefs, replay } from './migrate-store-verify.ts';
 
 const HISTORY = new Set(['MedicationStatement', 'MedicationRequest', 'Condition', 'AllergyIntolerance', 'Patient']);

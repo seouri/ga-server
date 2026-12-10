@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { Store } from '../src/store/store.ts';
+import { Store } from 'gannet';
 
 const script = new URL('../scripts/backup.sh', import.meta.url).pathname;
 let dir: string;
@@ -23,7 +23,7 @@ test('SQLite store: online snapshot during writes passes integrity_check; binari
   writeFileSync(join(ga, 'config.json'), JSON.stringify({ patientId: 'p', store: 'sqlite' }, null, 2));
   // GA's real store written by its own process (node:sqlite is synchronous: a writer in this thread could never overlap VACUUM INTO):
   // Observations and Binaries in a loop, as ga-store would.
-  const storeTs = new URL('../src/store/store.ts', import.meta.url).href;
+  const storeTs = import.meta.resolve('gannet');
   const writer = spawn(process.execPath, ['--input-type=module', '-e', `
     const { Store } = await import(${JSON.stringify(storeTs)});
     const { GA_STORE_TYPES } = await import(${JSON.stringify(new URL('../src/store-serve.ts', import.meta.url).href)});

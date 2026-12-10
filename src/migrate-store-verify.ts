@@ -12,7 +12,7 @@ import type { GaConfig } from './config.ts';
 import { buildMcpServer } from './mcp.ts';
 import { BINARY_URL } from './share/scope.ts';
 import { GA_STORE_TYPES } from './store-serve.ts';
-import { loadDefinitions } from './store/definitions.ts';
+import { loadDefinitions } from 'gannet';
 
 export type Diff = { path: string; kind: string };
 export type Result = 'equal' | 'allowed' | 'unexplained';

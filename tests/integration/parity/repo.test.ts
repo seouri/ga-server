@@ -52,7 +52,7 @@ describe.skipIf(SQLITE)('Medplum repo.test.ts (parity)', () => {
     expect(store).toEqual(cases.map((c) => (c[1].includes('-1') ? 400 : c[2])));
   });
 
-  // R4 ids are case-sensitive: to the store Patient/<ID IN UPPER CASE> is another record, which the PUT creates (201, src/store/README.md);
+  // R4 ids are case-sensitive: to the store Patient/<ID IN UPPER CASE> is another record, which the PUT creates (201, gannet's README);
   // Medplum's uuid column folds case and updates the first.
   test('differs on purpose: FHIR Repo › Update patient [server/src/fhir/repo.test.ts]', async () => {
     const [medplum, store] = await both(sides, async (s) => {
@@ -93,7 +93,7 @@ describe.skipIf(SQLITE)('Medplum repo.test.ts (parity)', () => {
     expect(patient2.name?.map((n) => n.family)).toEqual(['Smith', 'Jones']);
   }));
 
-  // Medplum refuses a PUT to an id it does not hold; the store creates the record with that id (FHIR update-as-create, src/store/README.md).
+  // Medplum refuses a PUT to an id it does not hold; the store creates the record with that id (FHIR update-as-create, gannet's README).
   test('differs on purpose: FHIR Repo › Create Patient with custom ID [server/src/fhir/repo.test.ts]', async () => {
     const [medplum, store] = await both(sides, async (s) => {
       const id = crypto.randomUUID();

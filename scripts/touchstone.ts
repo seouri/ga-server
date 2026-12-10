@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { serveStore, storeToken } from '../src/store/server.ts';
+import { serveStore, storeToken } from 'gannet';
 
 const fail = (msg: string): never => { console.error(msg); process.exit(1); };
 const domain = process.env.TOUCHSTONE_NGROK_DOMAIN;

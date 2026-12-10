@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { MedplumClient } from '@medplum/core';
 import { bearer } from '../src/config.ts';
 import { GA_STORE_TYPES } from '../src/store-serve.ts';
-import { serveStore } from '../src/store/server.ts';
+import { serveStore } from 'gannet';
 
 // types: GA's by default; 'all' opens every R4 type. graphqlIntrospection: as serveStore's (off by default).
 export async function tempStore(dir = mkdtempSync(join(tmpdir(), 'ga-test-store-')), types: readonly string[] | 'all' = GA_STORE_TYPES, opts: { graphqlIntrospection?: boolean } = {}) {

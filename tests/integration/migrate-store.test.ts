@@ -11,7 +11,7 @@ import { afterAll, expect, test } from 'vitest';
 import { getClient } from '../../src/config.ts';
 import { BINARY_URL } from '../../src/share/scope.ts';
 import { migrateStore, type Services } from '../../src/migrate-store.ts';
-import { Store } from '../../src/store/store.ts';
+import { Store } from 'gannet';
 import { emptyTestProject, testProject } from './helpers.ts';
 
 const MARK = `Synthetic migrate marker ${randomUUID()}`;

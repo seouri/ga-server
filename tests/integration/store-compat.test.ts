@@ -9,7 +9,7 @@
 // - an earlier entry that changes what a later conditional entry (urn fullUrl) matches: Medplum fails that entry and
 //   leaves references to its urn pointing at no resource; this store fails the transaction (400). When no entry
 //   references that urn, Medplum still fails the entry (400, the rest kept); this store runs it (the match updated).
-// - Type/_history is 404 and _history is 400 on Medplum; this store supports both (unit tests in src/store/test).
+// - Type/_history is 404 and _history is 400 on Medplum; this store supports both (unit tests in gannet).
 // - PUT and PATCH on a deleted resource bring it back on Medplum; this store answers 410.
 // - PUT Binary keeps the Binary's versionId; this store's Binaries have no versions (no ETag).
 // Medplum is the reference: GA_STORE=sqlite has no Medplum here, so the file runs only in the Medplum run.

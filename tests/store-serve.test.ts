@@ -1,4 +1,4 @@
-// GA's wiring of the store (src/store-serve.ts, config.ts): the store's own tests (src/store/test) import nothing from GA.
+// GA's wiring of the store (src/store-serve.ts, config.ts): the store itself is the gannet package (github.com/seouri/gannet), which imports nothing from GA.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -12,9 +12,7 @@ import { MAX_UPLOAD } from '../src/limits.ts';
 import { PATIENT_COMPARTMENT } from '../src/share/scope.ts';
 import { ACCESS_POLICY } from '../src/setup.ts';
 import { GA_STORE_TYPES, gaStoreError, gaStoreOptions } from '../src/store-serve.ts';
-import { IndexFormatError } from '../src/store/store.ts';
-import { loadDefinitions } from '../src/store/definitions.ts';
-import { serveStore } from '../src/store/server.ts';
+import { IndexFormatError, loadDefinitions, serveStore } from 'gannet';
 import { onStore } from './temp-store.ts';
 
 afterEach(() => vi.unstubAllEnvs());

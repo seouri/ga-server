@@ -11,7 +11,7 @@ if (process.env.GA_STORE === 'sqlite') {
   const dir = mkdtempSync(join(tmpdir(), 'ga-int-store-'));
   const cfgPath = join(dir, 'config.json');
   let child: ChildProcess;
-  const serve = `const { serveStore } = await import(${JSON.stringify(new URL('../../src/store/server.ts', import.meta.url).href)});
+  const serve = `const { serveStore } = await import(${JSON.stringify(import.meta.resolve('gannet'))});
     const { GA_STORE_TYPES } = await import(${JSON.stringify(new URL('../../src/store-serve.ts', import.meta.url).href)});
     const s = await serveStore({ file: process.argv[1], port: 0, tokenFile: process.argv[2], types: GA_STORE_TYPES, metaCompartment: true }); // as gaStoreOptions
     console.log(s.address().port);

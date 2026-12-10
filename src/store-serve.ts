@@ -3,8 +3,7 @@
 import { GaError, storeServeOptions } from './config.ts';
 import { MAX_UPLOAD } from './limits.ts';
 import { GA_STORE_TYPES } from './store-types.ts';
-import { runStore } from './store/serve.ts';
-import { IndexFormatError } from './store/store.ts';
+import { IndexFormatError, runStore } from 'gannet';
 
 export { GA_STORE_TYPES }; // defined in store-types.ts, which ga setup imports without loading the store
 

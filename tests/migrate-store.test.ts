@@ -7,7 +7,7 @@ import { afterAll, expect, test } from 'vitest';
 import { type MigrateReport, cliOptions, composeProfile, copyRecord, gate, migrateStore, switchConfig } from '../src/migrate-store.ts';
 import type { MedplumClient } from '@medplum/core';
 import { statSync } from 'node:fs';
-import { Store } from '../src/store/store.ts';
+import { Store } from 'gannet';
 import type { AddressInfo } from 'node:net';
 import { classify, diff, eqDayExtras, tie, toolTieOk } from '../src/migrate-store-verify.ts';
 import { bearer } from '../src/config.ts';
