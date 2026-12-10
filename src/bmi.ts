@@ -1,6 +1,6 @@
 // Body mass index computed by GA from a clinic weight and height, for the vitals tool, health_summary and the ga ui page
 // (docs/z-scores.md, "BMI"). From 2 to 20 years also BMI-for-age (src/growth.ts).
-import { growthZ, type GrowthZ } from './growth.ts';
+import { day, growthZ, type GrowthZ } from './growth.ts';
 
 // A weight or length converted to kg or cm exactly, and the precision to show it at (0.1 from pounds, inches and metres, 0.01 kg
 // from grams and ounces). unit: a UCUM code or the unit as written, in any case.
@@ -19,11 +19,9 @@ export const isWeight = (loinc: string | undefined, name: string) => loinc === '
 export const isHeight = (loinc: string | undefined, name: string) => loinc === '8302-2' || loinc === '8306-3' || /^(body )?height$/i.test(name);
 
 export type Measure = { t: string; value: number; id: string }; // t: the date (and time) as written; value: kg or cm, exact
-export type ComputedBmi = { t: string; bmi: number; weight: Measure; height: Measure; forAge?: GrowthZ };
+type ComputedBmi = { t: string; bmi: number; weight: Measure; height: Measure; forAge?: GrowthZ };
 // An adult's height changes little: a weight takes the nearest height within a year. A child's changes month to month: same day only.
-export const ADULT_HEIGHT_DAYS = 365;
-
-const day = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) / 86400000;
+const ADULT_HEIGHT_DAYS = 365;
 
 // One BMI per weight that has a height to pair with, oldest first. None under 2 years (the CDC uses weight-for-length there) or on
 // a day in recordedDays (YYYY-MM-DD: the clinic recorded a BMI that day); the same day and BMI twice (one weight from two sources)

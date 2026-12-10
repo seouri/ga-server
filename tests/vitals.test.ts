@@ -167,3 +167,8 @@ test('vitals bmi: a weight found by its name ("Dosing weight", "Ideal body weigh
   const client = { ...base, search: async (t: string, q: URLSearchParams) => (q.get('code:text') === 'weight' ? { resourceType: 'Bundle', entry: [{ resource: dosing }] } : base.search(t as never, q)) } as unknown as MedplumClient;
   expect((await vitals(client, 'p', { name: 'bmi' })).rows).toEqual([]);
 });
+
+test('vitals bmi: a percentile in the far tail is shown as 99.99 (or 0.01), never as the impossible 100 or 0', async () => {
+  const { rows } = await vitals(store([vs('b1', '39156-5', 45, 'kg/m2', '2023-01-01'), vs('b2', '39156-5', 9, 'kg/m2', '2023-02-01')], '2018-01-01'), 'p', { name: 'bmi' });
+  expect(rows.map((r) => r.forAge?.percentile)).toEqual([0.01, 99.99]);
+});

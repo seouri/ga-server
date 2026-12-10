@@ -88,9 +88,10 @@ export function readingRows(obs: Observation[]): VitalRow[] {
 }
 
 const BMI_REF = 'CDC extended BMI-for-age (2022)';
+// The percentile is kept within 0.01 to 99.99: rounding the far tail (z 4.5: 99.99966) must not show the impossible 100 or 0.
 const forAge = (person: Patient, date: string | undefined, bmi: number): { forAge?: ForAge } => {
   const g = date && growthZ('bmi', person.gender, person.birthDate, date, bmi);
-  return g ? { forAge: { z: Math.round(g.z * 100) / 100, percentile: Math.round(g.percentile! * 100) / 100, reference: BMI_REF, ...(g.implausible ? { implausible: g.implausible } : {}) } } : {};
+  return g ? { forAge: { z: Math.round(g.z * 100) / 100, percentile: Math.min(99.99, Math.max(0.01, Math.round(g.percentile! * 100) / 100)), reference: BMI_REF, ...(g.implausible ? { implausible: g.implausible } : {}) } } : {};
 };
 // BMI rows: the recorded ones with a child's BMI-for-age, and one computed by GA (src/bmi.ts) from each clinic weight and height
 // (not Apple Health's) on a day with no recorded clinic BMI. Heights are read without the date range: an adult's weight takes the

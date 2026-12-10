@@ -106,7 +106,7 @@ export function growthZAtAge(measure: GrowthMeasure, sex: Sex, ageDays: number, 
 }
 
 // A date as written (its first ten characters, YYYY-MM-DD) as a day number.
-const day = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) / 86400000;
+export const day = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) / 86400000;
 // Biologically implausible values (docs/z-scores.md), as each reference's own program flags them: WHO (its anthro package) on the
 // z-score, weight below -6 or above 5, length or height below -6 or above 6; the CDC (its SAS program for the 2000 charts, cut
 // points of 2016) on the modified z-score, weight below -5 or above 8, height below -5 or above 4, BMI below -4 or above 8.
