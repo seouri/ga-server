@@ -77,7 +77,7 @@ export const hasCategory = (r: Resource, code: string): boolean =>
 export function groupOf(r: Resource): Group | undefined {
   if (hasTag(r, 'src-apple-health')) return 'apple';
   if (r.resourceType === 'Observation') {
-    if (cardiacStudy(r)) return undefined; // echo and ECG measurements are not labs; their report carries them
+    if (cardiacStudy(r)) return 'labs'; // echo and ECG measurements (LVEF...): shared with their report, which is in labs
     if (hasCategory(r, 'laboratory')) return 'labs';
     if (hasCategory(r, 'vital-signs')) return 'vitals';
     // GA's PDF extraction emits lab results without a category.

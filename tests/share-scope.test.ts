@@ -24,6 +24,9 @@ test.each<[Resource, Group | undefined]>([
   [obs('laboratory', { meta: { tag: [{ system: 'urn:ga-server:tag', code: 'src-apple-clinical' }] } }), 'labs'], // Apple's copy of a hospital lab
   [r({ resourceType: 'DiagnosticReport' }), 'labs'],
   [obs('vital-signs'), 'vitals'],
+  // Echo and ECG measurements (LVEF...) go out with the labs share, like their report.
+  [r({ resourceType: 'Observation', code: { text: 'LVEF' }, category: [{ coding: [{ code: 'laboratory' }] }, { text: 'Echo' }] }), 'labs'],
+  [r({ resourceType: 'Observation', code: { text: 'QT' }, category: [{ text: 'ECG' }] }), 'labs'],
   [r({ resourceType: 'MedicationStatement' }), 'medications'],
   [r({ resourceType: 'MedicationRequest' }), 'medications'],
   [r({ resourceType: 'MedicationAdministration' }), 'medications'],
