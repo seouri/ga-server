@@ -14,6 +14,7 @@ const setup = async (remote = true) => {
     readResource: async (type: string, id: string) => {
       if (type === 'Patient') return { resourceType: 'Patient', birthDate: '1970-01-01', gender: 'female' };
       if (id === 'd1') return doc('Patient/p');
+      if (id === 'ai1') return { ...doc('Patient/p'), id: 'ai1', meta: { tag: [{ system: 'urn:ga-server:tag', code: 'extracted-by-llm' }] } };
       if (type === 'Communication' && id === 'm1') return { resourceType: 'Communication', id: 'm1', status: 'completed', subject: { reference: 'Patient/p' }, payload: [{ contentString: 'Started the new medicine. We will repeat your lab panel in 6 weeks.' }] };
       if (type === 'DiagnosticReport' && id === 'r1') return { resourceType: 'DiagnosticReport', id: 'r1', status: 'final', code: { text: 'x' }, subject: { reference: 'Patient/p' }, conclusion: 'Stable nodule. Recommend follow-up CT chest in 12 months.' };
       if (id === 'other') return doc('Patient/q');
@@ -109,6 +110,16 @@ describe('record_followup', () => {
     expect((await call('record_followup', { ...m, quote: 'in 3 months' })).error).toBe(true);
     await call('record_followup', { ...m, confirm: p.json.confirm });
     expect(created[1]).toMatchObject({ resourceType: 'Provenance', entity: [{ what: { reference: 'Communication/m1' } }] });
+  });
+  it('a note an agent typed from a PDF is accepted, and the preview and the result say so', async () => {
+    const ai = { ...args, documentRef: 'DocumentReference/ai1' };
+    const { call } = await setup(false);
+    const p = await call('record_followup', ai);
+    expect(p.json.from).toMatch(/agent read/);
+    expect((await call('record_followup', { ...ai, confirm: p.json.confirm })).json.from).toMatch(/agent read/);
+    expect((await call('record_followup', args)).json.from).toBeUndefined();
+    const remote = await setup(true);
+    expect((await remote.call('record_followup', ai)).json.from).toMatch(/agent read/);
   });
   it('an impossible date fails validation cleanly', async () => {
     const { created, call } = await setup();

@@ -5,13 +5,14 @@
 import type { MedplumClient } from '@medplum/core';
 import type { Communication, DiagnosticReport, DocumentReference, Observation } from '@medplum/fhirtypes';
 import { APPLE, TAG } from './identity.ts';
-import { collect, dateRange, fit } from './labs.ts';
+import { collect, dateRange, fit, flagsOf } from './labs.ts';
 import { NEVER_DOCS } from './share/scope.ts';
 const SCAN = 5000; // records read per type per call: a text match reads every record in the range
 const SNIP = 300;
 
 type Searched = 'DocumentReference' | 'Communication' | 'DiagnosticReport' | 'Observation';
-type NoteRow = { date?: string; kind: string; author?: string; snippet: string; type: Searched; id?: string };
+// flags: GA's review tags ("read from a document by AI": an agent typed it from a PDF or photo, not the hospital's own text).
+type NoteRow = { date?: string; kind: string; author?: string; snippet: string; type: Searched; id?: string; flags?: string[] };
 const RESULT_TEXT = 80; // a text result this long is prose (a diagnosis, a description), not a value like "Negative"
 
 // A note is an inline text/plain attachment; that also skips RTF originals (linked by relatesTo), PDFs and Binary-backed files.
@@ -95,28 +96,28 @@ export async function notesSearch(
       const body = noteText(d);
       if (body === undefined) return undefined;
       const kind = d.type?.text ?? d.type?.coding?.find((c) => c.display)?.display ?? 'note';
-      return { body, date: (d.date ?? d.context?.period?.start)?.slice(0, 10), kind, author: d.author?.[0]?.display, type: 'DocumentReference', id: d.id };
+      return { body, date: (d.date ?? d.context?.period?.start)?.slice(0, 10), kind, author: d.author?.[0]?.display, type: 'DocumentReference', id: d.id, flags: flagsOf(d.meta) };
     }, [], when),
     load(client, patientId, 'Communication', 'sent', (c: Communication) => {
       const body = messageText(c);
       if (!body) return undefined;
-      return { body, date: (c.sent ?? c.received)?.slice(0, 10), kind: 'message', author: c.sender?.display, type: 'Communication', id: c.id };
+      return { body, date: (c.sent ?? c.received)?.slice(0, 10), kind: 'message', author: c.sender?.display, type: 'Communication', id: c.id, flags: flagsOf(c.meta) };
     }, [], when),
     load(client, patientId, 'DiagnosticReport', 'date', (d: DiagnosticReport) => {
       const body = reportText(d) ?? '', order = d.basedOn?.find((b) => b.reference)?.reference;
       if (!body && !order) return undefined; // with an order, its findings may be its only text
-      return { body, order, date: (d.effectiveDateTime ?? d.effectivePeriod?.start ?? d.issued)?.slice(0, 10), kind: `report: ${named(d.code) ?? 'report'}`, author: (d.resultsInterpreter ?? d.performer)?.[0]?.display, type: 'DiagnosticReport', id: d.id };
+      return { body, order, date: (d.effectiveDateTime ?? d.effectivePeriod?.start ?? d.issued)?.slice(0, 10), kind: `report: ${named(d.code) ?? 'report'}`, author: (d.resultsInterpreter ?? d.performer)?.[0]?.display, type: 'DiagnosticReport', id: d.id, flags: flagsOf(d.meta) };
     }, [], when),
     // Text results only (the server leaves out those with no text value), never Apple Health's.
     load(client, patientId, 'Observation', 'date', (o: Observation) => {
       const body = o.valueString;
       if (!body || body.length < RESULT_TEXT) return undefined;
-      return { body, date: (o.effectiveDateTime ?? o.effectivePeriod?.start ?? o.issued)?.slice(0, 10), kind: `report text: ${named(o.code) ?? 'result'}${o.basedOn?.[0]?.display ? ` (${o.basedOn[0].display})` : ''}`, author: o.performer?.[0]?.display, type: 'Observation', id: o.id };
+      return { body, date: (o.effectiveDateTime ?? o.effectivePeriod?.start ?? o.issued)?.slice(0, 10), kind: `report text: ${named(o.code) ?? 'result'}${o.basedOn?.[0]?.display ? ` (${o.basedOn[0].display})` : ''}`, author: o.performer?.[0]?.display, type: 'Observation', id: o.id, flags: flagsOf(o.meta) };
     }, [['value-string:missing', 'false'], ['_tag:not', `${TAG}|src-apple-health`]], when),
     load(client, patientId, 'Observation', 'date', (o: Observation) => {
       const body = findingText(o);
       if (!body) return undefined;
-      return { body, order: o.basedOn?.find((b) => b.reference)?.reference, date: (o.effectiveDateTime ?? o.issued)?.slice(0, 10), kind: `report text: findings${o.basedOn?.[0]?.display ? ` (${o.basedOn[0].display})` : ''}`, type: 'Observation', id: o.id };
+      return { body, order: o.basedOn?.find((b) => b.reference)?.reference, date: (o.effectiveDateTime ?? o.issued)?.slice(0, 10), kind: `report text: findings${o.basedOn?.[0]?.display ? ` (${o.basedOn[0].display})` : ''}`, type: 'Observation', id: o.id, flags: flagsOf(o.meta) };
     }, [['category', 'study-finding']], when),
   ]);
   // A study's findings read as part of its report: one row, opened by the id of the order's first report (a preliminary and a

@@ -4,6 +4,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Basic, Communication, DiagnosticReport, DocumentReference, Extension, Provenance } from '@medplum/fhirtypes';
 import { z } from 'zod';
 import { GaError } from '../config.ts';
+import { hasTag } from '../identity.ts';
 import { validDay } from '../labs.ts';
 import { CONFIRM_ON_PAGE, preview, previewLink, takeConfirmed } from '../confirm.ts';
 import { DAYS, fullDay, healthMaintenance, REMINDER } from '../maintenance.ts';
@@ -86,7 +87,7 @@ export function registerMaintenanceTools(server: McpServer, deps: ToolDeps): voi
         (remote
           ? `${CONFIRM_ON_PAGE} `
           : 'Two steps: call without confirm to get a preview and a confirm code; show it to the user, and only after they agree call again with the same arguments plus confirm. ') +
-        'It then shows in health_maintenance as the doctor\'s plan, dated today.',
+        'It then shows in health_maintenance as the doctor\'s plan, dated today. from: the source is text an agent read from a PDF or photo; tell the user.',
       inputSchema: { topic: z.string().min(1).max(100), due: DAY.optional(), quote: z.string().min(1).max(500), documentRef: z.string().regex(/^(DocumentReference|Communication|DiagnosticReport)\/[\w.-]+$/), ...(!remote && { confirm: z.string().optional() }) },
       annotations: { destructiveHint: true },
     },
@@ -95,19 +96,21 @@ export function registerMaintenanceTools(server: McpServer, deps: ToolDeps): voi
       const record = () =>
         write('followup', a.topic, [{ url: 'urn:ga-server:ext:due', valueDate: due }, ...(a.due ? [] : [{ url: 'urn:ga-server:ext:due-stated', valueBoolean: false }]), { url: 'urn:ga-server:ext:quote', valueString: a.quote }], `follow-up "${a.topic}" due ${due}${a.due ? '' : ' (no date given)'}, quoting ${a.documentRef}`, a.documentRef);
       try {
+        const [type, id] = a.documentRef.split('/') as ['DocumentReference' | 'Communication' | 'DiagnosticReport', string];
+        const doc = await client.readResource(type, id, { cache: 'no-cache' }).catch(() => undefined) as DocumentReference | Communication | DiagnosticReport | undefined;
+        // Text an agent typed from a PDF or photo (ga_import) is accepted, but never passed off as the clinician's own record.
+        const from = doc && hasTag(doc, 'extracted-by-llm') ? { from: 'a document an agent read from a PDF or photo, not the hospital\'s own record: check the quote against the original' } : {};
         if (confirm) {
           const prev = takeConfirmed<typeof a>('followup', confirm);
           if (JSON.stringify(prev) !== JSON.stringify(a)) throw new GaError('arguments changed since the preview; ask for a new preview');
           await record();
-          return text({ recorded: 'followup', topic: a.topic, due });
+          return text({ recorded: 'followup', topic: a.topic, due, ...from });
         }
-        const [type, id] = a.documentRef.split('/') as ['DocumentReference' | 'Communication' | 'DiagnosticReport', string];
-        const doc = await client.readResource(type, id, { cache: 'no-cache' }).catch(() => undefined) as DocumentReference | Communication | DiagnosticReport | undefined;
         if (doc?.subject?.reference !== subject.reference) throw new GaError(`${a.documentRef} is not a document of this patient`);
         const body = doc.resourceType === 'Communication' ? messageText(doc) : doc.resourceType === 'DiagnosticReport' ? doc.conclusion : noteText(doc); // shortcut: report presentedForm text is not read
         if (!body) throw new GaError(`${a.documentRef} has no note text to check the quote against`);
         if (!norm(body).includes(norm(a.quote))) throw new GaError('the quote does not appear in that document');
-        const view = { topic: a.topic, due: a.due ?? 'now (no date given)', quote: a.quote, documentRef: a.documentRef };
+        const view = { topic: a.topic, due: a.due ?? 'now (no date given)', quote: a.quote, documentRef: a.documentRef, ...from };
         if (!remote) return text({ ...view, ...preview('followup', a) });
         const run = async () => (await record(), { done: `Follow-up "${a.topic}" due ${due} recorded.` });
         return text({ ...view, ...previewLink(remote.publicUrl, { title: 'Record a follow-up from a note or message', view, run }) });

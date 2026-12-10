@@ -354,6 +354,10 @@ test('new notes and messages are listed with their opening text; source files ar
     ['note or message', 'Progress note', '2026-10-01', 'DocumentReference/d1'],
   ]);
   expect(items[0].detail.text).toContain('repeat your lab panel in 6 weeks');
+  expect(items[0].detail.flags).toBeUndefined();
+  const [ai] = noteItems([{ resourceType: 'DocumentReference', id: 'a1', status: 'current', date: '2026-10-02', meta: { tag: [{ system: 'urn:ga-server:tag', code: 'extracted-by-llm' }] },
+    content: [{ attachment: { contentType: 'text/plain', data: b64('Typed from a PDF.') } }] }] as never);
+  expect(ai.detail.flags).toEqual(['read from a document by AI']); // an agent typed it from a PDF: not the hospital's own note
 });
 
 // whatsNew keeps only the first notes as pages arrive: the same items, total and cut as listing every note.

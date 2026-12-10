@@ -157,3 +157,13 @@ test('notesSearch: since/until go to the server, so an old note is found behind 
   const r = await notesSearch(client, 'cap', { text: 'colonoscopy', since: '2019-01-01', until: '2019-12-31' });
   expect(r.rows.map((x) => x.id)).toEqual(['old']);
 });
+
+test('notesSearch: a note or message an agent typed from a PDF is flagged, as lab results are', async () => {
+  const ai = { meta: { lastUpdated: '2025-01-01T00:00:00Z', tag: [{ system: 'urn:ga-server:tag', code: 'extracted-by-llm' }] } };
+  const { client } = fake({
+    DocumentReference: [{ ...(doc('a1', 'repeat labs in 6 weeks') as object), ...ai }, lu(doc('h1', 'repeat labs in 3 months'))],
+    Communication: [{ resourceType: 'Communication', id: 'm1', status: 'completed', sent: '2025-03-01', payload: [{ contentString: 'repeat labs soon' }], ...ai }],
+  });
+  const rows = (await notesSearch(client, 'ai', { text: 'repeat labs' })).rows;
+  expect(Object.fromEntries(rows.map((r) => [r.id, r.flags]))).toEqual({ a1: ['read from a document by AI'], m1: ['read from a document by AI'], h1: undefined });
+});

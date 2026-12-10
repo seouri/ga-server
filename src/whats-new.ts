@@ -7,7 +7,7 @@ import { defaultConfigPath } from './config.ts';
 import { isPlanned } from './current.ts';
 import { arrivedAt, cardiacStudy, hasTag, TAG } from './identity.ts';
 import { type LabelSections, drugLabel } from './drug-labels.ts';
-import { eachObservation, eachPage, fit, highLow, isPanel, labRow, olderInGroup } from './labs.ts';
+import { eachObservation, eachPage, fit, flagsOf, highLow, isPanel, labRow, olderInGroup } from './labs.ts';
 import { concept, listsByKind, medCode, medKeys, medMap } from './lists.ts';
 import { writeAtomic } from './smart/store.ts';
 import { healthMaintenance, raiseNow, type Item } from './maintenance.ts';
@@ -247,7 +247,7 @@ export function noteItems(arrived: Resource[]): ReviewItem[] {
     if (!body) return [];
     const date = (isMsg ? r.sent ?? r.received : r.resourceType === 'DocumentReference' ? r.date : undefined)?.slice(0, 10);
     const title = isMsg ? `Message${r.sender?.display ? ` from ${r.sender.display}` : ''}` : concept((r as { type?: CodeableConcept }).type) ?? 'Clinical note';
-    return [{ kind: 'note or message', title, date, detail: { text: snippet(body) }, source: sourceOf(r), id: `${r.resourceType}/${r.id}` }];
+    return [{ kind: 'note or message', title, date, detail: { text: snippet(body), flags: flagsOf(r.meta) }, source: sourceOf(r), id: `${r.resourceType}/${r.id}` }];
   }).sort(byDate);
 }
 
