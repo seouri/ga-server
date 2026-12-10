@@ -64,13 +64,15 @@ export function perPixel(pxPerDay) {
 // are. Five times, so real growth (a birth weight, then a toddler's) stays; pounds entered as kilograms (2.2 times) stay on the
 // scale too, and the z-score lanes set such a reading aside.
 // Values not all positive keep their whole range below 100, and so do z-score and percentile lanes (unit 'SD' or '%'), whose
-// extremes are real readings to show. A value beyond the scale is drawn at its edge.
-export function laneRange(values, fromZero = false, unit = '') {
+// extremes are real readings to show, and so do a child's clinic growth lanes (whole: weight, height, head circumference of a record
+// with z-score lanes), where a birth weight and a school-age one are both real and the z-score lanes set errors aside. A value
+// beyond the scale is drawn at its edge.
+export function laneRange(values, fromZero = false, unit = '', whole = false) {
   const v = [...values].sort((a, b) => a - b), n = v.length;
   if (!n) return { lo: 0, hi: 1 };
   let lo = v[0], hi = v[n - 1];
   if (n >= 100) { lo = v[Math.floor(0.01 * (n - 1))]; hi = v[Math.floor(0.99 * (n - 1))]; }
-  else if (n >= 3 && v[0] > 0 && unit !== 'SD' && unit !== '%') {
+  else if (n >= 3 && v[0] > 0 && unit !== 'SD' && unit !== '%' && !whole) {
     if (v[1] > 5 * v[0] && v[1] - v[0] > v[n - 1] - v[1]) lo = v[1];
     if (v[n - 1] > 5 * v[n - 2] && v[n - 1] - v[n - 2] > v[n - 2] - v[0]) hi = v[n - 2];
   }

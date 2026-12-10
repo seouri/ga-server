@@ -62,3 +62,8 @@ test('laneRange: a z-score or percentile lane keeps every value, however far apa
   expect(laneRange([3, 40, 50], false, '%')).toEqual({ lo: 3, hi: 50 });
   expect(laneRange([70, 71, 72, 7.2], false, 'kg')).toEqual({ lo: 70, hi: 72 }); // a measurement lane still leaves out a slipped decimal
 });
+
+test('laneRange: a child\'s clinic growth lane keeps every value (a birth weight, then school-age weights); its z-score lane screens the errors', () => {
+  expect(laneRange([3.4, 25, 27, 30], false, 'kg', true)).toEqual({ lo: 3.4, hi: 30 });
+  expect(laneRange([3.4, 25, 27, 30], false, 'kg')).toEqual({ lo: 25, hi: 30 }); // an adult's lane: no z-scores to screen it
+});

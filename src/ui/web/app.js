@@ -14,6 +14,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 let data, S, lanes = [], hits = [], selected, hover;
 const state = { focus: 0, c: 60, linear: false };
 
+// A child's record (one with growth z-score lanes): its clinic growth lanes keep every value on the scale.
+const GROWTH = new Set(['weight', 'height', 'head']), child = (ws) => ws.some((w) => w.key === 'weightZ' || w.key === 'heightZ');
 // ---- data preparation: dates to day numbers, stable rows, the lab series worth a row
 function prepare(d) {
   const T = (e) => ({ ...e, d: toDay(e.t), d2: e.end ? toDay(e.end) : undefined });
@@ -48,11 +50,11 @@ function prepare(d) {
     dx: d.diagnoses.flatMap((x) => x.dates.map((t) => ({ d: toDay(t), label: x.label, t, n: x.dates.length }))),
     current: d.medications.filter((m) => m.current).map((m) => ({ ...m, d: toDay(m.t), d2: toDay(m.end) })), past, pastRows: rows.length,
     labs, restLabs, labTicks: [...restLabs.flatMap((s) => s.points.map((p) => toDay(p[0]))), ...d.otherLabs.map(toDay)],
-    wearables: d.wearables.map((w) => {
+    wearables: d.wearables.map((w, _, all) => {
       // A reading with one value arrives with null in the second place (JSON has no undefined): null, like undefined, means no second value.
       const pts = w.points.map((p) => [toDay(p[0]), p[1], p[2]]), clinic = w.clinic.map((p) => [toDay(p[0]), p[1], p[2], p[3]]);
       const vals = [...pts, ...clinic].flatMap((p) => (p[2] == null ? [p[1]] : [p[1], p[2]]));
-      return { ...w, pts, clinic, doubted: (w.doubted ?? []).map((p) => ({ ...p, d: toDay(p.t) })), ...laneRange(vals, w.draw === 'bars', w.unit) };
+      return { ...w, pts, clinic, doubted: (w.doubted ?? []).map((p) => ({ ...p, d: toDay(p.t) })), ...laneRange(vals, w.draw === 'bars', w.unit, child(all) && GROWTH.has(w.key)) };
     }),
   };
 }
