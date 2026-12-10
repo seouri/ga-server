@@ -368,7 +368,7 @@ function tipFor(h, x) {
   if (h.kind === 'Diagnosis at a visit') return `<b>${esc(it.label)}</b><br><span class="d">${fmt(it.d)} · coded at ${it.n} visit${it.n > 1 ? 's' : ''}</span>`;
   if (h.kind === 'Clinic reading') return `<b>${esc(it.label)}</b> ${esc(it.value)}<br><span class="d">${fmt(it.d)}${it.note ? ` · ${esc(it.note)}` : ''}</span>`;
   if (it.orders) return `<b>${esc(it.label)}</b><br><span class="d">${h.kind} · ${fmt(it.d, false)} – ${it.current ? 'now' : fmt(it.d2, false)} · ${it.orders.length} order${it.orders.length > 1 ? 's' : ''}${it.unconfirmed ? `<br>${esc(it.unconfirmed)}` : ''}</span>`;
-  return `<b>${esc(it.label)}</b>${it.sub ? ` · ${esc(it.sub)}` : ''}<br><span class="d">${h.kind} · ${fmt(it.d)}${it.d2 && !it.orders && h.kind !== 'Problem' ? ` – ${fmt(it.d2)}` : h.kind === 'Problem' && !it.d2 ? ' – now' : ''}${it.also?.length ? ` · also recorded as ${esc(it.also.join(', '))}` : ''}</span>`;
+  return `<b>${esc(it.label)}</b>${it.sub ? ` · ${esc(it.sub)}` : ''}<br><span class="d">${h.kind} · ${fmt(it.d)}${it.d2 && !it.orders ? ` – ${fmt(it.d2)}` : h.kind === 'Problem' ? ' – now' : ''}${it.also?.length ? ` · also recorded as ${esc(it.also.join(', '))}` : ''}</span>`;
 }
 // ---- the side panel. The server describes a record, a series, a drug, a diagnosis or a list as a title, facts and sections;
 // a section is text to read, a table (cells may link on), or numbers over time, drawn on plain linear time.

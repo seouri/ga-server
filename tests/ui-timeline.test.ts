@@ -187,3 +187,20 @@ test('buildTimeline: a medication or problem the portal stopped returning is not
   // a portal record whose portal has no Endpoint is unconfirmed, as the rule says
   expect(buildTimeline(all, '2026-11-23').medications.some((m) => m.current)).toBe(false);
 });
+
+test('buildTimeline: a problem no longer active ends at its own dates, not today; a refuted or mistaken one is not drawn; a bare status code is still named', () => {
+  const pl = (id: string, status: string, extra: object = {}) => ({ resourceType: 'Condition', id, category: cat('problem-list-item'), clinicalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-clinical', code: status }] },
+    code: { text: id }, onsetDateTime: '2015-01-01', subject: {}, ...extra }) as Resource;
+  const refuted = { verificationStatus: { coding: [{ code: 'refuted' }] } }, mistaken = { verificationStatus: { coding: [{ code: 'entered-in-error' }] } };
+  const seenToday = { identifier: [{ system: 'urn:ga-server:id:smart:portal', value: 'X/1' }], extension: [{ url: 'urn:ga-server:ext:last-seen', valueDateTime: '2026-11-20T08:00:00Z' }] };
+  const t = buildTimeline([
+    pl('Pneumonia', 'resolved', { recordedDate: '2015-02-01', ...seenToday }), // a portal lists resolved problems too: last-seen is the sync, not an end
+    pl('Eczema', 'inactive'), pl('Leukemia', 'remission', { recordedDate: '2016-03-01' }), pl('Asthma', 'active'),
+    pl('Gout', 'active', refuted), pl('Wrong patient', 'active', mistaken),
+  ], '2026-11-23');
+  const p = Object.fromEntries(t.problems.map((x) => [x.label, x]));
+  expect(Object.keys(p).sort()).toEqual(['Asthma', 'Eczema', 'Leukemia', 'Pneumonia']);
+  expect([p.Pneumonia.end, p.Eczema.end, p.Leukemia.end, p.Asthma.end]).toEqual(['2015-02-01', '2015-01-01', '2016-03-01', undefined]);
+  expect([p.Pneumonia.kind, p.Asthma.kind]).toEqual(['resolved', 'active']);
+  expect(t.left).toMatchObject({ 'problems and visit diagnoses marked refuted or entered in error': 2 });
+});

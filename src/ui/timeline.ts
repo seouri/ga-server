@@ -4,6 +4,7 @@ import type { CodeableConcept, Condition, DiagnosticReport, Endpoint, DocumentRe
 import { currencyContext, explain } from '../current.ts';
 import { cardiacStudy, hasTag, LAST_SEEN, SRC_DATE } from '../identity.ts';
 import { conceptMatch, highLow, searchAll } from '../labs.ts';
+import { concept } from '../lists.ts';
 import { concepts } from '../concepts.ts';
 import { noteText } from '../notes.ts';
 import { loadSchedule } from '../vaccines.ts';
@@ -142,11 +143,15 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
   const dx = new Map<string, Set<string>>();
   for (const c of of<Condition>('Condition')) {
     const label = text(c.code) ?? 'Condition';
+    if (c.verificationStatus?.coding?.some((x) => x.code === 'refuted' || x.code === 'entered-in-error')) { skip('problems and visit diagnoses marked refuted or entered in error'); continue; }
     if (hasCat(c, /^problem-list-item$/)) {
       const t = c.onsetDateTime ?? c.onsetPeriod?.start ?? c.recordedDate;
       if (!t) { skip('problems without a date'); continue; }
       const e = explain(c, ctx), unconfirmed = e?.currency === 'unconfirmed' ? e.reason : undefined;
-      problems.push({ id: c.id, ref: `Condition/${c.id}`, t, end: c.abatementDateTime ?? (unconfirmed ? lastListed(c) || day(t) : undefined), label, kind: text(c.clinicalStatus)?.toLowerCase(),
+      // Not active (resolved, inactive, remission, or no status: current_problems leaves it out) and no end date: it ends at its own
+      // latest date. Not at last-seen: a portal lists resolved problems too, so last-seen is the latest sync.
+      const ended = e ? undefined : [day(t), day(c.recordedDate)].sort().at(-1);
+      problems.push({ id: c.id, ref: `Condition/${c.id}`, t, end: c.abatementDateTime ?? (unconfirmed ? lastListed(c) || day(t) : ended), label, kind: concept(c.clinicalStatus)?.toLowerCase(),
         ...(unconfirmed ? { sub: `unconfirmed: ${unconfirmed}` } : {}), rows: [['On the problem list since', day(t)], ...(c.recordedDate ? [['Recorded', day(c.recordedDate)] as Row] : [])] });
     } else {
       const t = encDay(c.encounter?.reference) || day(c.onsetDateTime ?? c.recordedDate);
