@@ -346,9 +346,9 @@ After importing, compare the two servers: record counts by type, `health_summary
 - **Provenance**: a zip of portal downloads collected by a family (one folder per person, each with two hospitals' C-CDA folders and PDFs).
 - **Data type**: all.
 - **Symptom**: none at import: GA would have loaded both people into one record without complaint.
-- **Cause**: `ga import` attaches every document to the install's one patient; it compares the name only to log a difference.
+- **Cause**: `ga import` attached every document to the install's one patient; it compared the name only to log a difference.
 - **What to do**: before importing, read `recordTarget` (name and birth year) in every document of every folder and confirm one person per folder. Give each person their own GA install (docs/operations.md, "A second person"), and import each folder into the right one by checking the install's address in `.ga/config.json` first.
-- **Status**: worked around (procedure). Open in code: an import whose patient name and birth date both differ from the record's could refuse.
+- **Status**: fixed for C-CDA: `ga import` refuses a document whose patient's name shares no word with the record's and whose birth date differs too, naming both; one differing field (a married name, a typo) is still imported and logged. Other formats: the procedure above.
 
 ### 22. A hospital's "full record" PDF is mostly what the portal export already gave
 

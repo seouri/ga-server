@@ -271,7 +271,9 @@ test('a C-CDA zip runs as a job and resumes to the same records', async () => {
 test('a C-CDA folder is a batch per document: a crash in the second resumes from it', async () => {
   const src = join(work, 'ccda-two');
   mkdirSync(src);
-  for (const f of ['ccda-synthetic.xml', 'ccda-epic-style.xml']) cpSync(join(FX, f), join(src, f));
+  cpSync(join(FX, 'ccda-synthetic.xml'), join(src, 'ccda-synthetic.xml'));
+  // One person's two documents: the fixtures are two people, and a document for someone else is refused (src/ccda.ts otherPerson).
+  writeFileSync(join(src, 'ccda-epic-style.xml'), readFileSync(join(FX, 'ccda-epic-style.xml'), 'utf8').replace('<birthTime value="19800202"/>', '<birthTime value="19700101"/>'));
   const a = await store();
   const job = recordJob(a.dir, upload(a.dir, src), { patientId: a.pid });
   await crash(a.config, a.dir, job.id, { at: 0, creates: 2 });

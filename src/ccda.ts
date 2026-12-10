@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { MedplumClient } from '@medplum/core';
-import type { CodeableConcept, Composition, Condition, Identifier, MedicationStatement, Observation, Resource } from '@medplum/fhirtypes';
+import type { CodeableConcept, Composition, Condition, HumanName, Identifier, MedicationStatement, Observation, Patient, Resource } from '@medplum/fhirtypes';
 import { XMLParser } from 'fast-xml-parser';
 import { rtfToText } from './ehi/rtf.ts';
 import { convertCcdaToFhir, convertXmlToCcda, mapCcdaSystemToFhir, mapTimestampOrBooleanValue, nodeToPlainText, OBSERVATION_VALUE_CONTENT } from '../vendor/medplum-ccda/index.ts';
@@ -334,6 +334,17 @@ export function addNotImported(total: NotImported[], rows: NotImported[]): NotIm
   return total;
 }
 
+// A document for someone else: its patient's name shares no word with the record's and its birth date differs too. Only one
+// differing (a married name, a hospital's typo) is the same person: the engine logs it.
+const nameWords = (n?: HumanName[]) => new Set((n ?? []).flatMap((x) => [x.text, ...(x.given ?? []), x.family]).join(' ').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+const shown = (p: Patient, n = p.name?.[0]) => `${n?.text ?? [...(n?.given ?? []), n?.family].filter(Boolean).join(' ')}, born ${p.birthDate}`; // both have a name and birth date here
+export function otherPerson(doc: Patient | undefined, ga: Patient): string | undefined {
+  if (!doc?.birthDate || !ga.birthDate || doc.birthDate === ga.birthDate) return undefined;
+  const a = nameWords(doc.name), b = nameWords(ga.name);
+  if (!a.size || !b.size || [...a].some((w) => b.has(w))) return undefined;
+  return `this document is for ${shown(doc)}; this GA install holds ${shown(ga)}. Import it into that person's own GA install (docs/operations.md, "A second person")`;
+}
+
 // A file is a batch (src/import-jobs.ts): skipThrough skips the files up to that index, onBatch follows each committed file.
 // shortcut: a file redone after a crash inside it reports what the crashed attempt wrote as skipped (its records are exact): the
 // C-CDA keys come from the whole document, so its new records cannot be listed before writing as EHI's are. Upgrade: save the
@@ -348,6 +359,8 @@ export async function importPath(client: MedplumClient, cfg: GaConfig, path: str
     const xml = readFileSync(file, 'utf8');
     const converted = convertCcdaLocal(xml);
     const r = await withImportLock(async () => {
+      const other = otherPerson(converted.resources.find((x): x is Patient => x.resourceType === 'Patient'), await client.readResource('Patient', patientId));
+      if (other) throw new GaError(`${basename(file)}: ${other}`);
       const { fileHash } = await storeDocument(client, file, patientId, 'application/xml');
       return importResources(client, converted.resources, { kind: 'ccda', file, org: custodian(xml), date: ccdaDate(xml), writer: 'importer' }, patientId, fileHash);
     });

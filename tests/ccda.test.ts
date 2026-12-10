@@ -350,6 +350,16 @@ test('a later document repeating an entry updates it', async () => {
   });
 });
 
+test('a document for someone else (name and birth date both differ) is refused, writing nothing; one differing field is imported', async () => {
+  await onStore(async ({ client }) => {
+    const other = (await client.createResource({ resourceType: 'Patient', name: [{ given: ['Other'], family: 'Person' }], birthDate: '1999-09-09' })).id as string;
+    await expect(importPath(client, cfgFor(other), writeDoc(SYNTHETIC), other)).rejects.toThrow(/Test Synthetic, born 1970-01-01.*Other Person, born 1999-09-09/);
+    expect(await client.searchResources('DocumentReference', { subject: `Patient/${other}` })).toHaveLength(0);
+    const renamed = (await client.createResource({ resourceType: 'Patient', name: [{ text: 'Test Q. Synthetic' }], birthDate: '1999-09-09' })).id as string;
+    expect((await importPath(client, cfgFor(renamed), writeDoc(SYNTHETIC), renamed)).created).toBeGreaterThan(0);
+  });
+});
+
 test('a newer summary that numbers its narrative anchors anew adds only its Composition (id-less entries key alike)', async () => {
   await onStore(async ({ client }) => {
     const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
