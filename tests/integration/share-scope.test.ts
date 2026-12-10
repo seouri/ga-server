@@ -84,10 +84,7 @@ afterAll(async () => {
   for (const p of [pid, pidB]) if (p) await cleanupTestPatient(client, p);
   for (const e of endpoints) await client.deleteResource('Endpoint', e.id as string);
   if (med?.id) await client.deleteResource('Medication', med.id);
-  // GA's own store deletes a patient's Binaries with the patient: already gone is fine.
-  const gone = (e: unknown) => { if (!/^Not found/.test((e as Error).message)) throw e; };
-  for (const b of [bin, binB]) if (b?.id) await client.deleteResource('Binary', b.id).catch(gone);
-  if (srcBinId) await client.deleteResource('Binary', srcBinId).catch(gone);
+  // The Binaries (bin, binB, the source file's) are the test documents' attachments: cleanupTestPatient deletes them.
 });
 
 test('medications share returns the statement and its Medication, nothing else', async () => {
