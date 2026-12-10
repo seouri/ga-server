@@ -116,5 +116,10 @@ test('genetic test results have their own kind in "All records"', () => {
   expect(geneticTest({ code: { text: 'Fishing injury' } })).toBe(false); // whole words only
   expect(geneticTest({ code: { text: 'Hemoglobin' } })).toBe(false);
   expect(geneticTest({ code: { text: 'Chromosomal microarray' } })).toBe(true);
+  // a fish allergy test and a blood-smear finding are not genetic; FISH (a cytogenetic test) is, with its probe or chromosome named, or under genetics
+  for (const name of ['Fish IgE', 'FISH IGE', 'Fish, Codfish IgE', 'Variant lymphocytes', 'VARIANT LYMPHS']) expect(geneticTest({ code: { text: name } }), name).toBe(false);
+  expect(geneticTest({ code: { text: 'FISH for 22q11.2 deletion' } })).toBe(true);
+  expect(geneticTest({ code: { text: 'Chromosome analysis by FISH' } })).toBe(true);
+  expect(geneticTest({ category: [{ coding: [{ code: 'GE' }] }], code: { text: 'FISH panel' } })).toBe(true);
 });
 

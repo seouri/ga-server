@@ -164,12 +164,14 @@ const nums = (o: Observation) => JSON.stringify([o.valueQuantity?.value ?? o.val
 export const sameNumbers = (a: Observation, b: Observation): boolean => nums(a) !== JSON.stringify([null]) && nums(a) === nums(b);
 
 // A genetic test result or report: filed under a genetics category (v2-0074 GE, "genetics"), or named as one (exome, genome,
-// sequencing, karyotype, microarray, copy number, variants, a pharmacogenomic or methylation test). It stays a lab result for
+// sequencing, karyotype, microarray, copy number, a pharmacogenomic or methylation test, or FISH with its probe or chromosome named:
+// alone, "fish" is a fish allergy test and "variant" a blood-smear finding). It stays a lab result for
 // the read tools; the chronology page lists it under its own kind, so genetic data can be found before it has a rendering of its own.
-const GENETIC_NAME = /\b(exome|genome|genomic|sequenc\w*|genetic\w*|karyotyp\w*|microarray|copy number|cnv|acmg|variants?|pharmacogen\w*|methylation|fish)\b/i;
+const GENETIC_NAME = /\b(exome|genome|genomic|sequenc\w*|genetic\w*|karyotyp\w*|microarray|copy number|cnv|acmg|pharmacogen\w*|methylation)\b/i;
+const FISH = /\bfish\b/i, FISH_TARGET = /\b(probes?|chromosom\w*|cytogenetic\w*|deletion|duplication|translocation|rearrangement|\d{1,2}[pq]\d[\d.]*)\b/i;
 export function geneticTest(r: { category?: { coding?: { code?: string }[]; text?: string }[]; code?: { text?: string; coding?: { display?: string }[] } }): boolean {
   const cats = (r.category ?? []).flatMap((c) => [c.text, ...(c.coding ?? []).map((x) => x.code)]);
   if (cats.some((c) => c !== undefined && /^(GE|genetics?)$/i.test(c))) return true;
-  return [r.code?.text, ...(r.code?.coding ?? []).map((c) => c.display)].some((n) => n !== undefined && GENETIC_NAME.test(n));
+  return [r.code?.text, ...(r.code?.coding ?? []).map((c) => c.display)].some((n) => n !== undefined && (GENETIC_NAME.test(n) || (FISH.test(n) && FISH_TARGET.test(n))));
 }
 
