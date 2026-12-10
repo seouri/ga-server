@@ -13,7 +13,11 @@ const download = async (): Promise<string> => {
 const bundle = JSON.parse(process.argv[2] ? readFileSync(process.argv[2], 'utf8') : await download()) as { entry: { resource: R }[] };
 const res = bundle.entry.map((e) => e.resource);
 // the same address with and without a final / is one portal (auth.ts trims it too)
-const base = new Map(res.filter((r) => r.resourceType === 'Endpoint').map((r) => [`urn:uuid:${r.id}`, (r.address as string).replace(/\/+$/, '')]));
+const trimmed = res.filter((r) => r.resourceType === 'Endpoint').map((r) => [`urn:uuid:${r.id}`, (r.address as string).replace(/\/+$/, '')] as const);
+// one spelling per address: Epic lists a few in two letter cases (one portal: auth.ts sameBase); the first in sort order (FHIR before fhir)
+const spelling = new Map<string, string>();
+for (const a of trimmed.map(([, a]) => a).sort()) if (!spelling.has(a.toLowerCase())) spelling.set(a.toLowerCase(), a);
+const base = new Map(trimmed.map(([ref, a]) => [ref, spelling.get(a.toLowerCase())!]));
 const organizations = res
   .filter((r) => r.resourceType === 'Organization' && r.name && r.endpoint?.length)
   .flatMap((o) => o.endpoint!.map((e) => ({ name: o.name!, state: (o.address as { state?: string }[] | undefined)?.[0]?.state ?? '', fhirBase: base.get(e.reference) })))

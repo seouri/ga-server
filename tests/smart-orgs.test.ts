@@ -58,6 +58,10 @@ it('the shipped list has Epic organizations with R4 https addresses', () => {
   const orgs = loadOrgs();
   expect(orgs.length).toBeGreaterThan(1000);
   expect(orgs.every((o) => o.name && /^https:\/\/.+\/R4$/i.test(o.fhirBase))).toBe(true);
+  // one spelling per address: an address Epic lists in two letter cases is one portal, so it is written one way
+  const spellings = new Map<string, Set<string>>();
+  for (const o of orgs) spellings.set(o.fhirBase.toLowerCase(), (spellings.get(o.fhirBase.toLowerCase()) ?? new Set()).add(o.fhirBase));
+  expect([...spellings.values()].filter((s) => s.size > 1)).toEqual([]);
   // every organization can be connected by typing its name, except names (as the search reads them) Epic gives to several portals
   const same = (a: string, b: string) => norm(a) === norm(b);
   const shared = new Set(orgs.filter((o) => orgs.some((x) => same(x.name, o.name) && x.fhirBase !== o.fhirBase)).map((o) => o.name));

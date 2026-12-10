@@ -3,13 +3,13 @@
 // Ctrl-C, or ngrok exiting, stops both and deletes the folder. Never GA's store: no GA config is read. docs/operations.md.
 // TOUCHSTONE_NGROK_DOMAIN=<domain> node scripts/touchstone.ts
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serveStore, storeToken } from '../src/store/server.ts';
 
-const fail = (msg: string) => { console.error(msg); process.exit(1); };
+const fail = (msg: string): never => { console.error(msg); process.exit(1); };
 const domain = process.env.TOUCHSTONE_NGROK_DOMAIN;
 if (!domain) fail('TOUCHSTONE_NGROK_DOMAIN is required');
 if (process.env.GA_CONFIG || process.env.GA_STORE) fail('refusing to run with GA_CONFIG/GA_STORE set: this script never uses GA\'s store');
@@ -17,10 +17,14 @@ if (process.env.GA_CONFIG || process.env.GA_STORE) fail('refusing to run with GA
 const dir = mkdtempSync(join(tmpdir(), 'touchstone-'));
 console.log(`store folder: ${dir}`);
 const tokenFile = join(dir, 'token');
-const server = await serveStore({ file: join(dir, 'store.db'), port: 0, tokenFile, publicBase: `https://${domain}/`, graphqlIntrospection: true });
+const server = await serveStore({ file: join(dir, 'store.db'), port: 0, tokenFile, publicBase: `https://${domain}/`, graphqlIntrospection: true })
+  .catch((e: Error) => { rmSync(dir, { recursive: true, force: true }); return fail(e.message); });
 const port = (server.address() as AddressInfo).port;
+// The token goes to ngrok in a file in the run's 0700 folder, not on its command line, where any local user could read it with ps.
+const policy = join(dir, 'policy.json');
+writeFileSync(policy, JSON.stringify({ on_http_request: [{ actions: [{ type: 'add-headers', config: { headers: { authorization: `Bearer ${storeToken(tokenFile)}` } } }] }] }), { mode: 0o600 });
 
-const ngrok = spawn(process.env.NGROK_BIN ?? 'ngrok', ['http', `http://127.0.0.1:${port}`, '--url', domain!, '--log', 'stdout', '--request-header-add', `Authorization: Bearer ${storeToken(tokenFile)}`],
+const ngrok = spawn(process.env.NGROK_BIN ?? 'ngrok', ['http', `http://127.0.0.1:${port}`, '--url', domain!, '--log', 'stdout', '--traffic-policy-file', policy],
   { stdio: ['ignore', 'inherit', 'inherit'] }); // --log stdout: plain log lines, no full-screen console that would take Ctrl-C
 let stopping = false;
 
@@ -29,12 +33,15 @@ function stop(code: number): void {
   stopping = true;
   ngrok.kill();
   server.closeAllConnections();
-  server.close();
-  rmSync(dir, { recursive: true, force: true });
-  if (code) console.error('ngrok stopped (its message is above)');
-  process.exit(code);
+  // the store's database closes on the server's close; the folder goes after it
+  server.close(() => {
+    rmSync(dir, { recursive: true, force: true });
+    if (code) console.error('ngrok stopped (its message is above)');
+    process.exit(code);
+  });
 }
 ngrok.once('error', (e) => { console.error(e.message); stop(1); });
 ngrok.once('exit', (code, signal) => stop(code === 0 || signal === 'SIGINT' ? 0 : 1)); // Ctrl-C reached ngrok before our handler ran
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => stop(0));
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(sig, () => stop(0)); // SIGHUP: the terminal closed
+process.once('uncaughtException', (e) => { console.error(e); stop(1); });
 console.log(`Touchstone base: https://${domain}/fhir/R4 (Ctrl-C to stop and delete the store)`);

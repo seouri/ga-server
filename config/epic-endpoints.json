@@ -775,7 +775,7 @@
 {"name":"NorthBay Health","state":"CA","fhirBase":"https://epicproxy.et1510.epichosted.com/APIProxyPRD/NBH/api/FHIR/R4"},
 {"name":"Northeast Georgia Health System","state":"GA","fhirBase":"https://wpprod.nghs.com/fhir/NGHS/api/FHIR/R4"},
 {"name":"NorthEast Wisconsin Community Clinic","state":"WI","fhirBase":"https://scproxy.gundersenhealth.org/FHIRARR/api/FHIR/R4"},
-{"name":"Northwell Health","state":"NY","fhirBase":"https://call.api.northwell.io/epic-proxy/api/fhir/R4"},
+{"name":"Northwell Health","state":"NY","fhirBase":"https://call.api.northwell.io/epic-proxy/api/FHIR/R4"},
 {"name":"Northwest Iowa Surgeons, PC","state":"","fhirBase":"https://epicproxy.et1439.epichosted.com/FHIRProxyPRD/api/FHIR/R4"},
 {"name":"Northwest Orthopaedic Specialists","state":"WA","fhirBase":"https://epicproxy.et4006.epichosted.com/FHIRProxyPRD/api/FHIR/R4"},
 {"name":"Northwestern Medicine","state":"IL","fhirBase":"https://nmepicproxy.nm.org/FHIR-PRD/api/FHIR/R4"},

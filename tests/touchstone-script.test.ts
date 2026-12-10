@@ -1,7 +1,7 @@
 // scripts/touchstone.ts with a fake ngrok: the throwaway store, the tunnel's arguments, and cleanup on every way out.
 import { afterEach, describe, expect, it } from 'vitest';
 import { type ChildProcess, spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -46,8 +46,14 @@ describe('scripts/touchstone.ts', { timeout: 90_000 }, () => {
     const args: string[] = JSON.parse(readFileSync(r.argsFile, 'utf8'));
     expect(args[0]).toBe('http');
     expect(args[1]).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/); // not a bare port: ngrok dials "localhost", which can be ::1 where the store isn't listening (502)
-    expect(args.slice(2)).toEqual(['--url', 'example.ngrok-free.app', '--log', 'stdout', '--request-header-add', expect.stringMatching(/^Authorization: Bearer \S{20,}$/)]);
-    const token = args[7].slice('Authorization: Bearer '.length);
+    expect(args.slice(2)).toEqual(['--url', 'example.ngrok-free.app', '--log', 'stdout', '--traffic-policy-file', expect.stringMatching(/policy\.json$/)]);
+    expect(args.join(' ')).not.toMatch(/Bearer/); // the token is never on the command line (ps)
+    expect(statSync(args[7]).mode & 0o077).toBe(0);
+    const policy = JSON.parse(readFileSync(args[7], 'utf8'));
+    const auth: string = policy.on_http_request[0].actions[0].config.headers.authorization;
+    expect(policy.on_http_request[0].actions[0].type).toBe('add-headers');
+    const token = auth.slice('Bearer '.length);
+    expect(token.length).toBeGreaterThanOrEqual(20);
     const m = await fetch(`${args[1]}/fhir/R4/metadata`, { headers: { authorization: `Bearer ${token}` } });
     expect(m.status).toBe(200);
     const types = (await m.json()).rest[0].resource.map((x: { type: string }) => x.type);
@@ -56,6 +62,15 @@ describe('scripts/touchstone.ts', { timeout: 90_000 }, () => {
     const f = folder(r.out())!;
     expect(existsSync(f)).toBe(true);
     child!.kill('SIGINT');
+    expect(await r.exited).toBe(0);
+    expect(existsSync(f)).toBe(false);
+  });
+
+  it('closing the terminal (SIGHUP) stops both and deletes the folder', async () => {
+    const r = run({ TOUCHSTONE_NGROK_DOMAIN: 'example.ngrok-free.app' });
+    await until(() => /Touchstone base:/.test(r.out()));
+    const f = folder(r.out())!;
+    child!.kill('SIGHUP');
     expect(await r.exited).toBe(0);
     expect(existsSync(f)).toBe(false);
   });
