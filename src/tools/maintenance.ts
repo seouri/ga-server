@@ -1,7 +1,7 @@
 // postpone and record_followup (both transports): the person's reminders and the doctor's plan an agent found in a note, as GA-written Basic records
 // that healthMaintenance reads. Each write carries Provenance with the client's name, as map_concept does.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { Basic, Communication, DiagnosticReport, DocumentReference, Extension, Provenance } from '@medplum/fhirtypes';
+import type { Basic, Communication, DiagnosticReport, DocumentReference, Extension, Observation, Provenance } from '@medplum/fhirtypes';
 import { z } from 'zod';
 import { GaError } from '../config.ts';
 import { hasTag } from '../identity.ts';
@@ -10,7 +10,7 @@ import { CONFIRM_ON_PAGE, preview, previewLink, takeConfirmed } from '../confirm
 import { DAYS, fullDay, healthMaintenance, REMINDER } from '../maintenance.ts';
 import { loadRules } from '../screenings.ts';
 import { fail, text, type ToolDeps } from '../mcp.ts';
-import { messageText, noteText } from '../notes.ts';
+import { searchedText } from '../notes.ts';
 
 const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(validDay, 'not a calendar date');
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
@@ -81,14 +81,14 @@ export function registerMaintenanceTools(server: McpServer, deps: ToolDeps): voi
     'record_followup',
     {
       description:
-        "Record a follow-up the clinician planned, found in a clinical note, a MyChart message or a report's conclusion in GA (never inferred by you): topic (a health_maintenance topic, or a new name), " +
+        "Record a follow-up the clinician planned, found in a clinical note, a MyChart message or a report's text in GA (never inferred by you): topic (a health_maintenance topic, or a new name), " +
         'due (YYYY-MM-DD): the date the clinician gave, counted from the note\'s date; omit when no date or interval was given (never infer one): it is then due now and stays listed until done. quote (its own words, which must appear in it), ' +
-        'documentRef (DocumentReference/<id> of the note or Communication/<id> of the message, DiagnosticReport/<id> of the report; its conclusion is checked). ' +
+        'documentRef (DocumentReference/<id> of the note, Communication/<id> of the message, DiagnosticReport/<id> of the report or Observation/<id> of a text result, as notes_search gives it; the quote is checked against the text notes_search reads). ' +
         (remote
           ? `${CONFIRM_ON_PAGE} `
           : 'Two steps: call without confirm to get a preview and a confirm code; show it to the user, and only after they agree call again with the same arguments plus confirm. ') +
         'It then shows in health_maintenance as the doctor\'s plan, dated today. from: the source is text an agent read from a PDF or photo; tell the user.',
-      inputSchema: { topic: z.string().min(1).max(100), due: DAY.optional(), quote: z.string().min(1).max(500), documentRef: z.string().regex(/^(DocumentReference|Communication|DiagnosticReport)\/[\w.-]+$/), ...(!remote && { confirm: z.string().optional() }) },
+      inputSchema: { topic: z.string().min(1).max(100), due: DAY.optional(), quote: z.string().min(1).max(500), documentRef: z.string().regex(/^(DocumentReference|Communication|DiagnosticReport|Observation)\/[\w.-]+$/), ...(!remote && { confirm: z.string().optional() }) },
       annotations: { destructiveHint: true },
     },
     async ({ confirm, ...a }) => {
@@ -96,8 +96,8 @@ export function registerMaintenanceTools(server: McpServer, deps: ToolDeps): voi
       const record = () =>
         write('followup', a.topic, [{ url: 'urn:ga-server:ext:due', valueDate: due }, ...(a.due ? [] : [{ url: 'urn:ga-server:ext:due-stated', valueBoolean: false }]), { url: 'urn:ga-server:ext:quote', valueString: a.quote }], `follow-up "${a.topic}" due ${due}${a.due ? '' : ' (no date given)'}, quoting ${a.documentRef}`, a.documentRef);
       try {
-        const [type, id] = a.documentRef.split('/') as ['DocumentReference' | 'Communication' | 'DiagnosticReport', string];
-        const doc = await client.readResource(type, id, { cache: 'no-cache' }).catch(() => undefined) as DocumentReference | Communication | DiagnosticReport | undefined;
+        const [type, id] = a.documentRef.split('/') as ['DocumentReference' | 'Communication' | 'DiagnosticReport' | 'Observation', string];
+        const doc = await client.readResource(type, id, { cache: 'no-cache' }).catch(() => undefined) as DocumentReference | Communication | DiagnosticReport | Observation | undefined;
         // Text an agent typed from a PDF or photo (ga_import) is accepted, but never passed off as the clinician's own record.
         const from = doc && hasTag(doc, 'extracted-by-llm') ? { from: 'a document an agent read from a PDF or photo, not the hospital\'s own record: check the quote against the original' } : {};
         if (confirm) {
@@ -107,8 +107,8 @@ export function registerMaintenanceTools(server: McpServer, deps: ToolDeps): voi
           return text({ recorded: 'followup', topic: a.topic, due, ...from });
         }
         if (doc?.subject?.reference !== subject.reference) throw new GaError(`${a.documentRef} is not a document of this patient`);
-        const body = doc.resourceType === 'Communication' ? messageText(doc) : doc.resourceType === 'DiagnosticReport' ? doc.conclusion : noteText(doc); // shortcut: report presentedForm text is not read
-        if (!body) throw new GaError(`${a.documentRef} has no note text to check the quote against`);
+        const body = await searchedText(client, doc);
+        if (!body) throw new GaError(`${a.documentRef} has no text to check the quote against`);
         if (!norm(body).includes(norm(a.quote))) throw new GaError('the quote does not appear in that document');
         const view = { topic: a.topic, due: a.due ?? 'now (no date given)', quote: a.quote, documentRef: a.documentRef, ...from };
         if (!remote) return text({ ...view, ...preview('followup', a) });

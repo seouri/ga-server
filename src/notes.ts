@@ -42,6 +42,16 @@ export function findingText(o: Observation): string | undefined {
 
 export const messageText = (c: Communication): string | undefined => c.payload?.map((p) => p.contentString).filter(Boolean).join('\n') || undefined;
 
+// The text notes_search reads in one record, a report with its study's findings (record_followup checks a quote against it).
+export async function searchedText(client: MedplumClient, r: DocumentReference | Communication | DiagnosticReport | Observation): Promise<string | undefined> {
+  if (r.resourceType === 'DocumentReference') return noteText(r);
+  if (r.resourceType === 'Communication') return messageText(r);
+  if (r.resourceType === 'Observation') return r.valueString ?? findingText(r);
+  const order = r.basedOn?.find((b) => b.reference)?.reference;
+  const findings = order ? await client.searchResources('Observation', { subject: r.subject?.reference ?? '', 'based-on': order, category: 'study-finding' }, { cache: 'no-cache' }) : [];
+  return [reportText(r), ...findings.map(findingText)].filter(Boolean).join('\n') || undefined;
+}
+
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 // Position of needle in the whitespace-collapsed text, case-insensitive (-1: none).
 const find = (t: string, needle: string) => t.toLowerCase().indexOf(norm(needle).toLowerCase());

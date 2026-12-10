@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import type { MedplumClient } from '@medplum/core';
 import type { Resource } from '@medplum/fhirtypes';
-import { noteText, notesSearch, snippet } from '../src/notes.ts';
+import { noteText, notesSearch, searchedText, snippet } from '../src/notes.ts';
+import { onStore } from './temp-store.ts';
 
 const b64 = (s: string) => Buffer.from(s).toString('base64');
 const doc = (id: string, body: string, extra: object = {}) =>
@@ -188,4 +189,15 @@ test('notesSearch: a window still finds a note dated only by its visit and a mes
   } } as unknown as MedplumClient;
   const r = await notesSearch(client, 'window', { text: 'knee', since: '2024-01-01', until: '2024-12-31' });
   expect(r.rows.map((x) => x.id).sort()).toEqual(['dated', 'late', 'recv', 'visit']);
+});
+
+test('searchedText on GA\'s store: a report reads with the findings of its order, as notes_search shows them', async () => {
+  await onStore(async ({ client }) => {
+    const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+    const subject = { reference: `Patient/${pid}` }, basedOn = [{ reference: 'ServiceRequest/o9' }];
+    const report = await client.createResource({ resourceType: 'DiagnosticReport', status: 'final', code: { text: 'Echo' }, subject, basedOn, conclusion: 'Normal study.' });
+    await client.createResource({ resourceType: 'Observation', status: 'final', code: { text: 'Left ventricle' }, subject, basedOn, category: [{ coding: [{ code: 'study-finding' }] }], hasMember: [{ display: 'FINDINGS - Recheck echo in 1 year' }] });
+    await client.createResource({ resourceType: 'Observation', status: 'final', code: { text: 'Other' }, subject, basedOn: [{ reference: 'ServiceRequest/o8' }], category: [{ coding: [{ code: 'study-finding' }] }], hasMember: [{ display: 'FINDINGS - Not this one' }] });
+    expect(await searchedText(client, report)).toBe('Normal study.\nLeft ventricle: recheck echo in 1 year.');
+  });
 });

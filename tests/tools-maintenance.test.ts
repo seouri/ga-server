@@ -17,11 +17,15 @@ const setup = async (remote = true) => {
       if (id === 'ai1') return { ...doc('Patient/p'), id: 'ai1', meta: { tag: [{ system: 'urn:ga-server:tag', code: 'extracted-by-llm' }] } };
       if (type === 'Communication' && id === 'm1') return { resourceType: 'Communication', id: 'm1', status: 'completed', subject: { reference: 'Patient/p' }, payload: [{ contentString: 'Started the new medicine. We will repeat your lab panel in 6 weeks.' }] };
       if (type === 'DiagnosticReport' && id === 'r1') return { resourceType: 'DiagnosticReport', id: 'r1', status: 'final', code: { text: 'x' }, subject: { reference: 'Patient/p' }, conclusion: 'Stable nodule. Recommend follow-up CT chest in 12 months.' };
+      if (type === 'DiagnosticReport' && id === 'r2') return { resourceType: 'DiagnosticReport', id: 'r2', status: 'final', code: { text: 'x' }, subject: { reference: 'Patient/p' }, basedOn: [{ reference: 'ServiceRequest/o9' }], presentedForm: [{ contentType: 'text/plain', data: Buffer.from('Impression: mild change. Repeat ultrasound in 6 months.').toString('base64') }] };
+      if (type === 'Observation' && id === 'path1') return { resourceType: 'Observation', id: 'path1', status: 'final', code: { text: 'Final diagnosis' }, subject: { reference: 'Patient/p' }, valueString: 'Tubular adenoma. Surveillance colonoscopy in 3 years is recommended.' };
+      if (type === 'Observation' && id === 'v1') return { resourceType: 'Observation', id: 'v1', status: 'final', code: { text: 'Weight' }, subject: { reference: 'Patient/p' }, valueQuantity: { value: 70 } };
       if (id === 'other') return doc('Patient/q');
       throw new Error('not found');
     },
     searchResourcePages: async function* () { yield []; },
-    searchResources: async () => [],
+    searchResources: async (type: string, q: Record<string, string>) => (type === 'Observation' && q['based-on'] === 'ServiceRequest/o9' && q.category === 'study-finding'
+      ? [{ resourceType: 'Observation', id: 'f1', status: 'final', code: { text: 'Left ventricle' }, hasMember: [{ display: 'FINDINGS - Mild hypertrophy, recheck echo in 1 year' }] }] : []),
     createResource: async (r: any) => { created.push(r); return { ...r, id: `id${created.length}` }; },
   } as unknown as MedplumClient;
   const server = new McpServer({ name: 't', version: '0' });
@@ -120,6 +124,16 @@ describe('record_followup', () => {
     expect((await call('record_followup', args)).json.from).toBeUndefined();
     const remote = await setup(true);
     expect((await remote.call('record_followup', ai)).json.from).toMatch(/agent read/);
+  });
+  it('checks the quote against the text notes_search reads: report attachment and findings, a text result', async () => {
+    const { created, call } = await setup();
+    const ok = async (documentRef: string, quote: string) => !(await call('record_followup', { ...args, documentRef, quote })).error;
+    expect(await ok('DiagnosticReport/r2', 'Repeat ultrasound in 6 months')).toBe(true);
+    expect(await ok('DiagnosticReport/r2', 'recheck echo in 1 year')).toBe(true);
+    expect(await ok('Observation/path1', 'Surveillance colonoscopy in 3 years')).toBe(true);
+    expect(await ok('Observation/path1', 'in 5 years')).toBe(false);
+    expect(await ok('Observation/v1', '70')).toBe(false); // no text to quote
+    expect(created).toEqual([]);
   });
   it('an impossible date fails validation cleanly', async () => {
     const { created, call } = await setup();
