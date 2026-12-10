@@ -4,7 +4,7 @@ Back to the [README](../README.md).
 
 ## Where data lives
 
-GA keeps your record in Medplum, a FHIR server with Postgres, which `./setup.sh` sets up. GA's own store, a SQLite file served by the `ga-store` service, is ready to replace it: `ga migrate-store` moves your record there ([GA's own store](#gas-own-store) below). Each store is a compose profile, named in `.env`: `COMPOSE_PROFILES=medplum` (Medplum, its Postgres and Redis, and their backup) or `COMPOSE_PROFILES=sqlite` (`ga-store` and its backup); `./setup.sh` writes the line and `ga migrate-store --yes` changes it. An install set up before this has no such line: add it once with `printf '\nCOMPOSE_PROFILES=medplum\n' >> .env` (or re-run `./setup.sh`), else a plain `docker compose up -d` leaves Medplum out.
+A new install keeps your record in GA's own store, a SQLite file served by the `ga-store` service, which `./setup.sh` sets up. Installs from before December 2026 keep it in Medplum, a FHIR server with Postgres, until `ga migrate-store` moves it ([GA's own store](#gas-own-store) below); to set up a new install on Medplum anyway, run `GA_STORE=medplum ./setup.sh`. Each store is a compose profile, named in `.env`: `COMPOSE_PROFILES=sqlite` (`ga-store` and its backup) or `COMPOSE_PROFILES=medplum` (Medplum, its Postgres and Redis, and their backup); `./setup.sh` writes the line and `ga migrate-store --yes` changes it. A Medplum install set up before this has no such line: add it once with `printf '\nCOMPOSE_PROFILES=medplum\n' >> .env` (or re-run `./setup.sh`), else a plain `docker compose up -d` leaves Medplum out.
 
 | What | Where |
 |---|---|
