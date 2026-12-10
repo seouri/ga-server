@@ -21,7 +21,8 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
 });
 afterEach(() => {
-  process.env.GA_CONFIG = old;
+  if (old === undefined) delete process.env.GA_CONFIG;
+  else process.env.GA_CONFIG = old;
   vi.restoreAllMocks();
   rmSync(dir, { recursive: true, force: true });
 });

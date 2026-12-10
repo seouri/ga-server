@@ -16,9 +16,12 @@ if (process.env.GA_CONFIG || process.env.GA_STORE) fail('refusing to run with GA
 
 const dir = mkdtempSync(join(tmpdir(), 'touchstone-'));
 console.log(`store folder: ${dir}`);
+// Until the tunnel is up, any failure just deletes the folder; stop() below takes over once both run.
+let stop = (code: number): void => { rmSync(dir, { recursive: true, force: true }); process.exit(code); };
+process.on('uncaughtException', (e) => { console.error(e); stop(1); });
 const tokenFile = join(dir, 'token');
 const server = await serveStore({ file: join(dir, 'store.db'), port: 0, tokenFile, publicBase: `https://${domain}/`, graphqlIntrospection: true })
-  .catch((e: Error) => { rmSync(dir, { recursive: true, force: true }); return fail(e.message); });
+  .catch((e: Error) => { console.error(e.message); stop(1); return undefined as never; });
 const port = (server.address() as AddressInfo).port;
 // The token goes to ngrok in a file in the run's 0700 folder, not on its command line, where any local user could read it with ps.
 const policy = join(dir, 'policy.json');
@@ -28,7 +31,7 @@ const ngrok = spawn(process.env.NGROK_BIN ?? 'ngrok', ['http', `http://127.0.0.1
   { stdio: ['ignore', 'inherit', 'inherit'] }); // --log stdout: plain log lines, no full-screen console that would take Ctrl-C
 let stopping = false;
 
-function stop(code: number): void {
+stop = (code: number): void => {
   if (stopping) return;
   stopping = true;
   ngrok.kill();
@@ -39,9 +42,8 @@ function stop(code: number): void {
     if (code) console.error('ngrok stopped (its message is above)');
     process.exit(code);
   });
-}
+};
 ngrok.once('error', (e) => { console.error(e.message); stop(1); });
-ngrok.once('exit', (code, signal) => stop(code === 0 || signal === 'SIGINT' ? 0 : 1)); // Ctrl-C reached ngrok before our handler ran
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(sig, () => stop(0)); // SIGHUP: the terminal closed
-process.once('uncaughtException', (e) => { console.error(e); stop(1); });
+ngrok.once('exit', (code, signal) => stop(code === 0 || signal === 'SIGINT' || signal === 'SIGHUP' ? 0 : 1)); // Ctrl-C or the terminal closing reached ngrok before our handler ran
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => stop(0)); // SIGHUP: the terminal closed; a second signal waits for the first stop
 console.log(`Touchstone base: https://${domain}/fhir/R4 (Ctrl-C to stop and delete the store)`);
