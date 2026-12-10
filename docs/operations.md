@@ -75,7 +75,7 @@ npm unlink -g ga-server                # removes the ga command
 tailscale funnel reset                 # stops exposing GA to the internet
 ```
 
-Then delete the repo folder, which includes `.ga/` with your keys and tokens (and GA's own store, if you tried it). Also remove GA's access in each hospital's MyChart (or `ga disconnect <source>` first).
+Then delete the repo folder, which includes `.ga/` with your keys and tokens and, on GA's own store, every record (`.ga/store/`): back up first, and keep the backup encrypted. Also remove GA's access in each hospital's MyChart (or `ga disconnect <source>` first).
 
 ## Concept layer
 

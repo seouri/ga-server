@@ -50,7 +50,7 @@ flowchart LR
   agent -- "stdio MCP: health_summary, lab_results, vitals, current meds/problems/allergies,<br/>notes_search, fhir_search, ga_import, whats_new, health_maintenance, cardiovascular risk" --> mcp["ga mcp"]
   apps(["claude.ai, ChatGPT,<br/>Gemini, Grok"]) -- "Tailscale Funnel, /mcp" --> gateway
   agent -- "runs CLI: ga import, ga share" --> cli["ga CLI"]
-  mcp --> fhir[("FHIR server<br/>Docker, local Postgres")]
+  mcp --> fhir[("GA's FHIR store<br/>SQLite file, on this Mac")]
   cli -- "dedup engine" --> fhir
   files["C-CDA, Epic EHI,<br/>Apple Health, PDFs"] --> cli
   epic["Epic portals<br/>(SMART on FHIR, read-only)"] -- "daily" --> sync["ga-sync"] --> fhir

@@ -137,6 +137,13 @@ test('ga setup with no config and no GA_STORE sets up GA\'s own store; GA_STORE=
   await expect(setup('http://127.0.0.1:9/')).rejects.toThrow('GA is not running: start it with docker compose --profile medplum up -d');
 });
 
+// ga migrate: a new config file (out) beside a live Medplum config is a Medplum setup, never a new install on the store.
+test('ga setup writing a new file beside a Medplum config stays on Medplum', async () => {
+  vi.stubEnv('GA_STORE', '');
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ baseUrl: 'http://127.0.0.1:9/', clientId: 'c', clientSecret: 's', patientId: 'p', projectId: 'pr', adminPassword: 'pw' }));
+  await expect(setup('http://127.0.0.1:9/', { out: join(dir, 'config.next.json') })).rejects.toThrow('GA is not running: start it with docker compose --profile medplum up -d');
+});
+
 test('lookupChoice: on for a fresh install, else the first config that has a choice', () => {
   expect(lookupChoice(undefined, undefined)).toBe(true);
   expect(lookupChoice(undefined, { patientId: 'p', terminologyLookup: false })).toBe(false); // ga migrate: a new out, the live config's choice
