@@ -10,8 +10,7 @@ import { custodian } from './ccda.ts';
 import { GaError } from './config.ts';
 import { loadMaps, lookup, type Maps, sourceKey, termKey, upsertEntries } from './conceptmap.ts';
 import { COMPARTMENT } from './engine.ts';
-import { effective, type SourceInfo, TAG } from './identity.ts';
-import { sha256File } from './upload-stream.ts';
+import { arrivedAt, effective, type SourceInfo, TAG } from './identity.ts';
 
 const TYPES = ['Observation', 'Immunization', 'Procedure', 'MedicationStatement', 'MedicationRequest', 'Condition'];
 const KINDS = ['ccda', 'ehi', 'apple-health', 'apple-clinical', 'pdf', 'smart'] as const;
@@ -33,9 +32,9 @@ const keyOf = (r: Resource, info: SourceInfo): string | undefined => {
 // resolved the record is skipped, never re-keyed by folder. A record with several src tags takes the one whose key has a map.
 function sourceResolver(client: MedplumClient, patientId: string, maps: () => Maps) {
   let docs: Promise<DocumentReference[]> | undefined;
-  const orgs = new Map<string, Promise<{ org?: string } | undefined>>();
-  const orgOf = (file: string) => {
-    const find = async () => {
+  const custodians = new Map<string, Promise<string | undefined>>(); // per stored file, read once
+  const orgOf = async (file: string, arrived?: string): Promise<{ org?: string } | undefined> => {
+    try {
       // Only C-CDA files, every page: an install with over 1000 stored files must still find each custodian.
       docs ??= (async () => {
         const out: DocumentReference[] = [];
@@ -44,19 +43,23 @@ function sourceResolver(client: MedplumClient, patientId: string, maps: () => Ma
         return out;
       })();
       let mine = (await docs).filter((d) => d.content?.[0]?.attachment?.title === basename(file) && d.content[0].attachment.url);
-      // Two exports name their files alike (every Epic portal export has DOC0001.XML ...): the stored file whose content is
-      // this path's file, when that file is still there; otherwise the names below must agree.
-      if (mine.length > 1) {
-        const hash = await sha256File(file).catch(() => undefined);
-        const exact = mine.filter((d) => d.identifier?.some((i) => i.system === 'urn:ga-server:id:file' && i.value === hash));
-        if (exact.length) mine = exact;
+      // Two exports name their files alike (every Epic portal export has DOC0001.XML ...), and a later one may be unpacked to the
+      // same path: the record's file is the one stored last before the record arrived (an import stores its file first).
+      // Without an arrival stamp, or with no file before it, the names below must agree.
+      if (mine.length > 1 && arrived) {
+        const before = mine.filter((d) => (d.meta?.lastUpdated ?? '') <= arrived).sort((a, b) => (b.meta?.lastUpdated ?? '').localeCompare(a.meta?.lastUpdated ?? ''));
+        if (before.length) mine = [before[0]];
       }
       const names = new Set<string | undefined>();
-      for (const d of mine) names.add(custodian(await (await client.download(d.content?.[0].attachment?.url as string)).text()));
+      for (const d of mine) {
+        const url = d.content?.[0].attachment?.url as string;
+        if (!custodians.has(url)) custodians.set(url, client.download(url).then(async (b) => custodian(await b.text())));
+        names.add(await custodians.get(url));
+      }
       return names.size === 1 ? { org: [...names][0] } : undefined;
-    };
-    if (!orgs.has(file)) orgs.set(file, find().catch(() => undefined));
-    return orgs.get(file);
+    } catch {
+      return undefined;
+    }
   };
   // only: the source kinds wanted (map_concept): other kinds are never resolved, so no C-CDA file is read for them.
   return async (r: Resource, only?: string[]): Promise<SourceInfo | undefined> => {
@@ -65,7 +68,7 @@ function sourceResolver(client: MedplumClient, patientId: string, maps: () => Ma
       if ((only && !only.includes(k)) || !r.meta?.tag?.some((t) => t.system === TAG && t.code === `src-${k}`)) continue;
       const info: SourceInfo = { kind: k, file: r.meta?.source ?? '', date: '', writer: 'importer' };
       if (k === 'ccda') {
-        const o = await orgOf(info.file);
+        const o = await orgOf(info.file, arrivedAt(r));
         if (!o) continue;
         info.org = o.org;
       }

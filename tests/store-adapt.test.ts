@@ -55,3 +55,25 @@ test('concepts review reads a C-CDA custodian from the stored file through its B
     expect((await reviewList(client, 'p', 'unmapped')).map((t) => t.source)).toEqual(['ccda:synthetic clinic']);
   });
 });
+
+test('two stored C-CDA files of one name (a later export unpacked to the same path): each record takes the file that arrived last before it', async () => {
+  await onStore(async ({ client, dir }) => {
+    const file = join(dir, 'DOC0001.XML');
+    const cda = (org: string) => `<ClinicalDocument><custodian><assignedCustodian><representedCustodianOrganization><name>${org}</name></representedCustodianOrganization></assignedCustodian></custodian></ClinicalDocument>`;
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    const record = async (name: string) => {
+      await tick();
+      await client.createResource({ ...lab(name, '2024-01-01'), extension: [{ url: 'urn:ga-server:ext:arrived', valueInstant: new Date().toISOString() }],
+        meta: { source: file, tag: [{ system: 'urn:ga-server:tag', code: 'src-ccda' }, { system: 'urn:ga-server:tag', code: 'concept-unmapped' }] } });
+      await tick();
+    };
+    writeFileSync(file, cda('First Clinic'));
+    await storeDocument(client, file, 'p', 'application/xml');
+    await record('Glucose');
+    writeFileSync(file, cda('Second Clinic')); // on disk now: the second export
+    await storeDocument(client, file, 'p', 'application/xml');
+    await record('Sodium');
+    const rows = (await reviewList(client, 'p', 'unmapped')).map((t) => [t.name, t.source]).sort();
+    expect(rows).toEqual([['Glucose', 'ccda:first clinic'], ['Sodium', 'ccda:second clinic']]);
+  });
+});
