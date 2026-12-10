@@ -52,7 +52,7 @@ test('WHO, under 24 months: at every month of the four WHO files, the 2.3rd, 50t
   }
 });
 
-test('between two rows, L, M and S are interpolated linearly by age in months (WHO by month, the CDC by half month)', () => {
+test('between two rows, L, M and S are interpolated linearly by age in months (WHO by whole month, the CDC at mid-month ages)', () => {
   const who = rows('WHO-Girls-Length-for-age-Percentiles.csv'), cdc = rows('statage.csv').filter((r) => r.Sex === 1);
   // L is 1 in WHO's length table, so the interpolated median is the mean of the two rows' medians
   expect(growthZAtAge('height', 'female', 5.5 * 30.4375, (who[5].M + who[6].M) / 2)?.z).toBeCloseTo(0, 9);

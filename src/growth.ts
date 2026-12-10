@@ -1,7 +1,7 @@
 // Weight-for-age and height-for-age z-scores of a child, as the CDC recommends for the United States: the WHO growth standards
 // under 24 months, the CDC 2000 growth charts from 2 to 20 years. Methods and references: docs/z-scores.md.
 // The L, M, S parameters are read from the CDC's own files in config/growth (byte for byte as cdc.gov serves them; README there):
-// WHO by month of age (0 to 24), CDC 2000 by half month (24 to 240).
+// WHO by month of age (0 to 24), CDC 2000 at mid-month ages (24, 24.5, 25.5, ... 239.5, 240).
 import { readFileSync } from 'node:fs';
 
 export type GrowthMeasure = 'weight' | 'height'; // kg; cm
