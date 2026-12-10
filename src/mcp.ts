@@ -134,7 +134,7 @@ export const EXTRACT_TYPES = ['Observation', 'Condition', 'MedicationStatement',
 export const EXTRACTED_NOTE = /^Extracted from DocumentReference\/(\S+)$/;
 
 // The source document of an extracted record: Observation.derivedFrom, the "Extracted from" note, else (Encounter,
-// DiagnosticReport have neither) the one file document named like meta.source.
+// DiagnosticReport, DocumentReference have neither) the one file document named like meta.source.
 export function sourceDoc(r: Resource, docsByTitle: Map<string, string[]>): string | undefined {
   const ref = (r as { derivedFrom?: { reference?: string }[] }).derivedFrom?.find((x) => x.reference?.startsWith('DocumentReference/'))?.reference;
   if (ref) return ref.split('/')[1];
@@ -147,7 +147,7 @@ export function sourceDoc(r: Resource, docsByTitle: Map<string, string[]>): stri
 }
 
 // Whether an extracted record cites this stored file (an import of it wrote something). Only reached for a file already stored.
-// shortcut: an Encounter or DiagnosticReport cites by file name only, so another same-named file's report counts too; rare.
+// shortcut: an Encounter, DiagnosticReport or DocumentReference cites by file name only, so another same-named file's record counts too; rare.
 async function cited(client: MedplumClient, patientId: string, doc: DocumentReference): Promise<boolean> {
   const byTitle = new Map([[doc.content?.[0]?.attachment?.title ?? '', [doc.id as string]]]);
   for (const type of EXTRACT_TYPES) {

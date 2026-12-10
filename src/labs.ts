@@ -43,7 +43,7 @@ export function labRow(o: Observation, m = conceptMatch(o)): LabRow {
       ?? (o.valueBoolean === undefined ? undefined : String(o.valueBoolean)),
     range,
     interpretation: o.interpretation?.[0]?.coding?.[0]?.code ?? o.interpretation?.[0]?.text,
-    comment: o.note?.map((n) => n.text?.trim()).filter(Boolean).join(' ') || undefined, // the lab's own comment on this result
+    comment: o.note?.map((n) => n.text?.trim()).filter(Boolean).join(' ') || undefined, // notes on this result: the lab's comment, or an owner's or agent's annotation
     source: o.meta?.source ? basename(o.meta.source) : undefined,
     flags: flags.length ? flags : undefined,
     id: o.id,

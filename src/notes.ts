@@ -6,6 +6,7 @@ import type { MedplumClient } from '@medplum/core';
 import type { Communication, DiagnosticReport, DocumentReference, Observation } from '@medplum/fhirtypes';
 import { APPLE, TAG } from './identity.ts';
 import { collect, dateRange, fit, flagsOf } from './labs.ts';
+import { concept } from './lists.ts';
 import { NEVER_DOCS } from './share/scope.ts';
 const SCAN = 5000; // records read per type per call: a text match reads every record in the range
 const SNIP = 300;
@@ -103,7 +104,6 @@ export async function notesSearch(
 ): Promise<{ rows: NoteRow[]; total: number; truncated?: true; hint?: string }> {
   dateRange(new URLSearchParams(), 'date', since, until); // validates since/until
   const when = { since, until };
-  const named = (c?: { text?: string; coding?: { display?: string }[] }) => c?.text ?? c?.coding?.find((x) => x.display)?.display;
   const [docs, msgs, reports, results, findings] = await Promise.all([
     load(client, patientId, 'DocumentReference', 'date', (d: DocumentReference) => {
       const body = noteText(d);
@@ -119,13 +119,13 @@ export async function notesSearch(
     load(client, patientId, 'DiagnosticReport', 'date', (d: DiagnosticReport) => {
       const body = reportText(d) ?? '', order = d.basedOn?.find((b) => b.reference)?.reference;
       if (!body && !order) return undefined; // with an order, its findings may be its only text
-      return { body, order, date: (d.effectiveDateTime ?? d.effectivePeriod?.start ?? d.issued)?.slice(0, 10), kind: `report: ${named(d.code) ?? 'report'}`, author: (d.resultsInterpreter ?? d.performer)?.[0]?.display, type: 'DiagnosticReport', id: d.id, flags: flagsOf(d.meta) };
+      return { body, order, date: (d.effectiveDateTime ?? d.effectivePeriod?.start ?? d.issued)?.slice(0, 10), kind: `report: ${concept(d.code) ?? 'report'}`, author: (d.resultsInterpreter ?? d.performer)?.[0]?.display, type: 'DiagnosticReport', id: d.id, flags: flagsOf(d.meta) };
     }, [], when),
     // Text results only (the server leaves out those with no text value), never Apple Health's.
     load(client, patientId, 'Observation', 'date', (o: Observation) => {
       const body = o.valueString;
       if (!body || body.length < RESULT_TEXT) return undefined;
-      return { body, date: (o.effectiveDateTime ?? o.effectivePeriod?.start ?? o.issued)?.slice(0, 10), kind: `report text: ${named(o.code) ?? 'result'}${o.basedOn?.[0]?.display ? ` (${o.basedOn[0].display})` : ''}`, author: o.performer?.[0]?.display, type: 'Observation', id: o.id, flags: flagsOf(o.meta) };
+      return { body, date: (o.effectiveDateTime ?? o.effectivePeriod?.start ?? o.issued)?.slice(0, 10), kind: `report text: ${concept(o.code) ?? 'result'}${o.basedOn?.[0]?.display ? ` (${o.basedOn[0].display})` : ''}`, author: o.performer?.[0]?.display, type: 'Observation', id: o.id, flags: flagsOf(o.meta) };
     }, [['value-string:missing', 'false'], ['_tag:not', `${TAG}|src-apple-health`]], when),
     load(client, patientId, 'Observation', 'date', (o: Observation) => {
       const body = findingText(o);
