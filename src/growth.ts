@@ -14,9 +14,9 @@ const FILES: Record<GrowthMeasure, { who: Record<Sex, string>; cdc: string }> = 
   weight: { who: { male: 'WHO-Boys-Weight-for-age-Percentiles.csv', female: 'WHO-Girls-Weight-for-age-Percentiles.csv' }, cdc: 'wtage.csv' },
   height: { who: { male: 'WHO-Boys-Length-for-age-Percentiles.csv', female: 'WHO-Girls-Length-for-age-Percentiles.csv' }, cdc: 'statage.csv' },
 };
-// One CDC file as a table, by column name. The files keep the CDC's bytes: a BOM, CR LF or LF line endings, and (in some)
-// a repeated header row, which has no number in its first column and is dropped. sex: keep the rows of that Sex (1 male,
-// 2 female), for the CDC 2000 files; the WHO files are one per sex and have no Sex column.
+// One CDC file as a table, by column name. The files keep the CDC's bytes: CR LF line endings, and a BOM in the WHO files.
+// A row whose age is not a number is dropped (a repeated header row, as some other CDC files have). sex: keep the rows of that
+// Sex (1 male, 2 female), for the CDC 2000 files; the WHO files are one per sex and have no Sex column.
 function read(name: string, sex?: Sex): Table {
   const [head, ...lines] = readFileSync(new URL(`../config/growth/${name}`, import.meta.url), 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim());
   const cols = head.split(',').map((c) => c.trim()), at = (c: string) => { const i = cols.indexOf(c); if (i < 0) throw new Error(`${name}: no ${c} column`); return i; };
@@ -43,7 +43,7 @@ function lmsAt(t: Table, months: number): [number, number, number] | undefined {
 
 const DAYS_PER_MONTH = 30.4375;
 // The log form is the limit at L = 0 only: rows with L near 0 (-0.003 in statage.csv at 39.5 months) take the power form, as the CDC does.
-const lmsZ = (x: number, l: number, m: number, s: number): number => (l === 0 ? Math.log(x / m) / s : ((x / m) ** l - 1) / (l * s));
+const lmsZ = (x: number, l: number, m: number, s: number): number => (l === 0 ? Math.log(x / m) / s : Math.expm1(l * Math.log(x / m)) / (l * s)); // expm1: exact for tiny L too
 const lmsValue = (z: number, l: number, m: number, s: number): number => (l === 0 ? m * Math.exp(s * z) : m * (1 + l * s * z) ** (1 / l));
 
 // The z-score at an age in days (age in months: days / 30.4375). Under 24 months: WHO; a weight z beyond 3 (or -3) is measured

@@ -68,6 +68,9 @@ test('growthZ: age from the dates as written; no answer without sex or birth dat
   expect(growthZ('weight', 'male', undefined, '2023-01-01', 14)).toBeUndefined();
   expect(growthZ('weight', 'male', '2020-01-01', '2019-12-31', 3)).toBeUndefined();
   expect(growthZ('height', 'male', '1990-01-01', '2020-01-01', 180)).toBeUndefined();
+  // the last day with a reference: 7305 days is 240.0 months; a day later there is none (no extrapolation past the table)
+  expect(growthZAtAge('height', 'male', 7305, 176)?.reference).toBe('CDC 2000');
+  expect(growthZAtAge('height', 'male', 7306, 176)).toBeUndefined();
   expect(growthZ('weight', 'male', '2020-01-01', '2023-01-01', 0)).toBeUndefined();
 });
 

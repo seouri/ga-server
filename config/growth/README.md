@@ -42,9 +42,11 @@ Age in months is days / 30.4375. Under 24.0 months: WHO, with L, M and S interpo
 
 ## Terms of use
 
-All six files were downloaded from cdc.gov, including the WHO tables, which are the copies the CDC/NCHS hosts. The CDC's policy on the use of its materials (https://www.cdc.gov/other/agencymaterials.html) states that most of the information on its websites is not subject to copyright, is in the public domain, and may be freely used or reproduced without permission. GA redistributes these files on that policy's conditions:
+**The two CDC 2000 files** (`wtage.csv`, `statage.csv`) were developed by the CDC. The CDC's policy on the use of its materials (https://www.cdc.gov/other/agencymaterials.html) states that most of the information on its websites is not subject to copyright, is in the public domain, and may be freely used or reproduced without permission, on four conditions, which GA meets:
 
-- **Attribution**: source CDC / NCHS (CDC 2000 growth charts; WHO Child Growth Standards LMS parameters, as hosted by the CDC). The WHO standards are the work of the WHO Multicentre Growth Reference Study Group, cited above.
-- **No endorsement**: GA's use of these files, and its links to CDC pages, does not imply endorsement by the CDC, HHS, the U.S. Government or the WHO.
+- **Attribution**: Source: CDC / NCHS, 2000 CDC Growth Charts.
+- **No endorsement**: GA's use of these files, and its links to CDC pages, does not imply endorsement by the CDC, ATSDR, HHS or the United States Government.
 - **Unaltered**: the files are byte for byte what the CDC served (the checksums above).
 - **Freely available**: the same files are on the CDC website at no charge, at the addresses above.
+
+**The four WHO files** hold the WHO Child Growth Standards, the work of the WHO Multicentre Growth Reference Study Group (cited above), in the copies the CDC/NCHS hosts and publishes for use in the United States. The CDC's policy covers material the CDC developed and says material from others may carry its own terms, so it does not by itself decide how these four may be reused; WHO's terms for its growth standards do. GA keeps them unaltered (only the girls' weight file is renamed, as above), credits the WHO, and does not imply endorsement by the WHO.
