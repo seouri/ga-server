@@ -48,7 +48,8 @@ test('laneRange: a lone value far off its neighbour (a slipped decimal, a weight
   expect(laneRange([70, 71, 72, 7.2])).toEqual({ lo: 70, hi: 72 });
   expect(laneRange([5.2, 5.4, 5.3, 52])).toEqual({ lo: 5.2, hi: 5.4 });
   expect(laneRange([70, 70, 70, 71])).toEqual({ lo: 70, hi: 71 });
-  expect(laneRange([3.4, 6.8, 9, 10])).toEqual({ lo: 3.4, hi: 10 }); // birth weight, then the first year
+  expect(laneRange([3.3, 7.0, 9, 10])).toEqual({ lo: 3.3, hi: 10 }); // birth weight, then the first year
+  expect(laneRange([10, 11, 12, 25])).toEqual({ lo: 10, hi: 25 }); // a toddler, then a reading years later
   expect(laneRange([-1, 0.2, 3])).toEqual({ lo: -1, hi: 3 }); // z-scores: not all positive, the whole range
   expect(laneRange([4000, 8000, 9000], true)).toEqual({ lo: 0, hi: 9000 }); // bars start at zero
   expect(laneRange([])).toEqual({ lo: 0, hi: 1 }); // a lane of question marks only
