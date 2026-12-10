@@ -101,6 +101,8 @@ export const valueOf = (o: Observation): string | undefined => {
   return quantity(o.valueQuantity) ?? o.valueString ?? text(o.valueCodeableConcept) ?? say((o as Any).valueBoolean ?? (o as Any).valueInteger ?? (o as Any).valueDateTime)
     ?? (bp ? `${o.component![0].valueQuantity!.value}/${o.component![1].valueQuantity!.value} ${o.component![0].valueQuantity!.unit ?? ''}`.trim() : parts(o));
 };
+// Lowest and highest without spreading: Math.min(...v) overflows the call stack at a few hundred thousand values (years of watch readings).
+const lowHigh = (v: number[]): string => { let lo = Infinity, hi = -Infinity; for (const x of v) { if (x < lo) lo = x; if (x > hi) hi = x; } return `${round(lo)}–${round(hi)}`; };
 const round = (n: number) => (Math.abs(n) >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
 const plain = (html: string) => html.replace(/<\/(h\d|li|p|div|tr)>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 
@@ -137,7 +139,7 @@ export function makeDetails(all: Resource[], currency: { endpoints?: Endpoint[];
     return [...by].map(([k, os]) => {
       if (os.length === 1) return [link(os[0]), cell(os[0]), range(os[0])];
       const n = os.flatMap((o) => numbers(o).slice(0, 1));
-      const span = n.length === os.length ? `${round(Math.min(...n.map((x) => x.v)))}–${round(Math.max(...n.map((x) => x.v)))} ${n[0].unit}`.trim() : [...new Set(os.map((o) => valueOf(o)))].slice(0, 3).join(', ');
+      const span = n.length === os.length ? `${lowHigh(n.map((x) => x.v))} ${n[0].unit}`.trim() : [...new Set(os.map((o) => valueOf(o)))].slice(0, 3).join(', ');
       return [{ v: nameOf(os[0]), q: `series=${k}` }, `${os.length} readings: ${span}`, ''];
     });
   };
@@ -322,8 +324,7 @@ export function makeDetails(all: Resource[], currency: { endpoints?: Endpoint[];
         return t && vs.every((v) => v !== undefined) ? [[t, vs as number[], r?.low?.value ?? null, r?.high?.value ?? null, highLow(o) ?? '']] : [];
       });
       if (!pts.length) continue;
-      const lows = mine.map((_, i) => Math.min(...pts.map((p) => p[1][i]))), highs = mine.map((_, i) => Math.max(...pts.map((p) => p[1][i])));
-      d.facts.push([`Lowest – highest${mine.length > 1 || mine[0] ? ` (${mine.join(', ')})` : ''}`, mine.map((_, i) => `${round(lows[i])}–${round(highs[i])}`).join(', ') + (unit ? ` ${unit}` : '')]);
+      d.facts.push([`Lowest – highest${mine.length > 1 || mine[0] ? ` (${mine.join(', ')})` : ''}`, mine.map((_, i) => lowHigh(pts.map((p) => p[1][i]))).join(', ') + (unit ? ` ${unit}` : '')]);
       const all0 = pts;
       if (dense) { // monthly means
         const by = new Map<string, number[][]>();
@@ -334,7 +335,7 @@ export function makeDetails(all: Resource[], currency: { endpoints?: Endpoint[];
       if (dense) {
         const years = new Map<string, number[][]>();
         for (const p of all0) { const y = p[0].slice(0, 4); (years.get(y) ?? years.set(y, []).get(y)!).push(p[1]); }
-        table(d, `By year${unit ? ` (${unit})` : ''}`, [...years].reverse().map(([y, vs]) => [y, String(vs.length), ...mine.flatMap((_, i) => { const c = vs.map((v) => v[i]); return [String(round(c.reduce((s, v) => s + v, 0) / c.length)), `${round(Math.min(...c))}–${round(Math.max(...c))}`]; })]),
+        table(d, `By year${unit ? ` (${unit})` : ''}`, [...years].reverse().map(([y, vs]) => [y, String(vs.length), ...mine.flatMap((_, i) => { const c = vs.map((v) => v[i]); return [String(round(c.reduce((s, v) => s + v, 0) / c.length)), lowHigh(c)]; })]),
           ['Year', 'Readings', ...mine.flatMap((m) => [`${m || 'Mean'}${m ? ' mean' : ''}`, 'Lowest–highest'])]);
       }
     }

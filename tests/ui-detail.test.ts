@@ -134,3 +134,13 @@ test('a drug\'s detail does not call an order the portal stopped returning plain
   const fresh = { ...order, extension: [{ url: 'urn:ga-server:ext:last-seen', valueDateTime: '2026-11-20T08:00:00Z' }] } as Resource;
   expect(latest(makeDetails([fresh], { endpoints: [endpoint] })({ course: 'lisinopril' }))).toMatch(/\(active\)$/);
 });
+
+test('years of watch heart rate (200,000 readings in one year, at one visit) open as a series and a visit, not a crash', () => {
+  const code = { text: 'Heart rate' }, meta = { tag: [{ system: 'urn:ga-server:tag', code: 'src-apple-health' }] }, unit = '/min', e = { reference: 'Encounter/big' };
+  const start = Date.parse('2024-01-01T00:00:00Z');
+  const obs = Array.from({ length: 200_000 }, (_, i) => ({ resourceType: 'Observation', id: `h${i}`, status: 'final', meta, code, encounter: e,
+    effectiveDateTime: new Date(start + i * 120_000).toISOString(), valueQuantity: { value: 50 + (i % 100), unit } }) as Resource);
+  const d = makeDetails([{ resourceType: 'Encounter', id: 'big', status: 'finished', class: { code: 'AMB' }, period: { start: '2024-01-01' } } as Resource, ...obs]);
+  expect(d({ series: 'apple|Heart rate' })!.facts).toContainEqual(['Lowest – highest', '50–149 /min']);
+  expect(flat(d({ ref: 'Encounter/big' }))).toMatch('200000 readings: 50–149 /min');
+}, 60_000);
