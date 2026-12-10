@@ -1,6 +1,6 @@
 // The chronology page: every lane on one fisheye time axis (scale.js), drawn on one canvas. Position carries the category,
 // grey carries the data, one colour marks values outside their range and one the selection.
-import { fisheye, fromDay, perPixel, ticks, toDay } from '/scale.js';
+import { fisheye, fromDay, laneRange, perPixel, ticks, toDay } from '/scale.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c'), ctx = canvas.getContext('2d'), tip = $('tip'), panel = $('panel'), detail = $('detail');
@@ -51,11 +51,8 @@ function prepare(d) {
     wearables: d.wearables.map((w) => {
       // A reading with one value arrives with null in the second place (JSON has no undefined): null, like undefined, means no second value.
       const pts = w.points.map((p) => [toDay(p[0]), p[1], p[2]]), clinic = w.clinic.map((p) => [toDay(p[0]), p[1], p[2], p[3]]);
-      const vals = [...pts, ...clinic].flatMap((p) => (p[2] == null ? [p[1]] : [p[1], p[2]])).sort((a, b) => a - b);
-      // Of n values the scale leaves out the top and bottom 1 in 100, and with fewer than 100 still the single highest: one
-      // mistyped reading (a weight ten times too large) must not flatten the whole lane. A value beyond the scale is drawn at its edge.
-      const q = (f) => (vals.length ? vals[Math.min(vals.length - 1, Math.floor(f * (vals.length - 1)))] : 0); // a lane of question marks only has no values
-      return { ...w, pts, clinic, doubted: (w.doubted ?? []).map((p) => ({ ...p, d: toDay(p.t) })), lo: w.draw === 'bars' ? 0 : q(0.01), hi: q(0.99) };
+      const vals = [...pts, ...clinic].flatMap((p) => (p[2] == null ? [p[1]] : [p[1], p[2]]));
+      return { ...w, pts, clinic, doubted: (w.doubted ?? []).map((p) => ({ ...p, d: toDay(p.t) })), ...laneRange(vals, w.draw === 'bars') };
     }),
   };
 }

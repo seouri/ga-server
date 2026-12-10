@@ -57,3 +57,19 @@ export function perPixel(pxPerDay) {
   if (d >= 1 / 20) return `1 day ≈ ${Math.round(1 / d)} px`;
   return `1 hour ≈ ${Math.round(1 / d / 24)} px`;
 }
+
+// The value range of a measurement lane. One mistyped reading (a weight ten times too large, a slipped decimal) must not flatten
+// the lane: with fewer than 100 values, an end value is left out of the scale when it is more than twice its neighbour (or less
+// than half) and further from it than the other values are from each other; with 100 or more, the top and bottom 1 in 100 are.
+// Values not all positive (z-scores) keep their whole range below 100. A value beyond the scale is drawn at its edge.
+export function laneRange(values, fromZero = false) {
+  const v = [...values].sort((a, b) => a - b), n = v.length;
+  if (!n) return { lo: 0, hi: 1 };
+  let lo = v[0], hi = v[n - 1];
+  if (n >= 100) { lo = v[Math.floor(0.01 * (n - 1))]; hi = v[Math.floor(0.99 * (n - 1))]; }
+  else if (n >= 3 && v[0] > 0) {
+    if (v[1] > 2 * v[0] && v[1] - v[0] > v[n - 1] - v[1]) lo = v[1];
+    if (v[n - 1] > 2 * v[n - 2] && v[n - 1] - v[n - 2] > v[n - 2] - v[0]) hi = v[n - 2];
+  }
+  return { lo: fromZero ? 0 : lo, hi };
+}

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 // @ts-expect-error a browser module (plain JavaScript, no types)
-import { fisheye, perPixel, ticks, toDay } from '../src/ui/web/scale.js';
+import { fisheye, laneRange, perPixel, ticks, toDay } from '../src/ui/web/scale.js';
 
 const base = { min: toDay('2007-01-01'), max: toDay('2027-01-01'), focus: toDay('2026-11-23'), c: 60, left: 100, width: 1200 };
 
@@ -41,4 +41,17 @@ test('perPixel names the local scale', () => {
   expect(perPixel(1 / 400)).toBe('1 px ≈ 1.1 years');
   expect(perPixel(1 / 9)).toBe('1 px ≈ 9 days');
   expect(perPixel(2)).toBe('1 day ≈ 2 px');
+});
+
+test('laneRange: a lone value far off its neighbour (a slipped decimal, a weight ten times too large) is left out of the scale, at either end; real growth is not', () => {
+  expect(laneRange([80, 90, 100])).toEqual({ lo: 80, hi: 100 }); // a growing child's newest height stays on the scale
+  expect(laneRange([70, 71, 72, 7.2])).toEqual({ lo: 70, hi: 72 });
+  expect(laneRange([5.2, 5.4, 5.3, 52])).toEqual({ lo: 5.2, hi: 5.4 });
+  expect(laneRange([70, 70, 70, 71])).toEqual({ lo: 70, hi: 71 });
+  expect(laneRange([3.4, 6.8, 9, 10])).toEqual({ lo: 3.4, hi: 10 }); // birth weight, then the first year
+  expect(laneRange([-1, 0.2, 3])).toEqual({ lo: -1, hi: 3 }); // z-scores: not all positive, the whole range
+  expect(laneRange([4000, 8000, 9000], true)).toEqual({ lo: 0, hi: 9000 }); // bars start at zero
+  expect(laneRange([])).toEqual({ lo: 0, hi: 1 }); // a lane of question marks only
+  const many = Array.from({ length: 200 }, (_, i) => 60 + i / 10);
+  expect(laneRange([...many, 600])).toEqual({ lo: 60.2, hi: 79.8 }); // from 100 values on: the top and bottom 1 in 100
 });
