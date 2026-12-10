@@ -9,9 +9,10 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ClientStorage, MedplumClient, MemoryStorage } from '@medplum/core';
 import type { Bundle, Resource } from '@medplum/fhirtypes';
-import { bearer, GaError, type GaConfig, storeKind, storeUrl } from './config.ts';
+import { bearer, defaultConfigPath, GaError, type GaConfig, loadConfig, storeKind, storeServeOptions, storeUrl } from './config.ts';
 import { writeAtomic } from './smart/store.ts';
 import { GA_STORE_TYPES, gaStoreError } from './store-serve.ts';
 import { serveStore } from './store/server.ts';
@@ -162,6 +163,18 @@ export type MigrateOptions = {
 };
 
 // Whether a store server answers at GA's store URL (any status: something holds the port, likely ga-store with the file open).
+// `ga migrate-store [--file <path>] [--yes] [--services-stopped]` (arguments already checked by cli.ts): docker compose and .env
+// in the install folder (compose.yaml's), the store file and report next to the config.
+export function cliOptions(args: string[]): MigrateOptions {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const fileAt = args.indexOf('--file');
+  return {
+    file: fileAt >= 0 ? args[fileAt + 1] : storeServeOptions().file, configFile: defaultConfigPath(),
+    reportFile: join(dirname(defaultConfigPath()), 'store', 'migrate-report.json'), yes: args.includes('--yes'),
+    servicesStopped: args.includes('--services-stopped'), services: dockerServices(root), cfg: loadConfig(), envFile: join(root, '.env'),
+  };
+}
+
 async function storeAnswers(cfg: GaConfig): Promise<boolean> {
   const base = storeUrl(cfg);
   try { await fetch(new URL('healthz', base), { signal: AbortSignal.timeout(1000) }); return true; } catch { return false; }

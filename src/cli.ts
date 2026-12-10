@@ -67,18 +67,8 @@ try {
     const accept = process.argv.includes('--accept');
     await (process.argv.includes('--delete-old') ? deleteOld({ accept }) : migrate({ accept }));
   } else if (process.argv[2] === 'migrate-store' && /^( --file (?!--)\S+| --yes| --services-stopped)*$/.test(process.argv.slice(3).map((a) => ` ${a}`).join(''))) {
-    const { dockerServices, migrateStore } = await import('./migrate-store.ts');
-    const { dirname, join } = await import('node:path');
-    const { fileURLToPath } = await import('node:url');
-    const { defaultConfigPath, storeServeOptions } = await import('./config.ts');
-    const args = process.argv.slice(3);
-    const root = join(dirname(fileURLToPath(import.meta.url)), '..'); // the install: compose.yaml
-    const fileAt = args.indexOf('--file');
-    await migrateStore({
-      file: fileAt >= 0 ? args[fileAt + 1] : storeServeOptions().file, configFile: defaultConfigPath(),
-      reportFile: join(dirname(defaultConfigPath()), 'store', 'migrate-report.json'), yes: args.includes('--yes'),
-      servicesStopped: args.includes('--services-stopped'), services: dockerServices(root), cfg: loadConfig(), envFile: join(root, '.env'),
-    });
+    const { cliOptions, migrateStore } = await import('./migrate-store.ts');
+    await migrateStore(cliOptions(process.argv.slice(3)));
   } else if (process.argv[2] === 'whats-new' && (process.argv.length === 3 || (process.argv[3] === '--since' && /^\d{4}-\d{2}-\d{2}$/.test(process.argv[4] ?? '') && process.argv.length === 5))) {
     const { whatsNew } = await import('./whats-new.ts');
     const { patientEndpoints } = await import('./smart/sync.ts');

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
-import { type MigrateReport, composeProfile, copyRecord, gate, migrateStore, switchConfig } from '../src/migrate-store.ts';
+import { type MigrateReport, cliOptions, composeProfile, copyRecord, gate, migrateStore, switchConfig } from '../src/migrate-store.ts';
 import type { MedplumClient } from '@medplum/core';
 import { statSync } from 'node:fs';
 import { Store } from '../src/store/store.ts';
@@ -81,6 +81,25 @@ test('composeProfile turns on the sqlite profile in .env, keeping every other li
     expect(readFileSync(f, 'utf8')).toBe('COMPOSE_PROFILES=other,sqlite\n');
     expect(composeProfile(dir)).toBe(false); // unreadable, unwritable (here a folder): false, never a throw after the switch
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ga migrate-store's options: the switch must find the install's .env (next to compose.yaml), or ga-store stays out of a plain `docker compose up -d`.
+test('cliOptions: .env and docker compose in the install folder, the store file and report next to the config', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ga-mig-'));
+  const prev = process.env.GA_CONFIG;
+  process.env.GA_CONFIG = join(dir, 'config.json');
+  writeFileSync(process.env.GA_CONFIG, '{"patientId":"p"}');
+  try {
+    const root = join(import.meta.dirname, '..');
+    const o = cliOptions(['--yes']);
+    expect(o.envFile).toBe(join(root, '.env'));
+    expect(existsSync(join(root, 'compose.yaml'))).toBe(true);
+    expect(o).toMatchObject({ file: join(dir, 'store', 'ga.db'), configFile: join(dir, 'config.json'), reportFile: join(dir, 'store', 'migrate-report.json'), yes: true, servicesStopped: false, cfg: { patientId: 'p' } });
+    expect(cliOptions(['--file', join(dir, 'x.db'), '--services-stopped'])).toMatchObject({ file: join(dir, 'x.db'), yes: false, servicesStopped: true });
+  } finally {
+    if (prev === undefined) delete process.env.GA_CONFIG; else process.env.GA_CONFIG = prev;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('copyRecord: a record Medplum counts but paging never returned is a gate line', async () => {
