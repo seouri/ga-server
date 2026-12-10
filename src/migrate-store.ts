@@ -162,7 +162,6 @@ export type MigrateOptions = {
   storeUp?: () => Promise<boolean>; // default: the configured store answers /healthz
 };
 
-// Whether a store server answers at GA's store URL (any status: something holds the port, likely ga-store with the file open).
 // `ga migrate-store [--file <path>] [--yes] [--services-stopped]` (arguments already checked by cli.ts): docker compose and .env
 // in the install folder (compose.yaml's), the store file and report next to the config.
 export function cliOptions(args: string[]): MigrateOptions {
@@ -175,6 +174,7 @@ export function cliOptions(args: string[]): MigrateOptions {
   };
 }
 
+// Whether a store server answers at GA's store URL (any status: something holds the port, likely ga-store with the file open).
 async function storeAnswers(cfg: GaConfig): Promise<boolean> {
   const base = storeUrl(cfg);
   try { await fetch(new URL('healthz', base), { signal: AbortSignal.timeout(1000) }); return true; } catch { return false; }
