@@ -66,9 +66,10 @@ test('laneRange: a z-score or percentile lane keeps every value, however far apa
 test('laneRange: a child\'s clinic growth lane keeps every value (a birth weight, then school-age weights); its z-score lane screens the errors', () => {
   expect(laneRange([3.4, 25, 27, 30], false, 'kg', true)).toEqual({ lo: 3.4, hi: 30 });
   expect(laneRange([3.4, 25, 27, 30], false, 'kg')).toEqual({ lo: 25, hi: 30 }); // an adult's lane: no z-scores to screen it
+  expect(laneRange([3.4, ...Array.from({ length: 150 }, (_, i) => 40 + i / 10)], false, 'kg', true).lo).toBe(3.4); // a year of home scale readings too
 });
 
-test('fmt: a reading is labelled with the day written in it, whatever its UTC offset (as the detail panel shows it)', () => {
+test('fmt: a reading is labelled with the day written in it, whatever its UTC offset (as the record writes it)', () => {
   expect(fmt(toDay('2024-03-01T19:30:00-08:00'))).toBe('Mar 1, 2024');
   expect(fmt(toDay('2024-03-01T00:30:00+09:00'))).toBe('Mar 1, 2024');
   expect(fmt(toDay('2024-03-01T23:59:59.500Z'))).toBe('Mar 1, 2024');
