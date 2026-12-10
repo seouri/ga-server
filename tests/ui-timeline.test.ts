@@ -34,6 +34,15 @@ test('drugKey: one course per drug whatever the strength', () => {
   expect(drugKey('sertraline 100 mg tablet')).toBe(drugKey('Sertraline 50 MG tablet'));
   expect(drugKey('aspirin-acetaminophen-caffeine 250-250-65 mg per tablet')).toBe('aspirin-acetaminophen-caffeine');
   expect(drugKey('tirzepatide (weight loss) 2.5 mg/0.5 mL pen')).toBe('tirzepatide');
+  // a digit inside the name is part of it: B12 is not B6, D2 is not D3
+  expect(drugKey('Vitamin B12 1000 mcg tablet')).toBe('vitamin b12');
+  expect(drugKey('vitamin B6 50 mg tablet')).toBe('vitamin b6');
+  expect(drugKey('Vitamin D2 1.25 mg capsule')).toBe('vitamin d2');
+  expect(drugKey('vitamin D3 50 mcg (2000 unit) tablet')).toBe('vitamin d3');
+  expect(drugKey('Omega-3 fatty acids 1000 mg capsule')).toBe('omega-3 fatty acids');
+  expect(drugKey('CoQ10 100 mg capsule')).toBe('coq10');
+  expect(drugKey('fentanyl (PF)')).toBe('fentanyl');
+  expect(drugKey('acetaminophen tablet')).toBe('acetaminophen');
 });
 
 test('buildTimeline: pairs doubled records, keeps echo measurements out of labs, counts what it leaves out', () => {

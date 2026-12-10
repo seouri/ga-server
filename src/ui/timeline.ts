@@ -82,7 +82,8 @@ export const flagsOf = (r: Resource): string[] | undefined => {
 };
 
 export const drugName = (r: MedicationRequest | MedicationStatement): string => text(r.medicationCodeableConcept) ?? r.medicationReference?.display ?? 'Medication';
-// One row per drug: the name up to its strength ("sertraline 100 mg tablet" and "sertraline 50 mg tablet" are one course).
+// One row per drug: the name up to its strength or a bracket ("sertraline 100 mg tablet" and "sertraline 50 mg tablet" are one course);
+// a digit inside the name stays (vitamin B12, omega-3).
 // One series per test or measure. Apple Health readings go by their name (home readings stay apart from clinic ones). Lab results
 // and vital signs go by their LOINC code, else their name: Epic puts the generic "vital signs" code (8716-3) before the specific
 // one, so that code never names a series. Anything else (exam findings, assessments) goes by its name: one code there can cover
@@ -95,7 +96,7 @@ export const seriesKey = (o: Observation): string => {
   const code = hasCat(o, /^(laboratory|vital-signs)$/) ? loinc(o.code) : undefined;
   return code ?? `text|${name.toLowerCase()}`;
 };
-export const drugKey = (name: string): string => (/^[^\d(]+/.exec(name)?.[0] ?? name).trim().toLowerCase().replace(/\s+(tablet|capsule|oral|topical)$/, '') || name.toLowerCase();
+export const drugKey = (name: string): string => (/^.+?(?=\s+\d|\s*\(|$)/.exec(name)?.[0] ?? name).trim().toLowerCase().replace(/\s+(tablet|capsule|oral|topical)$/, '') || name.toLowerCase();
 
 // person: the patient's sex and birth date, for a child's growth z-scores (none drawn without both). currency: the portals'
 // Endpoints and the newest whole-record import, for the currency rule (src/current.ts) as current_medications applies it; the
