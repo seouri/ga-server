@@ -3,20 +3,19 @@ import { basename, join } from 'node:path';
 import type { DocumentReference, Identifier, Observation, Resource } from '@medplum/fhirtypes';
 import { COMPARTMENT } from '../engine.ts';
 import { APPLE } from '../identity.ts';
-import { keyFor, sourceKey } from '../smart/auth.ts';
+import { keyFor } from '../smart/auth.ts';
 import { mapForGa, type PendingBinary } from '../smart/fetch.ts';
 import type { SourceRec } from '../smart/store.ts';
 import { appleDate, type AhClinical } from './read.ts';
 import { keyed, SUBJECT } from './readings.ts';
 
-// FHIR base and source key of a ClinicalRecord's sourceURL (".../<Type>/<id>"); undefined when it has no such shape.
-export function fhirBaseOf(sourceURL: string): { base: string; key: string } | undefined {
+// FHIR base of a ClinicalRecord's sourceURL (".../<Type>/<id>"); undefined when it has no such shape.
+export function fhirBaseOf(sourceURL: string): string | undefined {
   try {
     const u = new URL(sourceURL);
     const m = /^(.*)\/[A-Za-z]+\/[^/]+$/.exec(u.pathname);
     if (!m || !/^https?:$/.test(u.protocol)) return undefined;
-    const base = `${u.origin}${m[1]}`;
-    return { base, key: sourceKey(base) };
+    return `${u.origin}${m[1]}`;
   } catch { return undefined; }
 }
 
@@ -45,10 +44,10 @@ export function mapClinical(dir: string, refs: AhClinical[], saved: SourceRec[] 
       for (const i of r.identifier ?? []) ids.set(`${i.system}|${i.value}`, i);
       continue;
     }
-    const at = fhirBaseOf(ref.sourceURL);
-    if (!at || typeof r?.resourceType !== 'string' || !r.id) { clinicalUnreadable++; continue; }
-    let g = bases.get(at.base);
-    if (!g) bases.set(at.base, g = { src: { key: at.key, name: ref.sourceName ?? new URL(at.base).hostname, fhirBase: at.base }, rs: [], url: new Map() });
+    const base = fhirBaseOf(ref.sourceURL);
+    if (!base || typeof r?.resourceType !== 'string' || !r.id) { clinicalUnreadable++; continue; }
+    let g = bases.get(base);
+    if (!g) bases.set(base, g = { src: { key: '', name: ref.sourceName ?? new URL(base).hostname, fhirBase: base }, rs: [], url: new Map() }); // key: keyFor below
     g.rs.push(r);
     g.url.set(`${r.resourceType}/${r.id}`, ref.sourceURL);
   }

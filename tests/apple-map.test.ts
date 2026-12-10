@@ -240,8 +240,7 @@ describe('Apple clinical records and ECG', () => {
     });
   });
   it('finds the FHIR base of a sourceURL', () => {
-    expect(fhirBaseOf('https://h.example/R4/Observation/x.1')?.base).toBe('https://h.example/R4');
-    expect(fhirBaseOf('https://h.example/R4/Observation/x.1')?.key).toBe('h-example');
+    expect(fhirBaseOf('https://h.example/R4/Observation/x.1')).toBe('https://h.example/R4');
     expect(fhirBaseOf('not a url')).toBeUndefined();
   });
   it('maps ECG without PHI', () => {

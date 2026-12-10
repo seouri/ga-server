@@ -1,6 +1,6 @@
 // Epic FHIR export import against the local Medplum, on a throwaway test patient.
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MedplumClient } from '@medplum/core';
@@ -12,6 +12,7 @@ import { importFhirExport } from '../../src/fhir-export/import.ts';
 import { APPLE, NEWEST_IMPORT } from '../../src/identity.ts';
 import { currentList } from '../../src/lists.ts';
 import { sourceKey } from '../../src/smart/auth.ts';
+import { smartDir, writeSources } from '../../src/smart/store.ts';
 import { cleanupTestPatient, compartmentOf, createTestPatient } from './helpers.ts';
 
 const dir = join(import.meta.dirname, '..', 'fixtures', 'fhir-export');
@@ -207,5 +208,20 @@ describe('patient-less exports', () => {
     const dr = await client.searchOne('DiagnosticReport', { identifier: `${ID}|DiagnosticReport/dr-inline`, subject: `Patient/${pid}` }, { cache: 'no-cache' });
     expect(dr?.presentedForm?.[0]).toMatchObject({ data: pdf, title: 'Echo report', contentType: 'application/pdf' });
     expect(dr?.presentedForm?.[0]?.url).toBeUndefined();
+  }));
+  // Two hospitals on one shared Epic host: the file of the one not connected gets its own key, so it never mixes with the other's sync.
+  it('another hospital on a connected host gets the host plus a hash', () => withPatient(async (pid) => {
+    const sd = smartDir();
+    expect(sd.startsWith(tmpdir())).toBe(true); // the run's temp config, never the live one
+    mkdirSync(sd, { recursive: true });
+    writeSources(sd, [{ key: sourceKey(BASE), name: 'A', fhirBase: 'https://fhir.example.org/api/FHIR/R4-other' }]);
+    try {
+      await importFhirExport(client, cfg, MINI, pid, { fhirBase: BASE });
+      const c = await client.searchOne('Condition', { subject: `Patient/${pid}` }, { cache: 'no-cache' });
+      const sys = c?.identifier?.find((i) => i.system?.startsWith('urn:ga-server:id:smart:'))?.system;
+      expect(sys).toMatch(new RegExp(`^${ID}-[0-9a-f]{8}$`));
+    } finally {
+      rmSync(join(sd, 'sources.json'), { force: true });
+    }
   }));
 });
