@@ -6,10 +6,11 @@ const compose = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8'
 // Every published port is loopback-only (the store, Medplum, the gateway), quoted or not; the store is chosen by
 // .ga/config.json, never by compose.
 test('compose publishes ports on 127.0.0.1 only and never sets GA_STORE', () => {
-  const ports = (text: string) => [...text.matchAll(/^\s+- ['"]?([\d.]*:?\d+:\d+)['"]?\s*(?:#.*)?$/gm)].map((m) => m[1]);
+  const ports = (text: string) => [...text.matchAll(/^\s+- ['"]?([\d.]*:?(?:\d+|\$\{\w+:-\d+\}):\d+)['"]?\s*(?:#.*)?$/gm)].map((m) => m[1]);
   expect(ports(compose).length).toBeGreaterThan(3);
   for (const p of ports(compose)) expect(p).toMatch(/^127\.0\.0\.1:/);
   expect(ports("    ports:\n      - 8120:8120\n")).toEqual(['8120:8120']);
+  expect(ports("    ports:\n      - '${GA_STORE_PORT:-8120}:8120'\n")).toEqual(['${GA_STORE_PORT:-8120}:8120']);
   expect(compose).not.toMatch(/GA_STORE:/);
 });
 
