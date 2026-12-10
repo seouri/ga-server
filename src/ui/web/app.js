@@ -1,6 +1,6 @@
 // The chronology page: every lane on one fisheye time axis (scale.js), drawn on one canvas. Position carries the category,
 // grey carries the data, one colour marks values outside their range and one the selection.
-import { fisheye, fromDay, laneRange, perPixel, ticks, toDay } from '/scale.js';
+import { fisheye, fmt, fromDay, laneRange, perPixel, ticks, toDay } from '/scale.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c'), ctx = canvas.getContext('2d'), tip = $('tip'), panel = $('panel'), detail = $('detail');
@@ -8,7 +8,6 @@ const GUTTER = 132, RIGHT = 128, AXIS = 58;
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 let K = {}; // colours, read from the stylesheet so light and dark follow it
 const colours = () => { K = Object.fromEntries(['bg', 'ink', 'mid', 'pale', 'faint', 'band', 'alert', 'sel'].map((k) => [k, css(`--${k}`)])); };
-const fmt = (d, long = true) => fromDay(d).toLocaleDateString('en', { year: 'numeric', month: 'short', day: long ? 'numeric' : undefined, timeZone: 'UTC' });
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 let data, S, lanes = [], hits = [], selected, hover;

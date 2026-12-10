@@ -19,8 +19,11 @@ export function fisheye({ min, max, focus, c = 60, lambda = 0.15, left = 0, widt
 }
 
 const DAY = 86400000;
-export const toDay = (iso) => Date.parse(iso.length <= 10 ? `${iso}T12:00:00Z` : iso) / DAY;
+// A time is placed and labelled as written, its UTC offset dropped: a reading at 19:30-08:00 on Mar 1 is on Mar 1, as the
+// detail panel and the record say, not on Mar 2 in UTC.
+export const toDay = (iso) => Date.parse(iso.length <= 10 ? `${iso}T12:00:00Z` : `${iso.replace(/(Z|[+-]\d\d:?\d\d)$/, '')}Z`) / DAY;
 export const fromDay = (d) => new Date(d * DAY);
+export const fmt = (d, long = true) => fromDay(d).toLocaleDateString('en', { year: 'numeric', month: 'short', day: long ? 'numeric' : undefined, timeZone: 'UTC' });
 
 // Calendar ticks at their true positions. Each unit is drawn only where its neighbours are at least `gap` px apart, so the
 // spacing itself shows the compression (as on a logarithmic axis): years everywhere they fit, months and days near the focus.

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 // @ts-expect-error a browser module (plain JavaScript, no types)
-import { fisheye, laneRange, perPixel, ticks, toDay } from '../src/ui/web/scale.js';
+import { fisheye, fmt, laneRange, perPixel, ticks, toDay } from '../src/ui/web/scale.js';
 
 const base = { min: toDay('2007-01-01'), max: toDay('2027-01-01'), focus: toDay('2026-11-23'), c: 60, left: 100, width: 1200 };
 
@@ -66,4 +66,11 @@ test('laneRange: a z-score or percentile lane keeps every value, however far apa
 test('laneRange: a child\'s clinic growth lane keeps every value (a birth weight, then school-age weights); its z-score lane screens the errors', () => {
   expect(laneRange([3.4, 25, 27, 30], false, 'kg', true)).toEqual({ lo: 3.4, hi: 30 });
   expect(laneRange([3.4, 25, 27, 30], false, 'kg')).toEqual({ lo: 25, hi: 30 }); // an adult's lane: no z-scores to screen it
+});
+
+test('fmt: a reading is labelled with the day written in it, whatever its UTC offset (as the detail panel shows it)', () => {
+  expect(fmt(toDay('2024-03-01T19:30:00-08:00'))).toBe('Mar 1, 2024');
+  expect(fmt(toDay('2024-03-01T00:30:00+09:00'))).toBe('Mar 1, 2024');
+  expect(fmt(toDay('2024-03-01T23:59:59.500Z'))).toBe('Mar 1, 2024');
+  expect(fmt(toDay('2024-03-01'), false)).toBe('Mar 2024');
 });
