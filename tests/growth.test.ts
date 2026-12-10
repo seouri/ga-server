@@ -96,3 +96,19 @@ test('screenZ: a wrong first reading does not set aside the real ones after it: 
   expect(screenZ([{ t: '2021-01-01', z: 0.1 }, { t: '2021-03-01', z: 3.5 }, { t: '2021-06-01', z: 0.2 }]).map((w) => w === undefined)).toEqual([true, false, true]);
   expect(screenZ([{ t: '2021-01-01', z: 0.1 }, { t: '2021-03-01', z: 3.5 }, { t: '2021-06-01', z: -2.5 }]).map((w) => w === undefined)).toEqual([true, false, false]);
 });
+
+test('WHO weight beyond 3 SD: measured in units of the distance between the 2nd and 3rd SD, as WHO specifies', () => {
+  const [l, m, s] = (JSON.parse(readFileSync(new URL('../config/growth-reference.json', import.meta.url), 'utf8')) as { who: { girls: number[][] } }).who.girls[100];
+  const at = (z: number) => m * (1 + l * s * z) ** (1 / l);
+  expect(growthZAtAge('weight', 'female', 100, at(3) + 0.5 * (at(3) - at(2)))?.z).toBeCloseTo(3.5, 6);
+  expect(growthZAtAge('weight', 'female', 100, at(-3) - 0.5 * (at(-2) - at(-3)))?.z).toBeCloseTo(-3.5, 6);
+  expect(growthZAtAge('weight', 'female', 100, at(2.5))?.z).toBeCloseTo(2.5, 6); // within 3: the plain LMS z
+});
+
+test('day 730 is WHO, day 731 CDC 2000; the same child reads a little differently on the two (a small jump is expected)', () => {
+  for (const [measure, value] of [['weight', 12], ['height', 86]] as const) {
+    const who = growthZAtAge(measure, 'female', 730, value)!, cdc = growthZAtAge(measure, 'female', 731, value)!;
+    expect([who.reference, cdc.reference]).toEqual(['WHO', 'CDC 2000']);
+    expect(Math.abs(who.z - cdc.z)).toBeLessThan(0.6);
+  }
+});
