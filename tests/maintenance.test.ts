@@ -86,6 +86,12 @@ test('agent follow-up joins an engine topic and not-for-you drops without a plan
   expect(out[0]).toMatchObject({ dueDate: '2026-12-01', status: 'due soon', doctorsPlan: { from: 'agent', quote: 'repeat in 6 weeks', asOf: '2026-10-01' } });
 });
 
+test('a follow-up quoted from a document an agent read keeps that flag on the plan', () => {
+  const q = [rem('followup', 'Chest CT', '2026-10-01', [{ url: 'urn:ga-server:ext:due', valueDate: '2027-10-01' }, { url: 'urn:ga-server:ext:extracted-by-llm', valueBoolean: true }])];
+  expect(run([], [], q)[0].doctorsPlan).toMatchObject({ from: 'agent', flags: ['read from a document by AI'] });
+  expect(run([], [], [rem('followup', 'Chest CT', '2026-10-01', [{ url: 'urn:ga-server:ext:due', valueDate: '2027-10-01' }])])[0].doctorsPlan?.flags).toBeUndefined();
+});
+
 test('a follow-up with no stated due date is due on the day recorded, overdue the next day, until done', () => {
   const q = [rem('followup', 'Repeat BP check', '2026-11-03', [{ url: 'urn:ga-server:ext:due', valueDate: '2026-11-03' }, { url: 'urn:ga-server:ext:due-stated', valueBoolean: false }])];
   expect(run([], [], q, '2026-11-03')[0]).toMatchObject({ kind: 'follow-up', dueDate: '2026-11-03', status: 'due soon' });

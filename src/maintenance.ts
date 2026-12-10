@@ -9,10 +9,10 @@ import type { GuidelineItem, Rules, Status } from './screenings.ts';
 import { addDays, addMonths, type Evidence, immunityOf, loadSchedule, vaccineGaps } from './vaccines.ts';
 
 export const REMINDER = 'urn:ga-server:reminder'; // Basic.code system; codes not-now, postpone, dismiss, done, followup
-const X = { topic: 'urn:ga-server:ext:topic', until: 'urn:ga-server:ext:until', due: 'urn:ga-server:ext:due', quote: 'urn:ga-server:ext:quote', doneDate: 'urn:ga-server:ext:done-date', method: 'urn:ga-server:ext:method', where: 'urn:ga-server:ext:where' };
+const X = { topic: 'urn:ga-server:ext:topic', until: 'urn:ga-server:ext:until', due: 'urn:ga-server:ext:due', quote: 'urn:ga-server:ext:quote', ai: 'urn:ga-server:ext:extracted-by-llm', doneDate: 'urn:ga-server:ext:done-date', method: 'urn:ga-server:ext:method', where: 'urn:ga-server:ext:where' };
 export const fullDay = (d: string) => `${d}${'-01-01'.slice(d.length - 4)}`; // 'YYYY' and 'YYYY-MM' count from their first day
 
-export type Plan = { topic?: string; due?: string; status?: string; asOf: string; from: 'epic' | 'agent'; source?: string; id?: string; quote?: string; last?: string };
+export type Plan = { topic?: string; due?: string; status?: string; asOf: string; from: 'epic' | 'agent'; source?: string; id?: string; quote?: string; last?: string; flags?: string[] };
 type Importance = 'high' | 'medium' | 'low';
 export type Item = {
   topic: string; name: string; kind: 'screening' | 'vaccine' | 'follow-up'; status: Status; importance: Importance; dueDate?: string;
@@ -86,7 +86,8 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
     if (!topic) return [];
     const due = val(b.extension?.find((e) => e.url === X.due));
     const quote = text(b.extension?.find((e) => e.url === X.quote));
-    return [{ topic: cleanName(topic), asOf: (b.created ?? '').slice(0, 10), from: 'agent', ...(due && { due }), ...(quote && { quote }) }];
+    const ai = b.extension?.some((e) => e.url === X.ai && e.valueBoolean);
+    return [{ topic: cleanName(topic), asOf: (b.created ?? '').slice(0, 10), from: 'agent', ...(due && { due }), ...(quote && { quote }), ...(ai && { flags: ['read from a document by AI'] }) }];
   });
   // Several plans for one topic: the earliest is kept; an Epic "Overdue" without a date counts as earliest, so a dated plan never hides it.
   // An undated "Due" ranks as today, after an undated Overdue and before any later date.

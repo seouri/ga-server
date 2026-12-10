@@ -117,10 +117,11 @@ describe('record_followup', () => {
   });
   it('a note an agent typed from a PDF is accepted, and the preview and the result say so', async () => {
     const ai = { ...args, documentRef: 'DocumentReference/ai1' };
-    const { call } = await setup(false);
+    const { created, call } = await setup(false);
     const p = await call('record_followup', ai);
     expect(p.json.from).toMatch(/agent read/);
     expect((await call('record_followup', { ...ai, confirm: p.json.confirm })).json.from).toMatch(/agent read/);
+    expect(created[0].extension).toContainEqual({ url: 'urn:ga-server:ext:extracted-by-llm', valueBoolean: true });
     expect((await call('record_followup', args)).json.from).toBeUndefined();
     const remote = await setup(true);
     expect((await remote.call('record_followup', ai)).json.from).toMatch(/agent read/);

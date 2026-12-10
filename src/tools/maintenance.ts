@@ -93,17 +93,19 @@ export function registerMaintenanceTools(server: McpServer, deps: ToolDeps): voi
     },
     async ({ confirm, ...a }) => {
       const due = a.due ?? new Date().toLocaleDateString('en-CA');
-      const record = () =>
-        write('followup', a.topic, [{ url: 'urn:ga-server:ext:due', valueDate: due }, ...(a.due ? [] : [{ url: 'urn:ga-server:ext:due-stated', valueBoolean: false }]), { url: 'urn:ga-server:ext:quote', valueString: a.quote }], `follow-up "${a.topic}" due ${due}${a.due ? '' : ' (no date given)'}, quoting ${a.documentRef}`, a.documentRef);
+      // ai: the source is text an agent read from a PDF or photo; the Basic keeps that, so health_maintenance flags the plan too.
+      const record = (ai: boolean) =>
+        write('followup', a.topic, [{ url: 'urn:ga-server:ext:due', valueDate: due }, ...(a.due ? [] : [{ url: 'urn:ga-server:ext:due-stated', valueBoolean: false }]), { url: 'urn:ga-server:ext:quote', valueString: a.quote },
+          ...(ai ? [{ url: 'urn:ga-server:ext:extracted-by-llm', valueBoolean: true }] : [])], `follow-up "${a.topic}" due ${due}${a.due ? '' : ' (no date given)'}, quoting ${a.documentRef}`, a.documentRef);
       try {
         const [type, id] = a.documentRef.split('/') as ['DocumentReference' | 'Communication' | 'DiagnosticReport' | 'Observation', string];
         const doc = await client.readResource(type, id, { cache: 'no-cache' }).catch(() => undefined) as DocumentReference | Communication | DiagnosticReport | Observation | undefined;
         // Text an agent typed from a PDF or photo (ga_import) is accepted, but never passed off as the clinician's own record.
-        const from = doc && hasTag(doc, 'extracted-by-llm') ? { from: 'a document an agent read from a PDF or photo, not the hospital\'s own record: check the quote against the original' } : {};
+        const from: { from?: string } = doc && hasTag(doc, 'extracted-by-llm') ? { from: 'a document an agent read from a PDF or photo, not the hospital\'s own record: check the quote against the original' } : {};
         if (confirm) {
           const prev = takeConfirmed<typeof a>('followup', confirm);
           if (JSON.stringify(prev) !== JSON.stringify(a)) throw new GaError('arguments changed since the preview; ask for a new preview');
-          await record();
+          await record(!!from.from);
           return text({ recorded: 'followup', topic: a.topic, due, ...from });
         }
         if (doc?.subject?.reference !== subject.reference) throw new GaError(`${a.documentRef} is not a document of this patient`);
@@ -112,7 +114,7 @@ export function registerMaintenanceTools(server: McpServer, deps: ToolDeps): voi
         if (!norm(body).includes(norm(a.quote))) throw new GaError('the quote does not appear in that document');
         const view = { topic: a.topic, due: a.due ?? 'now (no date given)', quote: a.quote, documentRef: a.documentRef, ...from };
         if (!remote) return text({ ...view, ...preview('followup', a) });
-        const run = async () => (await record(), { done: `Follow-up "${a.topic}" due ${due} recorded.` });
+        const run = async () => (await record(!!from.from), { done: `Follow-up "${a.topic}" due ${due} recorded.` });
         return text({ ...view, ...previewLink(remote.publicUrl, { title: 'Record a follow-up from a note or message', view, run }) });
       } catch (e) {
         return fail(e);
