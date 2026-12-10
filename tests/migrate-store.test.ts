@@ -84,7 +84,7 @@ test('composeProfile turns on the sqlite profile in .env, keeping every other li
 });
 
 // ga migrate-store's options: the switch must find the install's .env (next to compose.yaml), or ga-store stays out of a plain `docker compose up -d`.
-test('cliOptions: .env and docker compose in the install folder, the store file and report next to the config', () => {
+test('cliOptions: .env in the install folder (compose.yaml\'s), the store file and report next to the config', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ga-mig-'));
   const prev = process.env.GA_CONFIG;
   process.env.GA_CONFIG = join(dir, 'config.json');
