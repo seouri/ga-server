@@ -123,3 +123,14 @@ test('genetic test results have their own kind in "All records"', () => {
   expect(geneticTest({ category: [{ coding: [{ code: 'GE' }] }], code: { text: 'FISH panel' } })).toBe(true);
 });
 
+
+test('a drug\'s detail does not call an order the portal stopped returning plainly active (the currency rule, as the page draws it)', () => {
+  const endpoint = { resourceType: 'Endpoint', status: 'active', identifier: [{ system: 'urn:ga-server:id:smart-source', value: 'portal' }],
+    extension: [{ url: 'urn:ga-server:ext:smart-last-success', valueDateTime: '2026-11-20T08:00:00Z' }, { url: 'urn:ga-server:ext:smart-enabled-types', valueString: 'MedicationRequest' }] } as never;
+  const order = { resourceType: 'MedicationRequest', id: 'm1', status: 'active', intent: 'order', medicationReference: { display: 'lisinopril 10 mg tablet' }, authoredOn: '2024-01-10', subject: P,
+    identifier: [{ system: 'urn:ga-server:id:smart:portal', value: 'X/1' }], extension: [{ url: 'urn:ga-server:ext:last-seen', valueDateTime: '2025-06-01T08:00:00Z' }] } as Resource;
+  const latest = (d: ReturnType<ReturnType<typeof makeDetails>>) => d!.facts.find((f) => f[0] === 'Latest order')![1];
+  expect(latest(makeDetails([order], { endpoints: [endpoint] })({ course: 'lisinopril' }))).toMatch(/active, unconfirmed: the hospital portal stopped returning it/);
+  const fresh = { ...order, extension: [{ url: 'urn:ga-server:ext:last-seen', valueDateTime: '2026-11-20T08:00:00Z' }] } as Resource;
+  expect(latest(makeDetails([fresh], { endpoints: [endpoint] })({ course: 'lisinopril' }))).toMatch(/\(active\)$/);
+});

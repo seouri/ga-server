@@ -85,7 +85,7 @@ export async function serveUi(port = UI_PORT): Promise<void> {
     if (!cached || (fresh && Date.now() - cached.at > 60_000)) {
       const value = Promise.all([loadRecords(client, pid), planned(client, pid), client.readResource('Patient', pid), patientEndpoints(client, pid), newestEpicImport(client, pid)])
         .then(([all, plan, patient, endpoints, newestImport]) => ({
-          timeline: { ...buildTimeline(all, new Date().toLocaleDateString('en-CA'), { gender: patient.gender, birthDate: patient.birthDate }, { endpoints, newestImport }), planned: plan }, detail: makeDetails(all) }));
+          timeline: { ...buildTimeline(all, new Date().toLocaleDateString('en-CA'), { gender: patient.gender, birthDate: patient.birthDate }, { endpoints, newestImport }), planned: plan }, detail: makeDetails(all, { endpoints, newestImport }) }));
       cached = { at: Date.now(), value };
       value.catch(() => { cached = undefined; });
     }

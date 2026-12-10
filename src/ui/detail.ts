@@ -2,7 +2,8 @@
 // list, built from the records the page already loaded. Every field a person can read is shown: fields this file knows get a
 // plain label and place, the rest are listed as they are (never codes, ids or addresses). The form follows the kind of value:
 // numbers over time are a chart and a table, text is read as text, a visit lists what was recorded at it.
-import type { DiagnosticReport, DocumentReference, Encounter, ImagingStudy, MedicationRequest, MedicationStatement, Observation, Resource } from '@medplum/fhirtypes';
+import type { DiagnosticReport, DocumentReference, Encounter, Endpoint, ImagingStudy, MedicationRequest, MedicationStatement, Observation, Resource } from '@medplum/fhirtypes';
+import { currencyContext, explain } from '../current.ts';
 import { cardiacStudy, geneticTest, hasTag } from '../identity.ts';
 import { highLow } from '../labs.ts';
 import { noteText } from '../notes.ts';
@@ -103,7 +104,9 @@ export const valueOf = (o: Observation): string | undefined => {
 const round = (n: number) => (Math.abs(n) >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
 const plain = (html: string) => html.replace(/<\/(h\d|li|p|div|tr)>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 
-export function makeDetails(all: Resource[]): (q: Query) => Detail | undefined {
+// currency: as buildTimeline takes it, so a drug's latest order is worded as the page draws its course.
+export function makeDetails(all: Resource[], currency: { endpoints?: Endpoint[]; newestImport?: number } = {}): (q: Query) => Detail | undefined {
+  const ctx = currencyContext(all, currency.endpoints ?? [], currency.newestImport);
   const byId = new Map(all.map((r) => [`${r.resourceType}/${r.id}`, r]));
   const at = new Map<string, Resource[]>(); // what was recorded at a visit, or about a note
   const series = new Map<string, Observation[]>();
@@ -351,7 +354,7 @@ export function makeDetails(all: Resource[]): (q: Query) => Detail | undefined {
     if (!orders.length) return undefined;
     const d: Detail = { title: key, kind: 'Medication, every order', t: dateOf(orders[0]), facts: [], sections: [] };
     const latest = orders[0] as MedicationRequest;
-    d.facts.push(['Orders', `${orders.length}, ${day(dateOf(orders.at(-1)!))} to ${day(dateOf(latest))}`], ['Latest order', `${drugName(latest)} (${latest.status ?? ''})`]);
+    d.facts.push(['Orders', `${orders.length}, ${day(dateOf(orders.at(-1)!))} to ${day(dateOf(latest))}`], ['Latest order', `${drugName(latest)} (${((e) => (e?.currency === 'unconfirmed' ? `${latest.status}, unconfirmed: ${e.reason}` : latest.status ?? ''))(explain(latest, ctx))})`]);
     const sig = latest.dosageInstruction?.[0];
     if (sig?.text) d.facts.push(['Directions (latest)', sig.text]);
     if (sig?.patientInstruction && sig.patientInstruction !== sig.text) d.facts.push(['Instructions (latest)', sig.patientInstruction]);
