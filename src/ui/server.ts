@@ -17,7 +17,7 @@ const HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
 };
-const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); }; // bytes: timingSafeEqual throws on unequal byte lengths
 
 const KINDS = ['ref', 'series', 'course', 'dx', 'list'];
 // cookie: the name of this run's cookie. A browser keeps cookies per host, not per port, so two pages on one computer (two people's

@@ -72,3 +72,14 @@ test('two pages on one computer: each keeps its own cookie name, so one does not
   expect((await call(a, '/api/timeline', 'ga_ui_8320=secret-of-the-second-page-002')).status).toBe(403);
 });
 
+
+test('a secret of the same length in other characters is refused, not an error', async () => {
+  const h = uiHandler({ timeline: async () => ({}) as never, detail: async () => undefined, hosts: ['127.0.0.1:1'], secret: 'abcdefghijklmnopqrstuv' });
+  const call = async (url: string, cookie?: string) => {
+    let status = 0;
+    await h({ url, method: 'GET', headers: { host: '127.0.0.1:1', ...(cookie && { cookie }) } } as never, { writeHead: (s: number) => { status = s; }, end: () => {} } as never);
+    return status;
+  };
+  expect(await call('/api/timeline', `ga_ui=${'é'.repeat(22)}`)).toBe(403);
+  expect(await call(`/?k=${encodeURIComponent('é'.repeat(22))}`)).toBe(403);
+});
