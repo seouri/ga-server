@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { type MedplumClient, OperationOutcomeError, projectAdminResourceTypes, protectedResourceTypes } from '@medplum/core';
-import type { Bundle, DocumentReference, Extension, Immunization, Narrative, Resource, ResourceType } from '@medplum/fhirtypes';
+import type { Attachment, Bundle, Communication, DocumentReference, Extension, Immunization, Narrative, Resource, ResourceType } from '@medplum/fhirtypes';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -63,9 +63,12 @@ export async function importExtracted(
   if (bad !== undefined) throw new GaError('every resource needs a resourceType');
   const unsupported = resources.find((r) => !PATIENT_FIELD[r.resourceType] && !SUBJECT_TYPES.includes(r.resourceType));
   if (unsupported) throw new GaError(`unsupported resourceType: ${unsupported.resourceType}`);
-  // An extracted note is its text, inline: never a pointer to a file or an address, and never another kind of content.
-  const pointer = resources.find((r) => r.resourceType === 'DocumentReference' && !((r as DocumentReference).content?.length && (r as DocumentReference).content.every((c) => c.attachment?.data && !c.attachment.url && /^text\/plain\b/i.test(c.attachment.contentType ?? ''))));
-  if (pointer) throw new GaError('an extracted DocumentReference must carry its text inline (text/plain data, no url)');
+  // An extracted note or message is its text, inline: never a pointer to a file or an address, and never another kind of content.
+  const inline = (a?: Attachment) => !!a?.data && !a.url && /^text\/plain\b/i.test(a.contentType ?? '');
+  const pointer = resources.find((r) => r.resourceType === 'DocumentReference'
+    ? !(r as DocumentReference).content?.length || !(r as DocumentReference).content.every((c) => inline(c.attachment))
+    : r.resourceType === 'Communication' && (!(r as Communication).payload?.length || !(r as Communication).payload!.every((p) => p.contentString !== undefined || inline(p.contentAttachment))));
+  if (pointer) throw new GaError(`an extracted ${pointer.resourceType} must carry its text inline (text/plain data or contentString, no url)`);
   // Only document types: a prompt-injected "document" must not make GA store an arbitrary local file.
   const contentType = TYPES[extname(sourceFile).toLowerCase()];
   if (!contentType) throw new GaError(`sourceFile must be a PDF or image (${Object.keys(TYPES).join(', ')})`);

@@ -44,3 +44,23 @@ test('ga_import of a file a record already cites is refused, naming the stored D
   await expect(importExtracted(client, { patientId: 'p' } as never, [OBS], file)).rejects.toThrow(/^already imported: report\.pdf \(DocumentReference\/d1\); .*delete the records that cite DocumentReference\/d1 to import it again$/);
   expect(order).not.toContain('import');
 });
+
+test('ga_import refuses an extracted note or message that is not inline text: a url, another content type, or a pointer', async () => {
+  const { file, client } = setup([]);
+  const att = (a: object) => ({ resourceType: 'DocumentReference', status: 'current', content: [{ attachment: a }] }) as Resource;
+  const msg = (payload: object[]) => ({ resourceType: 'Communication', status: 'completed', payload }) as Resource;
+  const data = Buffer.from('Repeat labs in 6 weeks.').toString('base64');
+  for (const bad of [
+    att({ contentType: 'text/plain', url: 'https://example.org/note.txt' }),
+    att({ contentType: 'text/plain', data, url: 'Binary/x' }),
+    att({ contentType: 'application/pdf', data }),
+    { resourceType: 'DocumentReference', status: 'current', content: [] } as unknown as Resource,
+    msg([{ contentAttachment: { contentType: 'text/plain', url: 'file:///etc/passwd' } }]),
+    msg([{ contentAttachment: { contentType: 'application/pdf', data } }]),
+    msg([{ contentReference: { reference: 'DocumentReference/d1' } }]),
+    msg([]),
+  ]) await expect(importExtracted(client, { patientId: 'p' } as never, [bad], file), JSON.stringify(bad)).rejects.toThrow(/inline/);
+  order.length = 0;
+  const ok = [att({ contentType: 'text/plain; charset=utf-8', data }), msg([{ contentString: 'See you in 3 months.' }, { contentAttachment: { contentType: 'text/plain', data } }])];
+  await expect(importExtracted(client, { patientId: 'p' } as never, ok, file)).resolves.toMatchObject({ created: 2 });
+});
