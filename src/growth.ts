@@ -77,7 +77,8 @@ function bmiZ(bmi: number, [l, m, s]: [number, number, number], sex: Sex, months
   if (bmi <= p95) { const z = lmsZ(bmi, l, m, s); return { z, percentile: 100 * (1 - upperTail(z)) }; }
   const y = months / 12, sigma = sex === 'female' ? 0.8334 + 0.3712 * y - 0.0011 * y * y : 0.3728 + 0.5196 * y - 0.0091 * y * y;
   const tail = 0.1 * upperTail((bmi - p95) / sigma); // 1 - percentile/100, kept apart so a percentile near 100 keeps its digits
-  return { z: zOfUpperTail(tail), percentile: 100 * (1 - tail) };
+  // The CDC's SAS program sets the extended z to 8.21 at its top (a tail too small for floating point would give NaN).
+  return { z: tail > 0 ? Math.min(8.21, zOfUpperTail(tail)) : 8.21, percentile: 100 * (1 - tail) };
 }
 
 // The z-score at an age in days (age in months: days / 30.4375). Under 24 months: WHO; a weight z beyond 3 (or -3) is measured

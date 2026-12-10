@@ -103,21 +103,22 @@ export async function withComputedBmi(client: MedplumClient, patientId: string, 
       if (dated) dateRange(q, 'date', since, until);
       return collect(client, 'Observation', q, (o: Observation) => {
         const loinc = o.code?.coding?.find((c) => c.system === 'http://loinc.org')?.code;
-        if (!is(loinc, o.code?.text ?? '')) return undefined;
-        const v = o.valueQuantity?.value, t = o.effectiveDateTime, x = v === undefined || !t ? undefined : to(o.valueQuantity?.code ?? o.valueQuantity?.unit ?? '', v);
+        if (!is(loinc, o.code?.text ?? o.code?.coding?.find((c) => c.display)?.display ?? '')) return undefined; // the name as the page reads it
+        const v = o.valueQuantity?.value, t = o.effectiveDateTime ?? o.effectivePeriod?.start, x = v === undefined || !t ? undefined : to(o.valueQuantity?.code ?? o.valueQuantity?.unit ?? '', v);
         return x && o.id && t ? { t, value: x[0], id: o.id } : undefined;
       }, 2000);
     }));
     return [...new Map(found.flatMap((f) => f.rows).map((m) => [m.id, m])).values()];
   };
   const [person, weights, heights] = await Promise.all([client.readResource('Patient', patientId) as Promise<Patient>, measures('weight', isWeight, toKg, true), measures('height', isHeight, toCm, false)]);
-  const recordedDays = new Set(recorded.filter((r) => r.setting !== 'home' && r.date).map((r) => r.date!));
+  const kgm2 = (r: VitalRow) => /^[\d.]+ kg\/m(2|²|\^2)$/i.test(r.value ?? '') ? parseFloat(r.value!) : undefined;
+  // A clinic day with a recorded BMI (a value in kg/m2: not a BMI percentile, not Apple Health's) needs none computed.
+  const recordedDays = new Set(recorded.filter((r) => r.setting !== 'home' && r.date && kgm2(r) !== undefined).map((r) => r.date!));
   const computed: VitalRow[] = pairBmi(weights, heights, person, recordedDays).map((b) => ({
     date: b.t.slice(0, 10), name: 'BMI (computed by GA)', value: `${b.bmi.toFixed(1)} kg/m2`, kind: 'computed', setting: 'clinic',
     source: `computed by GA from the weight of ${b.weight.t.slice(0, 10)} and the height of ${b.height.t.slice(0, 10)}`, ids: [b.weight.id, b.height.id],
     ...forAge(person, b.t, b.bmi),
   }));
-  const kgm2 = (r: VitalRow) => /^[\d.]+ kg\/m2$/i.test(r.value ?? '') ? parseFloat(r.value!) : undefined;
   return newestFirst([...recorded.map((r) => (kgm2(r) === undefined ? r : { ...r, ...forAge(person, r.date, kgm2(r)!) })), ...computed]);
 }
 

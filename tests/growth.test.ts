@@ -181,3 +181,20 @@ test("BMI-for-age sigma: the CDC's regression on age gives the file's sigma at e
     expect(sigma, `${r.sex} ${r.agemos}`).toBeCloseTo(r.sigma, 4);
   }
 });
+
+test('BMI-for-age just above the 95th percentile follows the extended method: 90 + 10 x Φ((BMI - P95) / sigma), not the LMS', () => {
+  for (const r of rows('bmi-age-2022.csv').filter((x) => x.agemos <= 240)) {
+    const p95 = r.M * (1 + r.L * r.S * 1.6448536269514722) ** (1 / r.L), x = 0.05 / r.sigma;
+    const expected = 95 + 10 * (x - x ** 3 / 6) / Math.sqrt(2 * Math.PI); // Φ(x) - 0.5 for a small x
+    expect(growthZAtAge('bmi', r.sex === 1 ? 'male' : 'female', r.agemos * 30.4375, p95 + 0.05)?.percentile, `${r.sex} ${r.agemos}`).toBeCloseTo(expected, 4);
+  }
+});
+
+test("BMI-for-age far above: z stops at 8.21, as the CDC's SAS program sets it, never NaN; the value is flagged implausible", () => {
+  for (const bmi of [60, 80, 106.1, 500]) {
+    const g = growthZAtAge('bmi', 'male', 790, bmi)!;
+    expect(g.z, String(bmi)).toBe(8.21);
+    expect(g.implausible).toMatch('limits -4 to 8');
+  }
+  expect(growthZAtAge('bmi', 'male', 10 * 365.25, 45)!.z).toBeLessThan(8.21);
+});

@@ -172,3 +172,19 @@ test('vitals bmi: a percentile in the far tail is shown as 99.99 (or 0.01), neve
   const { rows } = await vitals(store([vs('b1', '39156-5', 45, 'kg/m2', '2023-01-01'), vs('b2', '39156-5', 9, 'kg/m2', '2023-02-01')], '2018-01-01'), 'p', { name: 'bmi' });
   expect(rows.map((r) => r.forAge?.percentile)).toEqual([0.01, 99.99]);
 });
+
+test('vitals bmi: only a recorded BMI (kg/m2) on a clinic day stops GA computing one; a BMI percentile or a home BMI does not', async () => {
+  const { rows } = await vitals(store([
+    vs('w1', '29463-7', 20, 'kg', '2023-05-01'), vs('h1', '8302-2', 110, 'cm', '2023-05-01'),
+    vs('p1', '39156-5', 60, '%', '2023-05-01'), vs('a1', '39156-5', 16, 'kg/m2', '2023-05-01', apple),
+  ], '2018-01-01'), 'p', { name: 'bmi' });
+  expect(rows.filter((r) => r.kind === 'computed').map((r) => r.date)).toEqual(['2023-05-01']);
+});
+
+test('vitals bmi: a height outside since/until still pairs with an adult weight inside; kg/m² and a period date are read', async () => {
+  const period = o('w2', { id: 'w2', category: [{ coding: [{ code: 'vital-signs' }] }], code: { coding: [{ system: 'http://loinc.org', code: '29463-7', display: 'Body weight' }] }, valueQuantity: { value: 70, unit: 'kg', code: 'kg' }, effectiveDateTime: undefined, effectivePeriod: { start: '2026-04-01' } });
+  const adult = await vitals(store([vs('h1', '8302-2', 170, 'cm', '2025-12-01'), period]), 'p', { name: 'bmi', since: '2026-01-01' });
+  expect(adult.rows.map((r) => [r.date, r.kind, r.ids])).toEqual([['2026-04-01', 'computed', ['w2', 'h1']]]);
+  const child = await vitals(store([{ ...vs('b1', '39156-5', 15.9, 'kg/m²', '2023-02-01'), valueQuantity: { value: 15.9, unit: 'kg/m²' } }], '2018-01-01'), 'p', { name: 'bmi' });
+  expect(child.rows[0].forAge?.reference).toBe('CDC extended BMI-for-age (2022)');
+});

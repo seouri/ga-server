@@ -385,10 +385,9 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
     const why = screenZ(zs.map((p) => ({ t: p[0], z: p[1], implausible: p[4] })));
     zs.forEach((p, i) => { if (why[i]) (to.doubted ??= []).push({ t: p[0], id: p[3], why: why[i] as string }); else to.clinic.push([p[0], p[1], undefined, p[3]]); });
   }
-  // BMI: the clinic's recorded ones, then one computed from each weight and height (src/bmi.ts) on the other days, except from a
-  // weight or height whose z-score was set aside as a probable error. A child's BMI z-score from either, screened like the others.
-  const doubted = new Set([...(W.weightZ.doubted ?? []), ...(W.heightZ.doubted ?? [])].map((d) => d.id));
-  const measures = (w: Wearable): Measure[] => w.clinic.filter((p) => !doubted.has(p[3])).map((p) => ({ t: p[0], value: exact.get(p) ?? p[1], id: p[3] }));
+  // BMI: the clinic's recorded ones, then one computed from each weight and height (src/bmi.ts, which leaves out a weight or height
+  // whose z-score is set aside as a probable error) on the other days. A child's BMI z-score from either, screened like the others.
+  const measures = (w: Wearable): Measure[] => w.clinic.map((p) => ({ t: p[0], value: exact.get(p) ?? p[1], id: p[3] }));
   for (const b of pairBmi(measures(W.weight), measures(W.height), person, new Set(W.bmi.clinic.map((p) => p[0].slice(0, 10))))) clinic(W.bmi, b.t, [b.bmi, 10], b.weight.id);
   W.bmi.clinic.sort((a, b) => a[0].localeCompare(b[0]));
   const bz = W.bmi.clinic.flatMap((p) => { const g = growthZ('bmi', person.gender, person.birthDate, p[0], exact.get(p) ?? p[1]); return g ? [{ p, z: Math.round(g.z * 100) / 100, implausible: g.implausible }] : []; });
