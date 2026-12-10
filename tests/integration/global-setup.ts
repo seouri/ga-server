@@ -54,20 +54,22 @@ export default function globalSetup(): (() => void) | undefined {
   // test-only Medplum (docker compose --profile medplum up -d --wait medplum-server), its login in .ga/test-medplum.json,
   // written on the first run. The live config is only read.
   let login: GaConfig = live;
+  let stale = ''; // the way out when the test Medplum does not take the saved login
   if (live.store === 'sqlite') {
     const file = join(dirname(livePath), 'test-medplum.json');
+    stale = `the test Medplum does not take the login in ${file}: if Medplum was recreated or its first setup failed, delete that file and run again`;
     if (!existsSync(file)) child(FIRST, { ...process.env, GA_CONFIG: file, GA_INT_BASE_URL: live.baseUrl ?? 'http://localhost:8103/' });
     login = JSON.parse(readFileSync(file, 'utf8')) as GaConfig;
   }
   // Without the stored password ga setup would try the seeded default and rotate the admin password away from the live config.
-  if (!login.baseUrl || !login.adminPassword) throw new Error(need);
+  if (!login.baseUrl || !login.adminPassword) throw new Error(stale || need);
   const dir = mkdtempSync(join(tmpdir(), 'ga-int-run-'));
   const path = join(dir, 'config.json');
   writeFileSync(path, JSON.stringify({ baseUrl: login.baseUrl, adminPassword: login.adminPassword }), { mode: 0o600 });
   process.env.GA_INT_LIVE_PATIENT_ID = live.patientId ?? ''; // stack.test.ts: another project's record must be invisible
   process.env.GA_CONFIG = process.env.GA_INT_RUN_CONFIG = path;
   try {
-    child(SETUP, process.env);
+    try { child(SETUP, process.env); } catch (e) { throw stale ? new Error(`${(e as Error).message}; ${stale}`) : e; }
     // Lookup off (ga setup writes a fresh config): no fixture name reaches the terminology services; tests that want it pass a stub fetch and turn it on.
     writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), terminologyLookup: false }), { mode: 0o600 });
   } catch (e) {
