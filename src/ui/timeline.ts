@@ -3,7 +3,7 @@ import type { MedplumClient } from '@medplum/core';
 import type { CodeableConcept, Condition, DiagnosticReport, Endpoint, DocumentReference, Encounter, ImagingStudy, Immunization, MedicationRequest, MedicationStatement, Observation, Procedure, Resource, ResourceType } from '@medplum/fhirtypes';
 import { currencyContext, explain, isPlanned, type Ctx } from '../current.ts';
 import { cardiacStudy, hasTag, LAST_SEEN, SRC_DATE } from '../identity.ts';
-import { conceptMatch, highLow, searchAll } from '../labs.ts';
+import { conceptMatch, highLow, searchAll, span } from '../labs.ts';
 import { concept } from '../lists.ts';
 import { concepts } from '../concepts.ts';
 import { noteText } from '../notes.ts';
@@ -50,8 +50,8 @@ export const hasCat = (r: { category?: CodeableConcept[] | CodeableConcept }, re
 // Epic writes many names in capitals. A name with a long word (five letters or more) reads better in title case, its words of
 // up to three letters kept (XR, CT, TTE, LDL); a name of short words only is an abbreviation (EGFR, MCHC) and stays.
 export const titled = (s: string): string => (s !== s.toUpperCase() || !/[A-Z]{5}/.test(s) ? s : s.replace(/[A-Z]{4,}/g, (w) => w[0] + w.slice(1).toLowerCase()));
-const qty = (o: { valueQuantity?: { value?: number; unit?: string; comparator?: string }; valueString?: string; valueCodeableConcept?: CodeableConcept }): string | undefined =>
-  o.valueQuantity?.value !== undefined ? `${o.valueQuantity.comparator ?? ''}${o.valueQuantity.value}${o.valueQuantity.unit ? ` ${o.valueQuantity.unit}` : ''}` : o.valueString ?? text(o.valueCodeableConcept);
+const qty = (o: Pick<Observation, 'valueQuantity' | 'valueString' | 'valueCodeableConcept' | 'valueRange'>): string | undefined =>
+  o.valueQuantity?.value !== undefined ? `${o.valueQuantity.comparator ?? ''}${o.valueQuantity.value}${o.valueQuantity.unit ? ` ${o.valueQuantity.unit}` : ''}` : o.valueString ?? text(o.valueCodeableConcept) ?? span(o.valueRange);
 
 // Inpatient, emergency, a day procedure, an office or virtual visit, a hospital outpatient visit (imaging, lab, echo), or a contact
 // with no visit (refill, orders, telephone). Standard classes first, then Epic's, then the stay's length.

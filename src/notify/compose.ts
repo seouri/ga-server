@@ -37,6 +37,6 @@ export function digestMessage(meds: ReviewItem[], due: Item[], labels: { drug: s
   const n = meds.length + due.length;
   const hasLabel = (t: string) => labels.some((l) => l.drug.toLowerCase() === t.toLowerCase() && (!l.label.status || l.label.status === 'ok'));
   const medLines = meds.map((m) => `• ${m.title}: new${hasLabel(m.title) ? ' (FDA label notes)' : ''}`);
-  const dueLines = due.map((i) => `• ${i.name}: ${i.status}${i.dueDate ? `${i.status === 'overdue' ? ' since' : ''} ${when(i.dueDate, now)}` : ''}${i.doctorsPlan ? " (doctor's plan)" : ''}`);
+  const dueLines = due.map((i) => `• ${i.name}: ${i.status}${i.dueDate ? `${i.status === 'overdue' ? ' since' : ''} ${when(i.dueDate, now)}` : ''}${i.doctorsPlan ? ` (doctor's plan${i.doctorsPlan.flags?.includes('read from a document by AI') ? ', read from a document by AI: check it' : ''})` : ''}`);
   return build(`GA: ${n} item${n === 1 ? '' : 's'} for you`, [['New medications:', medLines], ['Due:', dueLines]], 'Reply a name for why and sources. Not medical advice.');
 }

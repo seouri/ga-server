@@ -30,6 +30,8 @@ describe('notify compose', () => {
       HINT,
     ].join('\n'));
     expect(digestMessage([med], [], [], NOW)).not.toContain('FDA');
+    const typed = { ...d('Colonoscopy', 'due', '2026-12-29', true), doctorsPlan: { ...due(1).doctorsPlan!, flags: ['read from a document by AI'] } } as Item;
+    expect(digestMessage([], [typed], [], NOW)).toContain("• Colonoscopy: due Dec 29 (doctor's plan, read from a document by AI: check it)");
   });
   it('+N more after 5 items', () => {
     const m = digestMessage([], Array.from({ length: 8 }, (_, i) => due(i)), [], NOW);

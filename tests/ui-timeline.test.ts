@@ -242,3 +242,11 @@ test('buildTimeline: a clinic weight named "Body Weight" without a code is a wei
   const t = buildTimeline([{ resourceType: 'Observation', id: 'w1', status: 'final', category: cat('vital-signs'), code: { text: 'Body Weight' }, valueQuantity: { value: 70, unit: 'kg' }, effectiveDateTime: '2024-01-01' } as Resource], '2026-11-23');
   expect(t.wearables.find((w) => w.key === 'weight')?.clinic.map((p) => p[1])).toEqual([70]);
 });
+
+test('buildTimeline: a report result given as a range (C-CDA IVL value) is shown as one, not left out', () => {
+  const all = [
+    { resourceType: 'DiagnosticReport', id: 'u1', status: 'final', code: { text: 'Urinalysis' }, effectiveDateTime: '2024-03-01', result: [{ reference: 'Observation/r1' }] },
+    { resourceType: 'Observation', id: 'r1', status: 'final', code: { text: 'RBC, urine' }, valueRange: { low: { value: 1, unit: '/HPF' }, high: { value: 2, unit: '/HPF' } }, effectiveDateTime: '2024-03-01' },
+  ] as Resource[];
+  expect(buildTimeline(all, '2026-11-23').studies[0].rows).toEqual([['RBC, urine', '1–2 /HPF']]);
+});
