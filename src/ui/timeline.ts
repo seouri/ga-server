@@ -1,7 +1,7 @@
 // ga ui: the record as chronology lanes. buildTimeline is pure (records in, lanes out); loadRecords reads the store.
 import type { MedplumClient } from '@medplum/core';
 import type { CodeableConcept, Condition, DiagnosticReport, Endpoint, DocumentReference, Encounter, ImagingStudy, Immunization, MedicationRequest, MedicationStatement, Observation, Procedure, Resource, ResourceType } from '@medplum/fhirtypes';
-import { currencyContext, explain } from '../current.ts';
+import { currencyContext, explain, isPlanned } from '../current.ts';
 import { cardiacStudy, hasTag, LAST_SEEN, SRC_DATE } from '../identity.ts';
 import { conceptMatch, highLow, searchAll } from '../labs.ts';
 import { concept } from '../lists.ts';
@@ -177,7 +177,7 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
     if (!t) { skip('medications without a date'); continue; }
     // inpatient or outpatient: given in a care setting (a day procedure's sedation), not a prescription (community, discharge)
     if (hasCat(mr, /^(inpatient|outpatient)$/) && !hasCat(mr, /^(community|discharge)$/)) { (given.get(day(t)) ?? given.set(day(t), new Set()).get(day(t))!).add(name); continue; }
-    if (mr.intent === 'plan' || mr.intent === 'proposal') { skip('planned or patient-reported medication entries'); continue; }
+    if (isPlanned(m)) { skip('medications planned or proposed in a plan of treatment (C-CDA), not taken yet'); continue; }
     const e = explain(m, ctx), active = e?.currency === 'current', unconfirmed = e?.currency === 'unconfirmed' ? e.reason : undefined;
     const stop = unconfirmed ? lastListed(m) : mr.dispenseRequest?.validityPeriod?.end ?? mr.dosageInstruction?.[0]?.timing?.repeat?.boundsPeriod?.end ?? ms.effectivePeriod?.end;
     const end = active ? today : stop && stop > t ? stop : t;

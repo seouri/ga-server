@@ -212,3 +212,15 @@ test('buildTimeline: the visit-diagnosis row holds diagnoses coded at visits onl
   expect(buildTimeline(all, '2026-11-23').diagnoses).toEqual([{ label: 'Obesity', dates: ['2024-01-01'] }]);
   expect(makeDetails(all)({ dx: 'Obesity' })!.facts).toContainEqual(['Coded', '1 time']);
 });
+
+const portal = { resourceType: 'Endpoint', status: 'active', identifier: [{ system: 'urn:ga-server:id:smart-source', value: 'portal' }],
+  extension: [{ url: 'urn:ga-server:ext:smart-last-success', valueDateTime: '2026-11-20T08:00:00Z' }, { url: 'urn:ga-server:ext:smart-enabled-types', valueString: 'MedicationRequest' }] } as never;
+const seenNow = { identifier: [{ system: 'urn:ga-server:id:smart:portal', value: 'X/1' }], extension: [{ url: 'urn:ga-server:ext:last-seen', valueDateTime: '2026-11-20T08:00:00Z' }] };
+
+test('buildTimeline: only a C-CDA plan of treatment is left out as planned; a portal order with intent plan is a course, as current_medications lists it', () => {
+  const t = buildTimeline([
+    { resourceType: 'MedicationRequest', id: 'm1', status: 'active', intent: 'plan', medicationReference: { display: 'metformin 500 mg tablet' }, authoredOn: '2024-01-10', subject: {}, ...seenNow },
+    { resourceType: 'MedicationRequest', id: 'm2', status: 'active', intent: 'plan', meta: { tag: [{ system: 'urn:ga-server:tag', code: 'src-ccda' }] }, medicationReference: { display: 'statin 10 mg tablet' }, authoredOn: '2024-01-10', subject: {} },
+  ] as Resource[], '2026-11-23', {}, { endpoints: [portal] });
+  expect(t.medications.map((m) => [m.label, m.current])).toEqual([['metformin', true]]);
+});
