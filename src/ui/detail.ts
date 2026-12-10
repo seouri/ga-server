@@ -125,7 +125,7 @@ export function makeDetails(all: Resource[], currency: { endpoints?: Endpoint[];
   const group = (r: Resource): string => {
     if (r.resourceType === 'Observation') return ({ 'Lab result': 'Lab tests', 'Genetic result': 'Genetic tests', 'Vital sign': 'Vital signs (clinic)', 'Home measurement': 'Home measurements (Apple Health)', Assessment: 'Assessments',
       'Exam finding': 'Exam findings', 'Social history': 'Social history', 'Echo measurement': 'Echo and ECG measurements', 'ECG measurement': 'Echo and ECG measurements', 'Study finding': 'Study findings' } as Record<string, string>)[obsKind(r)] ?? 'Other observations';
-    if (r.resourceType === 'Condition') return hasCat(r, /^problem-list-item$/) ? 'Problems' : 'Diagnoses at visits';
+    if (r.resourceType === 'Condition') return hasCat(r, /^problem-list-item$/) ? 'Problems' : hasCat(r, /^health-concern$/) ? 'Health concerns' : 'Diagnoses at visits';
     if (r.resourceType === 'DocumentReference') return hasCat(r, /^clinical-note$/) ? 'Notes' : hasCat(r, /^summary-document$/) ? 'Encounter summary documents' : 'Stored files';
     if (r.resourceType === 'DiagnosticReport') return geneticTest(r) ? 'Genetic test reports' : isLabPanel(r) ? 'Lab panels' : 'Reports';
     return ({ Encounter: 'Encounters', MedicationRequest: 'Medications', MedicationStatement: 'Medications', MedicationDispense: 'Pharmacy fills', Procedure: 'Procedures', ImagingStudy: 'Imaging studies',

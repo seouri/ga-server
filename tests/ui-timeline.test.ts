@@ -211,6 +211,7 @@ test('buildTimeline: the visit-diagnosis row holds diagnoses coded at visits onl
   const all = [c('1', 'encounter-diagnosis'), c('2', 'health-concern'), c('3', 'encounter-diagnosis', { verificationStatus: { coding: [{ code: 'refuted' }] } }), c('4', 'encounter-diagnosis', { verificationStatus: { coding: [{ code: 'entered-in-error' }] } })];
   expect(buildTimeline(all, '2026-11-23').diagnoses).toEqual([{ label: 'Obesity', dates: ['2024-01-01'] }]);
   expect(makeDetails(all)({ dx: 'Obesity' })!.facts).toContainEqual(['Coded', '1 time']);
+  expect(JSON.stringify(makeDetails(all)({ list: 'index' }))).toMatch('"Health concerns"');
 });
 
 const portal = { resourceType: 'Endpoint', status: 'active', identifier: [{ system: 'urn:ga-server:id:smart-source', value: 'portal' }],
