@@ -223,6 +223,7 @@ services:
     environment:
       PGPASSWORD: medplum # same as POSTGRES_PASSWORD above
       BACKUP_STORE: medplum
+      BACKUP_PROJECT: ${COMPOSE_PROJECT_NAME:-} # a second person's copy names its backups apart
     volumes:
       - ./scripts/backup.sh:/backup.sh:ro
       - ga-binary:/ga-binary:ro
@@ -243,6 +244,7 @@ services:
         condition: service_started
     environment:
       BACKUP_STORE: sqlite
+      BACKUP_PROJECT: ${COMPOSE_PROJECT_NAME:-} # a second person's copy names its backups apart
     volumes:
       - ./scripts/backup.sh:/backup.sh:ro
       - ./.ga:/dot-ga

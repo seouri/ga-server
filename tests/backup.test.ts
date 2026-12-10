@@ -91,3 +91,30 @@ test('each service skips the other store: the pg_dump run does nothing on a SQLi
   expect(run({ BACKUP_STORE: 'medplum' })).toMatch(/skip/);
   expect(readdirSync(join(dir, 'backups'))).toEqual([]);
 });
+
+test('two installs sharing one backup directory: each writes, prunes and stages only its own folders; the first keeps the old names', () => {
+  const ga = join(dir, 'ga'), bin = join(dir, 'fake-bin'), files = join(dir, 'medplum-binary'), B = join(dir, 'backups');
+  for (const d of [ga, B, bin, files]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(ga, 'config.json'), JSON.stringify({ patientId: 'p' }));
+  writeFileSync(join(bin, 'pg_dump'), '#!/bin/sh\necho dump\n', { mode: 0o755 });
+  const old = (p: string) => Array.from({ length: 8 }, (_, i) => `${p}2020-01-0${i + 1}_0000`);
+  for (const n of [...old(''), ...old('ga-second_'), '.tmp-medplum', '.tmp-ga-second_medplum']) mkdirSync(join(B, n));
+  const env = { BACKUP_STORE: 'medplum', PATH: `${bin}:${process.env.PATH}`, MEDPLUM_BINARY_DIR: files };
+  const ls = () => readdirSync(B).sort();
+  // The copy (compose passes its project name): its own prefix and temp dir; the first install's folders untouched.
+  expect(run({ ...env, BACKUP_PROJECT: 'ga-second' })).toMatch(/backup ok: .*\/ga-second_\d{4}-/);
+  expect(ls().filter((n) => n.startsWith('ga-second_'))).toHaveLength(7);
+  expect(ls().filter((n) => /^\d{4}-/.test(n))).toEqual(old(''));
+  expect(ls()).toContain('.tmp-medplum');
+  expect(ls()).not.toContain('.tmp-ga-second_medplum'); // its own leftover, cleared
+  mkdirSync(join(B, '.tmp-ga-second_medplum')); // as if the copy were mid-run
+  // The first install (no project name, or the default one): the old unprefixed names; the copy's folders untouched.
+  for (const p of ['', 'ga-server']) {
+    run({ ...env, BACKUP_PROJECT: p });
+    rmSync(join(B, ls().filter((n) => /^\d{4}-/.test(n)).pop()!), { recursive: true }); // two runs in one minute would collide
+  }
+  expect(ls().filter((n) => /^\d{4}-/.test(n))).toHaveLength(6);
+  expect(ls().filter((n) => n.startsWith('ga-second_'))).toHaveLength(7);
+  expect(ls()).toContain('.tmp-ga-second_medplum');
+  expect(ls()).not.toContain('.tmp-medplum');
+});
