@@ -41,6 +41,7 @@ test('pairBmi: a child\'s height of the next day does not pair; an adult\'s is t
   expect(pairBmi([w('2020-01-01', 30)], [h('2020-01-02', 140)], kid)).toEqual([]);
   expect(pairBmi([w('2029-12-01', 60)], [h('2029-11-01', 165)], kid)).toEqual([]); // 19.9 years: same day only
   expect(pairBmi([w('2030-02-01', 60)], [h('2029-11-01', 165)], kid)).toHaveLength(1); // 20.1 years
+  expect(pairBmi([w('2030-01-01', 60)], [h('2029-11-01', 165)], kid)).toEqual([]); // day 7305: 240.0 months, still same day only
   expect(pairBmi([w('2025-01-01', 70)], [h('2024-01-02', 170)], adult)).toHaveLength(1); // 365 days
   expect(pairBmi([w('2025-01-01', 70)], [h('2024-01-01', 170)], adult)).toEqual([]); // 366 days
 });

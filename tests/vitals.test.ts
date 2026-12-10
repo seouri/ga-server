@@ -130,7 +130,9 @@ const store = (obs: Observation[], birthDate = '1970-01-01') => ({
   search: async (_t: string, q: URLSearchParams) => {
     const codes = q.get('code')?.split(',').map((c) => c.split('|')[1]);
     const notApple = q.getAll('_tag:not').length > 0;
-    const hit = (x: Observation) => (codes ? x.code?.coding?.some((c) => codes.includes(c.code!)) : false) && !(notApple && x.meta?.tag?.some((t) => t.code === 'src-apple-health'));
+    const when = (x: Observation) => (x.effectiveDateTime ?? x.effectivePeriod?.start ?? '').slice(0, 10);
+    const inRange = (x: Observation) => q.getAll('date').every((d) => (d.startsWith('ge') ? when(x) >= d.slice(2) : when(x) < d.slice(2)));
+    const hit = (x: Observation) => (codes ? x.code?.coding?.some((c) => codes.includes(c.code!)) : false) && !(notApple && x.meta?.tag?.some((t) => t.code === 'src-apple-health')) && inRange(x);
     return { resourceType: 'Bundle', entry: obs.filter(hit).map((resource) => ({ resource })) };
   },
 }) as unknown as MedplumClient;
