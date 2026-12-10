@@ -126,9 +126,14 @@ function writeConfig(out: string, cfg: GaConfig): void {
 
 // GA's own store: no logins, so no project, client or admin password; only the self Patient and the config. Keys already in
 // the config (Medplum's, for a rollback; storeUrl) are kept.
+// GA_STORE_PORT (a second person's copy: setup.sh passes its .env value) is this install's store port: written as storeUrl
+// before the self Patient is made, so neither lands in the first person's store on the default port.
 async function setupStore(out: string, stored: GaConfig | undefined): Promise<GaConfig> {
-  const patient = await selfPatient(await getClient({ ...(stored ?? ({} as GaConfig)), store: 'sqlite' }));
-  const cfg: GaConfig = { ...stored, patientId: patient.id as string, store: 'sqlite', terminologyLookup: lookupChoice(stored) };
+  const port = process.env.GA_STORE_PORT;
+  if (port && !/^\d{2,5}$/.test(port)) throw new GaError(`GA_STORE_PORT must be a port number, not ${port}`);
+  const base = { ...(stored ?? ({} as GaConfig)), ...(port && { storeUrl: `http://127.0.0.1:${port}/` }) };
+  const patient = await selfPatient(await getClient({ ...base, store: 'sqlite' }));
+  const cfg: GaConfig = { ...base, patientId: patient.id as string, store: 'sqlite', terminologyLookup: lookupChoice(stored) };
   writeConfig(out, cfg);
   return cfg;
 }

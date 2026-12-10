@@ -33,12 +33,15 @@ One GA install holds one person's record. For another person on the same compute
 
 ```sh
 COMPOSE_PROJECT_NAME=ga-server-2
+GA_STORE_PORT=8220
+GA_GATEWAY_PORT=8210
 GA_FHIR_PORT=8203
 GA_APP_PORT=3100
-GA_GATEWAY_PORT=8210
 ```
 
-The copy has its own database and stored files (Docker volumes `ga-server-2_ga-postgres` and `ga-server-2_ga-binary`), its own `.ga/` (config, portal connections, shares) and its own backups, so the two records never mix. Check with `docker compose config | head -1` in the copy that the name is the new one before starting it: without `COMPOSE_PROJECT_NAME`, Docker would treat the copy as the first install. Its admin app is at `http://localhost:<GA_APP_PORT>`. The `ga` command stays with the first install; in the copy, run `node src/cli.ts <command>` (a re-run of `ga setup` there returns to the copy's own port). An agent started in a folder talks to that folder's record. Public access (Tailscale Funnel, `GA_PUBLIC_URL`) for the copy needs its own Funnel port pointing at its gateway port; `ga notify` (texts) reaches only the install on port 8110.
+`GA_STORE_PORT` is GA's own store's port: `./setup.sh` writes it to the copy's `.ga/config.json` (`storeUrl`), so the copy's commands and agents reach its own store, never the first one on 8120. `GA_FHIR_PORT` and `GA_APP_PORT` are Medplum's (a copy set up with `GA_STORE=medplum`); a Medplum copy that later runs `ga migrate-store` needs `"storeUrl": "http://127.0.0.1:<GA_STORE_PORT>/"` in its `.ga/config.json` first.
+
+The copy has its own record and stored files (on GA's own store, in its own `.ga/store/`; on Medplum, in the Docker volumes `ga-server-2_ga-postgres` and `ga-server-2_ga-binary`), its own `.ga/` (config, portal connections, shares) and its own backups, so the two records never mix. If you set `GA_BACKUP_DIR`, give each copy its own directory: pruning keeps the newest 7 dated folders in it, whichever install wrote them. Check with `docker compose config | head -1` in the copy that the name is the new one before starting it: without `COMPOSE_PROJECT_NAME`, Docker would treat the copy as the first install. Its admin app is at `http://localhost:<GA_APP_PORT>`. The `ga` command stays with the first install; in the copy, run `node src/cli.ts <command>` (a re-run of `ga setup` there returns to the copy's own port). An agent started in a folder talks to that folder's record. Public access (Tailscale Funnel, `GA_PUBLIC_URL`) for the copy needs its own Funnel port pointing at its gateway port; `ga notify` (texts) reaches only the install on port 8110.
 
 ## Backup
 

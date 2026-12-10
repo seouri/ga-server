@@ -47,3 +47,11 @@ test('only ga-gateway has a fixed hostname: a recreated gateway knows its own de
   expect(service('ga-gateway')).toMatch(/\n\s+hostname: ga-gateway\n/);
   expect(service('ga-sync')).not.toMatch(/hostname:/);
 });
+
+// A second person's copy writes its own store port into .ga/config.json (storeUrl, for its host CLI): inside the container
+// ga-store must still listen on 8120, where its published port, its healthcheck and ga-sync and ga-gateway reach it.
+test('ga-store listens on 8120 inside whatever storeUrl the config holds; the services reach it by name', () => {
+  const service = (name: string) => compose.split(/^  (?=\S)/m).find((b) => b.startsWith(`${name}:`)) ?? '';
+  for (const s of ['ga-store', 'ga-sync', 'ga-gateway']) expect(service(s), s).toMatch(/^\s+GA_STORE_URL: 'http:\/\/ga-store:8120\/'( +#.*)?$/m);
+  expect(service('ga-store')).toMatch(/'127\.0\.0\.1:\$\{GA_STORE_PORT:-8120\}:8120'/);
+});

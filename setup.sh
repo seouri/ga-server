@@ -46,8 +46,10 @@ fi
 if [ "$profile" = sqlite ]; then
   echo "==> docker compose --profile sqlite up -d ga-store (waits until GA's store is ready)"
   docker compose --profile sqlite up -d --wait --wait-timeout 120 ga-store
+  # This install's store port (.env GA_STORE_PORT: a second person on this computer has their own): written to .ga/config.json.
+  sport=$(sed -n 's/^GA_STORE_PORT=//p' .env 2>/dev/null | tail -1)
   echo "==> ga setup"
-  GA_STORE=sqlite node src/cli.ts setup
+  GA_STORE=sqlite GA_STORE_PORT="$sport" node src/cli.ts setup
   echo "==> docker compose --profile sqlite up -d"
   docker compose --profile sqlite up -d
 else

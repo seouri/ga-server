@@ -138,6 +138,7 @@ services:
     environment:
       GA_CONFIG: /ga/.ga/config.json
       GA_STORE_HOST: 0.0.0.0
+      GA_STORE_URL: 'http://ga-store:8120/' # its port inside: always 8120, whatever host port a second copy's storeUrl names
     command: ['node', '--max-old-space-size=192', 'src/store-serve.ts']
     healthcheck:
       test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:8120/healthz'] # busybox wget: no second node process

@@ -39,6 +39,12 @@ test('a setup re-run on the store keeps the other config keys (Medplum rollback,
   expect(cfg.patientId).not.toBe('old');
 });
 
+test('a second person\'s copy (GA_STORE_PORT from its .env, passed by setup.sh): setup writes that store address, so its CLI never reaches the first store', async () => {
+  vi.stubEnv('GA_STORE_PORT', '8220');
+  await setup('http://127.0.0.1:9/');
+  expect(JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')).storeUrl).toBe('http://127.0.0.1:8220/');
+});
+
 test('setup on the store refuses to overwrite a config it cannot parse', async () => {
   writeFileSync(join(dir, 'config.json'), '{"clientSecret": "s",');
   await expect(setup('http://127.0.0.1:9/')).rejects.toThrow(/cannot read/);
