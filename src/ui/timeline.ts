@@ -343,7 +343,7 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
     if (hasCat(o, /^vital-signs$/)) {
       const bp = bpOf(o);
       if (bp) W.bp.clinic.push([t, bp[0], bp[1], o.id ?? '']);
-      else if (v !== undefined && (code === '29463-7' || /^weight$/i.test(name))) {
+      else if (v !== undefined && (code === '29463-7' || /^(body )?weight$/i.test(name))) {
         const kg = mass(o, v);
         if (kg) clinic(W.weight, t, kg, o.id); else skip('clinic weights in a unit the page does not convert');
       }

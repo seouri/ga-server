@@ -236,3 +236,8 @@ test('buildTimeline: a current clinic-setting order (outpatient, confirmed by th
   expect(JSON.stringify(given)).toMatch('midazolam');
   expect(JSON.stringify(given)).not.toMatch('adalimumab');
 });
+
+test('buildTimeline: a clinic weight named "Body Weight" without a code is a weight, as "Body height" is a height', () => {
+  const t = buildTimeline([{ resourceType: 'Observation', id: 'w1', status: 'final', category: cat('vital-signs'), code: { text: 'Body Weight' }, valueQuantity: { value: 70, unit: 'kg' }, effectiveDateTime: '2024-01-01' } as Resource], '2026-11-23');
+  expect(t.wearables.find((w) => w.key === 'weight')?.clinic.map((p) => p[1])).toEqual([70]);
+});
