@@ -4,7 +4,7 @@ import type { MedplumClient } from '@medplum/core';
 import type { CodeableConcept, Composition, Condition, HumanName, Identifier, MedicationStatement, Observation, Patient, Resource } from '@medplum/fhirtypes';
 import { XMLParser } from 'fast-xml-parser';
 import { rtfToText } from './ehi/rtf.ts';
-import { convertCcdaToFhir, convertXmlToCcda, mapCcdaSystemToFhir, mapTimestampOrBooleanValue, nodeToPlainText, OBSERVATION_VALUE_CONTENT } from '../vendor/medplum-ccda/index.ts';
+import { convertCcdaToFhir, convertXmlToCcda, mapCcdaSystemToFhir, mapTimestampOrBooleanValue, nodeToPlainText, OBSERVATION_VALUE_CONTENT, rtfValueText } from '../vendor/medplum-ccda/index.ts';
 import { mapCcdaAllergyCategoryAndType } from '../vendor/medplum-ccda/systems.ts';
 import * as OID from '../vendor/medplum-ccda/oids.ts';
 import { sanitizeNullFlavors } from '../vendor/medplum-ccda/sanitize.ts';
@@ -161,10 +161,7 @@ const VALUE_TYPES = new Set(['PQ', 'CO', 'CD', 'CE', 'ST', 'INT', 'REAL', 'TS', 
 // An ED value the library reads (medplum#11242): text, inline or by narrative reference; binary ED (a PDF) has no value[x] type.
 const textED = (v: CcdaReference) => ((v['@_mediaType'] ?? 'text/plain').startsWith('text/') && (v['@_representation'] ?? 'TXT') === 'TXT') || rtfED(v);
 // Epic's pathology text: base64 RTF, read with GA's RTF reader (the library's rtfToText option); unread when it is not base64 or has no text.
-const rtfED = (v: CcdaReference) => {
-  if (v['@_mediaType'] !== 'text/rtf' || v['@_representation'] !== 'B64' || !v['#text']) return false;
-  try { return !!rtfToText(atob(v['#text'].replace(/\s+/g, ''))).trim(); } catch { return false; }
-};
+const rtfED = (v: CcdaReference) => !!rtfValueText(v, rtfToText); // the converter's own reading, so what counts as converted is what is stored
 const ENCOUNTER_DIAGNOSIS = [OID.OID_ENCOUNTER_DIAGNOSIS, OID.OID_ENCOUNTER_DIAGNOSIS_V2];
 // Sections whose concern acts the library reads as one record per SUBJ observation (processConditionAct, processAllergyIntoleranceAct).
 const ALLERGIES = [OID.OID_ALLERGIES_SECTION_ENTRIES_REQUIRED, OID.OID_ALLERGIES_SECTION_ENTRIES_OPTIONAL, OID.OID_ALLERGIES_SECTION_ENTRIES_REQUIRED_V2,

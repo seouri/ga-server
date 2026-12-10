@@ -258,6 +258,25 @@ const SERVICE_REQUEST_INTENTS: Record<string, ServiceRequest['intent']> = {
   ARQ: 'order',
 };
 
+/**
+ * The plain text of an `ED` value of `mediaType="text/rtf"` `representation="B64"` (Epic: a pathology result's final diagnosis
+ * or gross description), read by the caller's RTF reader; undefined when it is not that, not base64 or has no text.
+ * A FHIR string allows space, tab and line breaks only: a no-break space or a control character becomes a space.
+ * @param value - The ED value.
+ * @param rtfToText - The RTF reader.
+ * @returns The text, or undefined.
+ */
+export function rtfValueText(value: CcdaReference, rtfToText: (rtf: string) => string): string | undefined {
+  if (value['@_mediaType'] !== 'text/rtf' || value['@_representation'] !== 'B64' || !value['#text']) {
+    return undefined;
+  }
+  try {
+    return rtfToText(atob(value['#text'].replace(/\s+/g, ''))).replace(/[^\S \r\n\t]|[\u0000-\u0008\u000e-\u001f]/g, ' ').trim() || undefined;
+  } catch {
+    return undefined; // not base64: unread
+  }
+}
+
 export function convertCcdaToFhir(ccda: Ccda, options?: CcdaToFhirOptions): Bundle {
   return new CcdaToFhirConverter(sanitizeNullFlavors(ccda), options).convert();
 }
@@ -2306,17 +2325,9 @@ class CcdaToFhirConverter {
   private mapEncapsulatedDataToString(value: CcdaReference): string | undefined {
     const mediaType = value['@_mediaType'] ?? 'text/plain';
     const representation = value['@_representation'] ?? 'TXT';
-    if (mediaType === 'text/rtf' && representation === 'B64' && this.options?.rtfToText && value['#text']) {
-      // Epic: a pathology result's text (final diagnosis, gross description) as base64 RTF; the caller's reader makes it plain text
-      try {
-        // A FHIR string allows space, tab and line breaks only: a no-break space or a control character becomes a space
-        const text = this.options.rtfToText(atob(value['#text'].replace(/\s+/g, ''))).replace(/[^\S \r\n\t]|[\u0000-\u0008\u000e-\u001f]/g, ' ').trim();
-        if (text) {
-          return text;
-        }
-      } catch {
-        // not base64: unread, as below
-      }
+    const rtf = this.options?.rtfToText && rtfValueText(value, this.options.rtfToText);
+    if (rtf) {
+      return rtf;
     }
     if (!mediaType.startsWith('text/') || representation !== 'TXT') {
       // Binary content, such as a PDF, has no Observation.value[x] type in FHIR R4

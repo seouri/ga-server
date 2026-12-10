@@ -191,6 +191,10 @@ test('TS and BL values are converted (valueDateTime, valueBoolean), not named; l
 test('a binary ED value (no FHIR value type) is named; a text one is converted', () => {
   const pdf = convertCcdaLocal(EPIC.replace('<value xsi:type="ED"><reference value="#res3"/></value>', '<value xsi:type="ED" mediaType="application/pdf" representation="B64">JVBERi0=</value>'));
   expect(pdf.notImported).toContainEqual({ section: 'Results', templateId: '2.16.840.1.113883.10.20.22.4.2', entries: 1, reason: 'ED value not converted' });
+  // An RTF value whose text is only control characters: the converter stores nothing, so it is named, not counted as converted.
+  const rtf = (body: string) => convertCcdaLocal(EPIC.replace('<value xsi:type="ED"><reference value="#res3"/></value>', `<value xsi:type="ED" mediaType="text/rtf" representation="B64">${btoa(body)}</value>`));
+  expect(rtf("{\\rtf1\\ansi \\'01\\'02}").notImported).toContainEqual({ section: 'Results', templateId: '2.16.840.1.113883.10.20.22.4.2', entries: 1, reason: 'ED value not converted' });
+  expect(rtf('{\\rtf1\\ansi Benign.}').notImported).not.toContainEqual(expect.objectContaining({ reason: 'ED value not converted' }));
 });
 
 test('care team: every member and performer is a participant; a member without performer or a non-act component is named', () => {
