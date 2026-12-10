@@ -14,14 +14,18 @@ import { defaultConfigPath, type GaConfig, storeKind } from '../../src/config.ts
 const url = (f: string) => JSON.stringify(new URL(f, import.meta.url).href);
 const child = (code: string, env: NodeJS.ProcessEnv): void => {
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env, stdio: ['ignore', 'inherit', 'inherit'] });
-  if (r.status !== 0) throw new Error(`integration global setup: child exited ${r.status ?? r.signal}`);
+  if (r.status !== 0) throw Object.assign(new Error(`integration global setup: child exited ${r.status ?? r.signal}`), { status: r.status });
 };
+// Medplum refused the admin login (only that, not Medplum being down): the child exits with this code.
+const REFUSED = 3;
+const refused = `(e) => { if (String(e?.message).startsWith('admin login failed')) { console.error(e.message); process.exit(${REFUSED}); } throw e; }`;
+const isRefused = (e: unknown) => (e as { status?: number }).status === REFUSED;
 // setup() writes the ga-test project's GA config to GA_CONFIG (the temp file); then the guard, and the project is emptied.
 const SETUP = `const { getClient, loadConfig } = await import(${url('../../src/config.ts')});
   const { setup } = await import(${url('../../src/setup.ts')});
   const { assertTestProject, emptyTestProject, retryLimited } = await import(${url('./helpers.ts')});
   const { baseUrl } = loadConfig();
-  const cfg = await retryLimited(() => setup(baseUrl, { projectName: 'ga-test', noRotate: true, out: process.env.GA_CONFIG }));
+  const cfg = await retryLimited(() => setup(baseUrl, { projectName: 'ga-test', noRotate: true, out: process.env.GA_CONFIG })).catch(${refused});
   const client = await getClient(cfg);
   await assertTestProject(client);
   await emptyTestProject(client); // what a run that stopped half-way left`;
@@ -29,7 +33,7 @@ const SETUP = `const { getClient, loadConfig } = await import(${url('../../src/c
 // GA_CONFIG (.ga/test-medplum.json) before the change. A Medplum that holds a record has a rotated password: this fails there.
 const FIRST = `const { setup } = await import(${url('../../src/setup.ts')});
   const { retryLimited } = await import(${url('./helpers.ts')});
-  await retryLimited(() => setup(process.env.GA_INT_BASE_URL, { projectName: 'ga-test', out: process.env.GA_CONFIG }));`;
+  await retryLimited(() => setup(process.env.GA_INT_BASE_URL, { projectName: 'ga-test', out: process.env.GA_CONFIG })).catch(${refused});`;
 const EMPTY = `const { getClient, loadConfig } = await import(${url('../../src/config.ts')});
   const { emptyTestProject } = await import(${url('./helpers.ts')});
   await emptyTestProject(await getClient(loadConfig()));`;
@@ -57,9 +61,16 @@ export default function globalSetup(): (() => void) | undefined {
   let stale = ''; // the way out when the test Medplum does not take the saved login
   if (live.store === 'sqlite') {
     const file = join(dirname(livePath), 'test-medplum.json');
-    stale = `the test Medplum does not take the login in ${file}: if Medplum was recreated or its first setup failed, delete that file and run again`;
-    if (!existsSync(file)) child(FIRST, { ...process.env, GA_CONFIG: file, GA_INT_BASE_URL: live.baseUrl ?? 'http://localhost:8103/' });
-    login = JSON.parse(readFileSync(file, 'utf8')) as GaConfig;
+    stale = `the test Medplum does not take the login in ${file}: if Medplum's volumes were removed or its first setup failed, delete that file and run again`;
+    if (!existsSync(file)) {
+      const base = live.baseUrl ?? 'http://localhost:8103/';
+      try { child(FIRST, { ...process.env, GA_CONFIG: file, GA_INT_BASE_URL: base }); } catch (e) {
+        throw isRefused(e) ? new Error(`the Medplum at ${base} is not a fresh one (its admin password was changed): integration tests need a test-only Medplum, never one that holds a record; remove Medplum's volumes first (CONTRIBUTING.md)`) : e;
+      }
+    }
+    try { login = JSON.parse(readFileSync(file, 'utf8')) as GaConfig; } catch {
+      throw new Error(`cannot read ${file}: restore it from a backup (dot-ga.tgz); delete it only together with Medplum's volumes, or the test Medplum's admin password is lost`);
+    }
   }
   // Without the stored password ga setup would try the seeded default and rotate the admin password away from the live config.
   if (!login.baseUrl || !login.adminPassword) throw new Error(stale || need);
@@ -69,7 +80,7 @@ export default function globalSetup(): (() => void) | undefined {
   process.env.GA_INT_LIVE_PATIENT_ID = live.patientId ?? ''; // stack.test.ts: another project's record must be invisible
   process.env.GA_CONFIG = process.env.GA_INT_RUN_CONFIG = path;
   try {
-    try { child(SETUP, process.env); } catch (e) { throw stale ? new Error(`${(e as Error).message}; ${stale}`) : e; }
+    try { child(SETUP, process.env); } catch (e) { throw stale && isRefused(e) ? new Error(`${(e as Error).message}; ${stale}`) : e; }
     // Lookup off (ga setup writes a fresh config): no fixture name reaches the terminology services; tests that want it pass a stub fetch and turn it on.
     writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), terminologyLookup: false }), { mode: 0o600 });
   } catch (e) {
