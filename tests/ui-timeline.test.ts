@@ -146,3 +146,11 @@ test('buildTimeline: clinic weights in g, oz and lb and heights in m are convert
   expect(z('heightZ')).toEqual([exact('height', '2024-01-01', 101.23)]);
   expect(t.left['clinic weights in a unit the page does not convert']).toBeUndefined();
 });
+
+test('buildTimeline: a z-score lane whose readings are all set aside still shows, with its question marks', () => {
+  const t = buildTimeline([vitalOf('w1', '29463-7', 'Body weight', 0.3, 'kg', '2020-01-01T10:00:00Z'), vitalOf('w2', '29463-7', 'Body weight', 0.5, 'kg', '2020-02-10T10:00:00Z')],
+    '2026-11-23', { gender: 'female', birthDate: '2020-01-01' });
+  const wz = t.wearables.find((w) => w.key === 'weightZ');
+  expect(wz?.clinic).toEqual([]);
+  expect(wz?.doubted?.map((d) => d.id)).toEqual(['w1', 'w2']);
+});

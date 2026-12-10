@@ -363,7 +363,7 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
     zs.forEach((p, i) => { if (why[i]) (to.doubted ??= []).push({ t: p[0], id: p[3], why: why[i] as string }); else to.clinic.push(p); });
   }
   const bySeries = [...labs.values()].map((s) => ({ ...s, points: s.points.sort((a, b) => a[0].localeCompare(b[0])) })).sort((a, b) => b.points.length - a.points.length);
-  const wearables = Object.values(W).filter((w) => w.points.length || w.clinic.length)
+  const wearables = Object.values(W).filter((w) => w.points.length || w.clinic.length || w.doubted?.length)
     .map((w) => ({ ...w, points: w.points.sort((a, b) => a[0].localeCompare(b[0])), clinic: w.clinic.sort((a, b) => a[0].localeCompare(b[0])) }));
 
   const dates = [...encounters, ...problems, ...procedures, ...studies, ...immunizations, ...notes].map((e) => e.t)
