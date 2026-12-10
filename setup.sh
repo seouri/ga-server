@@ -39,8 +39,10 @@ fi
 # A new install keeps its records in GA's own SQLite store (the sqlite compose profile); GA_STORE=medplum ./setup.sh picks Medplum
 # (the medplum profile). An existing config that names no store is an install on Medplum: it stays there until ga migrate-store.
 # .env names the profile, so a plain `docker compose up -d` starts the right services.
+# GA_STORE counts only for a new install: re-running setup never moves an existing install to the other store.
 profile=sqlite
-if [ "${GA_STORE:-}" = medplum ] || { [ -f .ga/config.json ] && ! grep -q '"store": *"sqlite"' .ga/config.json; }; then profile=medplum; fi
+if [ -f .ga/config.json ]; then grep -q '"store": *"sqlite"' .ga/config.json || profile=medplum
+elif [ "${GA_STORE:-}" = medplum ]; then profile=medplum; fi
 if ! grep -q '^COMPOSE_PROFILES=' .env 2>/dev/null; then
   [ -s .env ] && [ -n "$(tail -c1 .env)" ] && echo >> .env
   echo "COMPOSE_PROFILES=$profile" >> .env
@@ -57,7 +59,7 @@ else
   echo "==> docker compose --profile medplum up -d (waits until the FHIR server is healthy)"
   docker compose --profile medplum up -d --wait --wait-timeout 300
   echo "==> ga setup"
-  node src/cli.ts setup
+  GA_STORE=medplum node src/cli.ts setup
 fi
 echo "==> npm link (puts 'ga' on your PATH)"
 npm link || echo "npm link failed; use 'node src/cli.ts' instead of 'ga'"
