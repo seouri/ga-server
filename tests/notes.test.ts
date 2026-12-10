@@ -142,3 +142,18 @@ test('notesSearch: a preliminary and a final report on one order are both search
   expect((await notesSearch(client, 'prelim', { text: 'aortic' })).rows.map((r) => r.id).sort()).toEqual(['f', 'p']);
   expect((await notesSearch(client, 'prelim', { text: 'trileaflet' })).rows.map((r) => r.id)).toEqual(['p']);
 });
+
+test('notesSearch: since/until go to the server, so an old note is found behind more than the scan cap of newer ones', async () => {
+  const newer = Array.from({ length: 5000 }, (_, i) => lu(doc(`n${i}`, 'recent note', { date: '2025-06-01' })));
+  const old = lu(doc('old', 'colonoscopy in 2019', { date: '2019-03-01' }));
+  const client = { search: async (t: string, q: URLSearchParams) => {
+    if (t !== 'DocumentReference') return { resourceType: 'Bundle', total: 0, entry: [] };
+    const range = q.getAll('date');
+    const all = [...newer, old].filter((d) => range.every((r) => (r.startsWith('ge') ? d.date >= r.slice(2) : d.date < r.slice(2))));
+    if (q.get('_count') === '1') return { resourceType: 'Bundle', total: all.length, entry: all.slice(0, 1).map((resource) => ({ resource })) };
+    // One page per call: the first 5000 (the scan cap) and a next link, as a server pages a long list.
+    return { resourceType: 'Bundle', entry: all.slice(0, 5000).map((resource) => ({ resource })), ...(all.length > 5000 && { link: [{ relation: 'next', url: 'http://x/next' }] }) };
+  } } as unknown as MedplumClient;
+  const r = await notesSearch(client, 'cap', { text: 'colonoscopy', since: '2019-01-01', until: '2019-12-31' });
+  expect(r.rows.map((x) => x.id)).toEqual(['old']);
+});

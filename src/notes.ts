@@ -59,8 +59,15 @@ const cache = new WeakMap<MedplumClient, Map<string, Cached>>();
 
 async function load<T extends DocumentReference | Communication | DiagnosticReport | Observation>(
   client: MedplumClient, patientId: string, type: Searched, sort: string, row: (r: T) => Body | undefined, only: [string, string][] = [],
+  when: { since?: string; until?: string } = {},
 ): Promise<Cached> {
   const subject = `Patient/${patientId}`;
+  // The window goes to the server on the sort's date, so a record older than SCAN newer ones is still read. It is part of the
+  // cache key: shortcut: one cached entry per window asked for in this process; bound it if a long-running gateway grows.
+  // shortcut: a record without that date (a note dated only by context.period, a result only by issued) falls outside a window.
+  const range = new URLSearchParams();
+  dateRange(range, sort, when.since, when.until);
+  only = [...only, ...range];
   const b = await client.search(type as 'Communication', new URLSearchParams([['subject', subject], ...only, ['_sort', '-_lastUpdated'], ['_count', '1'], ['_elements', 'id,meta'], ['_total', 'accurate']]), { cache: 'no-cache' });
   // No total: cannot tell a delete, so always reload.
   const stamp = b.total === undefined ? undefined : `${b.total}|${b.entry?.[0]?.resource?.meta?.lastUpdated}`;
@@ -81,6 +88,7 @@ export async function notesSearch(
   { text, since, until, limit = 50 }: { text?: string; since?: string; until?: string; limit?: number },
 ): Promise<{ rows: NoteRow[]; total: number; truncated?: true; hint?: string }> {
   dateRange(new URLSearchParams(), 'date', since, until); // validates since/until
+  const when = { since, until };
   const named = (c?: { text?: string; coding?: { display?: string }[] }) => c?.text ?? c?.coding?.find((x) => x.display)?.display;
   const [docs, msgs, reports, results, findings] = await Promise.all([
     load(client, patientId, 'DocumentReference', 'date', (d: DocumentReference) => {
@@ -88,28 +96,28 @@ export async function notesSearch(
       if (body === undefined) return undefined;
       const kind = d.type?.text ?? d.type?.coding?.find((c) => c.display)?.display ?? 'note';
       return { body, date: (d.date ?? d.context?.period?.start)?.slice(0, 10), kind, author: d.author?.[0]?.display, type: 'DocumentReference', id: d.id };
-    }),
+    }, [], when),
     load(client, patientId, 'Communication', 'sent', (c: Communication) => {
       const body = messageText(c);
       if (!body) return undefined;
       return { body, date: (c.sent ?? c.received)?.slice(0, 10), kind: 'message', author: c.sender?.display, type: 'Communication', id: c.id };
-    }),
+    }, [], when),
     load(client, patientId, 'DiagnosticReport', 'date', (d: DiagnosticReport) => {
       const body = reportText(d) ?? '', order = d.basedOn?.find((b) => b.reference)?.reference;
       if (!body && !order) return undefined; // with an order, its findings may be its only text
       return { body, order, date: (d.effectiveDateTime ?? d.effectivePeriod?.start ?? d.issued)?.slice(0, 10), kind: `report: ${named(d.code) ?? 'report'}`, author: (d.resultsInterpreter ?? d.performer)?.[0]?.display, type: 'DiagnosticReport', id: d.id };
-    }),
+    }, [], when),
     // Text results only (the server leaves out those with no text value), never Apple Health's.
     load(client, patientId, 'Observation', 'date', (o: Observation) => {
       const body = o.valueString;
       if (!body || body.length < RESULT_TEXT) return undefined;
       return { body, date: (o.effectiveDateTime ?? o.effectivePeriod?.start ?? o.issued)?.slice(0, 10), kind: `report text: ${named(o.code) ?? 'result'}${o.basedOn?.[0]?.display ? ` (${o.basedOn[0].display})` : ''}`, author: o.performer?.[0]?.display, type: 'Observation', id: o.id };
-    }, [['value-string:missing', 'false'], ['_tag:not', `${TAG}|src-apple-health`]]),
+    }, [['value-string:missing', 'false'], ['_tag:not', `${TAG}|src-apple-health`]], when),
     load(client, patientId, 'Observation', 'date', (o: Observation) => {
       const body = findingText(o);
       if (!body) return undefined;
       return { body, order: o.basedOn?.find((b) => b.reference)?.reference, date: (o.effectiveDateTime ?? o.issued)?.slice(0, 10), kind: `report text: findings${o.basedOn?.[0]?.display ? ` (${o.basedOn[0].display})` : ''}`, type: 'Observation', id: o.id };
-    }, [['category', 'study-finding']]),
+    }, [['category', 'study-finding']], when),
   ]);
   // A study's findings read as part of its report: one row, opened by the id of the order's first report (a preliminary and a
   // final report on one order are both rows). Findings with no report stay their own rows.
