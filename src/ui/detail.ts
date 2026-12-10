@@ -387,7 +387,7 @@ export function makeDetails(all: Resource[], currency: { endpoints?: Endpoint[];
     if (rs[0].resourceType === 'Observation') {
       const by = new Map<string, Observation[]>();
       for (const o of rs as Observation[]) { const k = seriesKey(o); (by.get(k) ?? by.set(k, []).get(k)!).push(o); }
-      const rows = [...by].map(([k, os]) => { const l = series.get(k)!.filter((o) => os.includes(o)).at(-1)!; return { name: nameOf(l), row: [{ v: nameOf(l), q: `series=${k}` }, String(os.length), cell(l), day(dateOf(l))] as Cell[] }; });
+      const rows = [...by].map(([k, os]) => { const mine = new Set(os), l = series.get(k)!.findLast((o) => mine.has(o))!; return { name: nameOf(l), row: [{ v: nameOf(l), q: `series=${k}` }, String(os.length), cell(l), day(dateOf(l))] as Cell[] }; });
       table(d, 'Tests and measures', rows.sort((a, b) => a.name.localeCompare(b.name)).map((x) => x.row), ['Name', 'Results', 'Latest', 'Date']);
     } else if (name === 'Medications') {
       const by = new Map<string, Resource[]>();
