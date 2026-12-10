@@ -107,7 +107,8 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
   const byId = new Map(all.map((r) => [`${r.resourceType}/${r.id}`, r]));
   const ctx = currencyContext(all, currency.endpoints ?? [], currency.newestImport);
   // An active record the rule cannot confirm is drawn to the day a source last listed it.
-  const lastListed = (r: Resource) => day((r as { extension?: { url: string; valueDateTime?: string }[] }).extension?.find((e) => e.url === LAST_SEEN || e.url === SRC_DATE)?.valueDateTime);
+  const ext = (r: Resource, url: string) => (r as { extension?: { url: string; valueDateTime?: string }[] }).extension?.find((e) => e.url === url)?.valueDateTime;
+  const lastListed = (r: Resource) => day(ext(r, LAST_SEEN) ?? ext(r, SRC_DATE)); // last-seen first, as the rule reads it
 
   // Encounters. A day procedure is recorded twice by Epic (the hospital encounter and its surgery log): one mark per day.
   const encounters: Ev[] = [];

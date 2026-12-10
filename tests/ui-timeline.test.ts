@@ -172,6 +172,9 @@ test('buildTimeline: a medication or problem the portal stopped returning is not
   const problem = (l: string) => t.problems.find((p) => p.label === l)!;
   expect(problem('Asthma').end).toBeUndefined();
   expect(problem('Back pain')).toMatchObject({ end: '2025-06-01', sub: expect.stringMatching(/^unconfirmed: the hospital portal stopped returning it/) });
+  // a record that also has a source date (written first) ends at its last-seen date, the one the reason names
+  const both = { ...all[0], extension: [{ url: 'urn:ga-server:ext:source-date', valueDateTime: '2024-01-10T00:00:00Z' }, ...(all[0] as { extension: object[] }).extension] } as Resource;
+  expect(buildTimeline([both], '2026-11-23', {}, { endpoints: [endpoint] }).medications[0]).toMatchObject({ end: '2025-06-01', unconfirmed: expect.stringMatching(/last returned 2025-06-01/) });
   // a portal record whose portal has no Endpoint is unconfirmed, as the rule says
   expect(buildTimeline(all, '2026-11-23').medications.some((m) => m.current)).toBe(false);
 });
