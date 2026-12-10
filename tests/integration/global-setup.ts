@@ -64,7 +64,7 @@ export default function globalSetup(): (() => void) | undefined {
     stale = `the test Medplum does not take the login in ${file}: if Medplum's volumes were removed or its first setup failed, delete that file and run again`;
     if (!existsSync(file)) {
       const base = live.baseUrl ?? 'http://localhost:8103/';
-      try { child(FIRST, { ...process.env, GA_CONFIG: file, GA_INT_BASE_URL: base }); } catch (e) {
+      try { child(FIRST, { ...process.env, GA_CONFIG: file, GA_STORE: 'medplum', GA_INT_BASE_URL: base }); } catch (e) {
         throw isRefused(e) ? new Error(`the Medplum at ${base} is not a fresh one (its admin password was changed): integration tests need a test-only Medplum, never one that holds a record; remove Medplum's volumes first (CONTRIBUTING.md)`) : e;
       }
     }

@@ -36,13 +36,8 @@ if ! grep -q '^TZ=' .env 2>/dev/null; then
     echo "Could not tell this computer's time zone: add TZ=<zone, e.g. America/New_York> to .env"
   fi
 fi
-# A new install keeps its records in GA's own SQLite store (the sqlite compose profile); GA_STORE=medplum ./setup.sh picks Medplum
-# (the medplum profile). An existing config that names no store is an install on Medplum: it stays there until ga migrate-store.
-# .env names the profile, so a plain `docker compose up -d` starts the right services.
-# GA_STORE counts only for a new install: re-running setup never moves an existing install to the other store.
-profile=sqlite
-if [ -f .ga/config.json ]; then grep -q '"store": *"sqlite"' .ga/config.json || profile=medplum
-elif [ "${GA_STORE:-}" = medplum ]; then profile=medplum; fi
+# Which store (scripts/store-profile.sh); .env names its compose profile, so a plain `docker compose up -d` starts the right services.
+. scripts/store-profile.sh
 if ! grep -q '^COMPOSE_PROFILES=' .env 2>/dev/null; then
   [ -s .env ] && [ -n "$(tail -c1 .env)" ] && echo >> .env
   echo "COMPOSE_PROFILES=$profile" >> .env

@@ -29,7 +29,6 @@ export async function setup(
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new GaError(`cannot read ${out}: fix or move it before ga setup`); // never overwrite keys we could not read
   }
-  if (storeKind(written) === 'sqlite') return setupStore(out, written);
   const path = defaultConfigPath();
   const tryLoad = (f: string) => {
     try {
@@ -39,6 +38,8 @@ export async function setup(
     }
   };
   const stored = tryLoad(path);
+  // A new install (no config here or at GA_CONFIG, no GA_STORE) is on GA's own store, as ./setup.sh sets it up.
+  if ((!written && !stored && !process.env.GA_STORE) || storeKind(written) === 'sqlite') return setupStore(out, written);
   // The project of an earlier run: one login instead of two (Medplum allows 5 password logins a minute).
   const known = (out === path ? stored : tryLoad(out))?.projectId;
   // An install from before GA had its own project: a fresh setup here would point GA at an empty project.

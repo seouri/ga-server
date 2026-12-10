@@ -126,6 +126,17 @@ test('a setup re-run keeps the person\'s terminologyLookup off switch', async ()
   expect(JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')).terminologyLookup).toBe(false);
 });
 
+// The same default as ./setup.sh: a new install (no config anywhere, no GA_STORE) is on GA's own store.
+test('ga setup with no config and no GA_STORE sets up GA\'s own store; GA_STORE=medplum still picks Medplum', async () => {
+  vi.stubEnv('GA_STORE', '');
+  const cfg = await setup('http://127.0.0.1:9/'); // never contacted
+  expect(JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'))).toEqual({ patientId: cfg.patientId, store: 'sqlite', terminologyLookup: true });
+  const other = join(dir, 'other.json');
+  vi.stubEnv('GA_CONFIG', other);
+  vi.stubEnv('GA_STORE', 'medplum');
+  await expect(setup('http://127.0.0.1:9/')).rejects.toThrow('GA is not running: start it with docker compose --profile medplum up -d');
+});
+
 test('lookupChoice: on for a fresh install, else the first config that has a choice', () => {
   expect(lookupChoice(undefined, undefined)).toBe(true);
   expect(lookupChoice(undefined, { patientId: 'p', terminologyLookup: false })).toBe(false); // ga migrate: a new out, the live config's choice

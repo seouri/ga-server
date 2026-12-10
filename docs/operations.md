@@ -8,10 +8,10 @@ A new install keeps your record in GA's own store, a SQLite file served by the `
 
 | What | Where |
 |---|---|
-| Health records (FHIR database) | Docker volume `ga-server_ga-postgres` |
-| Stored files (PDFs, notes, export archives) | Docker volume `ga-server_ga-binary` |
-| Config, admin password, client secret | `.ga/config.json` (gitignored, mode 0600) |
-| GA's own store: records, stored files, access token | `.ga/store/ga.db`, `.ga/store/binary/`, `.ga/store/token` |
+| GA's own store: records, stored files (PDFs, notes, export archives), access token | `.ga/store/ga.db`, `.ga/store/binary/`, `.ga/store/token` |
+| Medplum installs: health records (FHIR database) | Docker volume `ga-server_ga-postgres` |
+| Medplum installs: stored files | Docker volume `ga-server_ga-binary` |
+| Config (on Medplum also the admin password and client secret) | `.ga/config.json` (gitignored, mode 0600) |
 | Portal signing key, client ID, sources, encrypted tokens | `.ga/smart/` |
 | Shares and their encrypted link tokens | `.ga/share/` |
 | Chat-app uploads (kept 24 hours) and import jobs | `.ga/gateway/uploads/`, `.ga/gateway/imports/<id>/` |
@@ -31,13 +31,28 @@ After changing `.env`, run `docker compose up -d`. The services restart on their
 
 A backup holds all of your health records: keep it encrypted, for example on a FileVault disk or in an encrypted disk image, never in an unencrypted cloud folder.
 
-Every night a backup service writes one dated folder to `./backups` (or `GA_BACKUP_DIR` in `.env`), newest 7 kept; on Linux run `mkdir -p backups` first (Docker would create it root-owned). The service is `ga-backup`: `ga-postgres.dump`, `ga-binary.tgz` (the `ga-binary` volume) and `dot-ga.tgz` (`.ga/` without `store/ga.db`). For a backup right now: `docker compose run --rm -e RUN_ONCE=1 ga-backup`.
+Every night a backup service writes one dated folder to `./backups` (or `GA_BACKUP_DIR` in `.env`), newest 7 kept; on Linux run `mkdir -p backups` first (Docker would create it root-owned). Each store has its own service, and each skips the night when `.ga/config.json` names the other store:
 
-GA's own store (`sqlite` profile) has its own service, `ga-backup-store`: `ga.db` (a consistent copy taken while GA runs, with SQLite's `VACUUM INTO`), `ga-binary.tgz` (`.ga/store/binary/`) and `dot-ga.tgz` (the rest of `.ga/`). Each service skips the night when `.ga/config.json` names the other store. Never copy `.ga/store/ga.db` with `cp` while it runs: the copy can be inconsistent.
+- GA's own store: `ga-backup-store` writes `ga.db` (a consistent copy taken while GA runs, with SQLite's `VACUUM INTO`), `ga-binary.tgz` (`.ga/store/binary/`) and `dot-ga.tgz` (the rest of `.ga/`). For a backup right now: `docker compose run --rm -e RUN_ONCE=1 ga-backup-store`. Never copy `.ga/store/ga.db` with `cp` while it runs: the copy can be inconsistent.
+- Medplum: `ga-backup` writes `ga-postgres.dump`, `ga-binary.tgz` (the `ga-binary` volume) and `dot-ga.tgz` (`.ga/` without `store/ga.db`). For a backup right now: `docker compose run --rm -e RUN_ONCE=1 ga-backup`.
 
 ## Restore
 
-From one of those folders: set `B=$PWD/backups/<date_time>` (absolute: `docker run -v` treats a relative path as a volume name). Don't run `setup.sh` first: the backup already holds your record and config. On the same or a new Mac, after cloning the repo:
+From one of those folders: set `B=$PWD/backups/<date_time>` (absolute: `docker run -v` treats a relative path as a volume name). Don't run `setup.sh` first: the backup already holds your record and config. A folder with `ga.db` is GA's own store; one with `ga-postgres.dump` is Medplum. On the same or a new Mac, after cloning the repo:
+
+GA's own store:
+
+```sh
+mkdir -m 700 .ga && tar xzf $B/dot-ga.tgz -C .ga
+mkdir -p -m 700 .ga/store/binary && cp $B/ga.db .ga/store/ga.db && tar xzf $B/ga-binary.tgz -C .ga/store/binary
+npm install && npm link
+grep -q '^COMPOSE_PROFILES=' .env 2>/dev/null || printf '\nCOMPOSE_PROFILES=sqlite\n' >> .env
+docker compose up -d
+```
+
+Over a running install, `docker compose --profile sqlite stop ga-sync ga-gateway ga-store ga-backup-store` first, skip the `mkdir -m 700 .ga` line, and remove `.ga/store/ga.db-wal` and `ga.db-shm` before copying.
+
+Medplum:
 
 ```sh
 mkdir -m 700 .ga && tar xzf $B/dot-ga.tgz -C .ga
@@ -50,8 +65,6 @@ docker run --rm -v ga-server_ga-binary:/b -v $B:/in postgres:16 tar xzf /in/ga-b
 grep -q '^COMPOSE_PROFILES=' .env 2>/dev/null || printf '\nCOMPOSE_PROFILES=medplum\n' >> .env
 docker compose up -d
 ```
-
-GA's own store: after the `.ga` line, `mkdir -p -m 700 .ga/store/binary && cp $B/ga.db .ga/store/ga.db && tar xzf $B/ga-binary.tgz -C .ga/store/binary`, then, unless `.env` already has it, `printf '\nCOMPOSE_PROFILES=sqlite\n' >> .env`, and `docker compose up -d`. Over a running install, `docker compose --profile sqlite stop ga-sync ga-gateway ga-store ga-backup-store` first and remove `.ga/store/ga.db-wal` and `ga.db-shm` before copying.
 
 ## Uninstall
 
