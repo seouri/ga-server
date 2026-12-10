@@ -67,20 +67,32 @@ export function growthZ(measure: GrowthMeasure, sex: string | undefined, birthDa
 // Screening of a series of z-scores for readings that are probably errors (a mistyped weight, a wrong unit). These rules are
 // heuristics and are expected to change; whatever they are, they live here and are described in docs/z-scores.md.
 // Today: (1) a value outside the published limits for a plausible value (implausible, above); (2) a z-score that differs by 2 standard deviations or more
-// from the last accepted one, when that one is no more than a year older. A screened reading is not drawn as a value: the page
+// from the last accepted one, when that one is no more than a year older, unless the next reading agrees with it: two readings
+// in a row that agree outvote the one before them, which is set aside instead (a wrong first reading). A screened reading is not drawn as a value: the page
 // shows a small red question mark in its place. Nothing is removed from the record.
 export const Z_SCREEN = { maxJump: 2, jumpDays: 365 };
 export type ZPoint = { t: string; z: number; implausible?: string };
 // For each point, in the order given (oldest first): undefined when it stands, else the reason it is set aside.
 export function screenZ(points: ZPoint[], rule = Z_SCREEN): (string | undefined)[] {
-  let last: ZPoint | undefined;
-  return points.map((p) => {
-    if (p.implausible) return p.implausible;
-    if (last && day(p.t) - day(last.t) <= rule.jumpDays && Math.abs(p.z - last.z) >= rule.maxJump) {
-      return `a change of ${Math.round(Math.abs(p.z - last.z) * 100) / 100} standard deviations within a year of the reading before it (z ${last.z} on ${last.t.slice(0, 10)}, then ${p.z})`;
+  const out: (string | undefined)[] = [];
+  const near = (a: ZPoint, b: ZPoint) => day(b.t) - day(a.t) <= rule.jumpDays;
+  let last: number | undefined, pending: number | undefined; // the last accepted reading; the reading just set aside as a jump from it
+  points.forEach((p, i) => {
+    if (p.implausible) return void out.push(p.implausible);
+    const a = last === undefined ? undefined : points[last];
+    if (a && near(a, p) && Math.abs(p.z - a.z) >= rule.maxJump) {
+      const b = pending === undefined ? undefined : points[pending];
+      if (b && near(b, p) && Math.abs(p.z - b.z) < rule.maxJump) { // two readings in a row agree: the one they both leave is the odd one
+        out[last!] = `the two readings after it agree with each other and differ from it by ${rule.maxJump} standard deviations or more within a year (z ${a.z} on ${a.t.slice(0, 10)}, then ${b.z} and ${p.z})`;
+        out[pending!] = undefined;
+        last = i; pending = undefined;
+        return void out.push(undefined);
+      }
+      pending = i;
+      return void out.push(`a change of ${Math.round(Math.abs(p.z - a.z) * 100) / 100} standard deviations within a year of the reading before it (z ${a.z} on ${a.t.slice(0, 10)}, then ${p.z})`);
     }
-    last = p;
-    return undefined;
+    last = i; pending = undefined;
+    out.push(undefined);
   });
+  return out;
 }
-

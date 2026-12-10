@@ -87,3 +87,12 @@ test('plausible-value limits: WHO on the z-score under 2 years, the CDC on the m
   expect(growthZAtAge('weight', 'male', 120.5 * 30.4375, m - 4.9 * 0.5 * (m - at2(-2)))?.implausible).toBeUndefined();
   expect(growthZAtAge('weight', 'male', 120.5 * 30.4375, m - 5.1 * 0.5 * (m - at2(-2)))?.implausible).toMatch('modified z -5.1;');
 });
+
+test('screenZ: a wrong first reading does not set aside the real ones after it: two readings that agree outvote it', () => {
+  const why = screenZ([{ t: '2021-01-01', z: 3.5 }, { t: '2021-03-01', z: 0.2 }, { t: '2021-06-01', z: 0.3 }, { t: '2021-09-01', z: 0.1 }]);
+  expect(why.map((w) => w === undefined)).toEqual([false, true, true, true]);
+  expect(why[0]).toMatch(/the two readings after it agree with each other/);
+  // one reading that disagrees is still set aside; a second that disagrees with the first is too
+  expect(screenZ([{ t: '2021-01-01', z: 0.1 }, { t: '2021-03-01', z: 3.5 }, { t: '2021-06-01', z: 0.2 }]).map((w) => w === undefined)).toEqual([true, false, true]);
+  expect(screenZ([{ t: '2021-01-01', z: 0.1 }, { t: '2021-03-01', z: 3.5 }, { t: '2021-06-01', z: -2.5 }]).map((w) => w === undefined)).toEqual([true, false, false]);
+});
