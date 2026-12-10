@@ -2,6 +2,7 @@
 // The search runs here: the name typed never leaves the computer.
 import { readFileSync } from 'node:fs';
 import { GaError } from '../config.ts';
+import { sourceKey } from './auth.ts';
 
 export type Org = { name: string; state: string; fhirBase: string };
 const SHOWN = 20;
@@ -9,7 +10,7 @@ const SHOWN = 20;
 export const loadOrgs = (): Org[] =>
   (JSON.parse(readFileSync(new URL('../../config/epic-endpoints.json', import.meta.url), 'utf8')) as { organizations: Org[] }).organizations;
 
-const norm = (s: string): string =>
+export const norm = (s: string): string =>
   s.normalize('NFKD').replace(/[̀-ͯ'’]/g, '').toLowerCase().replaceAll('&', ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 
 // Organizations whose name holds every word of the query; an exact name first.
@@ -20,14 +21,19 @@ export function findOrgs(query: string, orgs: Org[] = loadOrgs()): Org[] {
   return [...hits.filter((o) => norm(o.name) === q), ...hits.filter((o) => norm(o.name) !== q)];
 }
 
-// An https address passes through; otherwise the organization's FHIR base, when the name leads to exactly one.
-export function resolveFhirBase(arg: string, orgs?: Org[]): { fhirBase: string; name?: string } {
+// An https address passes through; otherwise the FHIR base of the organization the name leads to: an exact name, else every
+// organization holding the words, on one address. Epic's name labels a new source only: a source already saved keeps its name.
+export function resolveFhirBase(arg: string, saved: { key: string }[], orgs?: Org[]): { fhirBase: string; name?: string } {
   if (/^https?:\/\//i.test(arg)) return { fhirBase: arg };
   if (!norm(arg)) throw new GaError('give an organization name or FHIR address');
   const hits = findOrgs(arg, orgs);
-  const bases = new Set(hits.map((o) => o.fhirBase));
-  if (hits.length === 1) return { fhirBase: hits[0].fhirBase, name: hits[0].name };
-  if (bases.size === 1) return { fhirBase: hits[0].fhirBase };
+  const exact = hits.filter((o) => norm(o.name) === norm(arg));
+  for (const pick of [exact, hits]) {
+    if (!pick.length || new Set(pick.map((o) => o.fhirBase)).size > 1) continue;
+    const fhirBase = pick[0].fhirBase;
+    const name = pick.length === 1 && !saved.some((s) => s.key === sourceKey(fhirBase)) ? pick[0].name : undefined;
+    return { fhirBase, ...(name && { name }) };
+  }
   if (!hits.length) {
     throw new GaError(`no Epic organization matches "${arg}": try another part of its name, or give its FHIR address (open.epic.com/MyApps/Endpoints, R4)`);
   }

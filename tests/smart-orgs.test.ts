@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findOrgs, loadOrgs, resolveFhirBase } from '../src/smart/orgs.ts';
+import { findOrgs, loadOrgs, norm, resolveFhirBase } from '../src/smart/orgs.ts';
 
 const ORGS = [
   { name: 'North Valley Health', state: 'OR', fhirBase: 'https://fhir.nv.example/api/FHIR/R4' },
@@ -24,28 +24,41 @@ describe('findOrgs', () => {
 
 describe('resolveFhirBase', () => {
   it('passes an address through', () => {
-    expect(resolveFhirBase('https://fhir.x.example/R4', ORGS)).toEqual({ fhirBase: 'https://fhir.x.example/R4' });
+    expect(resolveFhirBase('https://fhir.x.example/R4', [], ORGS)).toEqual({ fhirBase: 'https://fhir.x.example/R4' });
   });
   it('one match gives its address and name', () => {
-    expect(resolveFhirBase('agnes', ORGS)).toEqual({ fhirBase: 'https://fhir.sa.example/api/FHIR/R4', name: "St. Agnès Children's Hospital" });
+    expect(resolveFhirBase('agnes', [], ORGS)).toEqual({ fhirBase: 'https://fhir.sa.example/api/FHIR/R4', name: "St. Agnès Children's Hospital" });
   });
   it('several matches on one address give that address', () => {
-    expect(resolveFhirBase('north valley', ORGS)).toEqual({ fhirBase: 'https://fhir.nv.example/api/FHIR/R4' });
+    expect(resolveFhirBase('north valley', [], ORGS)).toEqual({ fhirBase: 'https://fhir.nv.example/api/FHIR/R4' });
+  });
+  it('an exact name wins over longer names holding it', () => {
+    const orgs = [...ORGS, { name: 'North Valley Health', state: 'OR', fhirBase: 'https://fhir.nv.example/api/FHIR/R4' }];
+    orgs[1] = { ...orgs[1], fhirBase: 'https://fhir.nvc.example/api/FHIR/R4' };
+    expect(resolveFhirBase('north valley health', [], orgs).fhirBase).toBe('https://fhir.nv.example/api/FHIR/R4');
+  });
+  it("a source already saved keeps its name: Epic's name labels a new source only", () => {
+    expect(resolveFhirBase('agnes', [{ key: 'fhir-sa-example' }], ORGS)).toEqual({ fhirBase: 'https://fhir.sa.example/api/FHIR/R4' });
   });
   it('several addresses: lists them and asks for a narrower name or the address', () => {
-    expect(() => resolveFhirBase('river', ORGS)).toThrow(/2 Epic organizations match "river".*Lake & River Medical \(MN\): https:\/\/fhir\.lr\.example.*River Medical Group \(WI\)/s);
+    expect(() => resolveFhirBase('river', [], ORGS)).toThrow(/2 Epic organizations match "river".*Lake & River Medical \(MN\): https:\/\/fhir\.lr\.example.*River Medical Group \(WI\)/s);
   });
   it('an empty or punctuation-only name is refused, not matched to every organization', () => {
-    expect(() => resolveFhirBase('  ', ORGS)).toThrow(/organization name or FHIR address/);
-    expect(() => resolveFhirBase('--', ORGS)).toThrow(/organization name or FHIR address/);
+    expect(() => resolveFhirBase('  ', [], ORGS)).toThrow(/organization name or FHIR address/);
+    expect(() => resolveFhirBase('--', [], ORGS)).toThrow(/organization name or FHIR address/);
   });
   it('no match says where the address can be found', () => {
-    expect(() => resolveFhirBase('nowhere', ORGS)).toThrow(/no Epic organization matches "nowhere".*open\.epic\.com/s);
+    expect(() => resolveFhirBase('nowhere', [], ORGS)).toThrow(/no Epic organization matches "nowhere".*open\.epic\.com/s);
   });
 });
 
 it('the shipped list has Epic organizations with R4 https addresses', () => {
   const orgs = loadOrgs();
   expect(orgs.length).toBeGreaterThan(1000);
-  expect(orgs.every((o) => o.name && /^https:\/\/.+\/R4\/?$/i.test(o.fhirBase))).toBe(true);
+  expect(orgs.every((o) => o.name && /^https:\/\/.+\/R4$/i.test(o.fhirBase))).toBe(true);
+  // every organization can be connected by typing its name, except names (as the search reads them) Epic gives to several portals
+  const same = (a: string, b: string) => norm(a) === norm(b);
+  const shared = new Set(orgs.filter((o) => orgs.some((x) => same(x.name, o.name) && x.fhirBase !== o.fhirBase)).map((o) => o.name));
+  expect(shared.size).toBeLessThan(30);
+  expect(orgs.filter((o) => !shared.has(o.name) && resolveFhirBase(o.name, [], orgs).fhirBase !== o.fhirBase)).toEqual([]);
 });

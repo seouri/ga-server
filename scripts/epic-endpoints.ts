@@ -5,9 +5,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const SOURCE = 'https://open.epic.com/Endpoints/Brands';
 type R = { resourceType: string; id: string; name?: string; address?: string | { state?: string }[]; endpoint?: { reference: string }[] };
 
-const bundle = JSON.parse(process.argv[2] ? readFileSync(process.argv[2], 'utf8') : await (await fetch(SOURCE)).text()) as { entry: { resource: R }[] };
+const download = async (): Promise<string> => {
+  const r = await fetch(SOURCE);
+  if (!r.ok) throw new Error(`Epic answered ${r.status} for ${SOURCE}`);
+  return r.text();
+};
+const bundle = JSON.parse(process.argv[2] ? readFileSync(process.argv[2], 'utf8') : await download()) as { entry: { resource: R }[] };
 const res = bundle.entry.map((e) => e.resource);
-const base = new Map(res.filter((r) => r.resourceType === 'Endpoint').map((r) => [`urn:uuid:${r.id}`, r.address as string]));
+// the same address with and without a final / is one portal (auth.ts trims it too)
+const base = new Map(res.filter((r) => r.resourceType === 'Endpoint').map((r) => [`urn:uuid:${r.id}`, (r.address as string).replace(/\/+$/, '')]));
 const organizations = res
   .filter((r) => r.resourceType === 'Organization' && r.name && r.endpoint?.length)
   .flatMap((o) => o.endpoint!.map((e) => ({ name: o.name!, state: (o.address as { state?: string }[] | undefined)?.[0]?.state ?? '', fhirBase: base.get(e.reference) })))

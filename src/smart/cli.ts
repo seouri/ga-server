@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { GaError, getClient, loadConfig } from '../config.ts';
 import { disconnectSource, enableTypes } from './actions.ts';
-import { connect, sourceKey, startLogin, waitForLogin } from './auth.ts';
+import { connect, startLogin, waitForLogin } from './auth.ts';
 import { resolveFhirBase } from './orgs.ts';
 import { ensureKeys, readApp, readSources, smartDir, writeApp } from './store.ts';
 import type { SourceRec } from './store.ts';
@@ -124,7 +124,7 @@ export async function smartCommand(argv: string[]): Promise<boolean> {
     );
   } else if (cmd === 'connect') {
     usage(positionals.length === 1);
-    const org = resolveFhirBase(positionals[0]);
+    const org = resolveFhirBase(positionals[0], readSources(dir));
     const id = values['client-id'] as string | undefined;
     const clientId = id || readApp(dir).clientId;
     if (!clientId) throw new GaError('first connect needs --client-id <id> (the client ID from your app registration)');
@@ -133,8 +133,7 @@ export async function smartCommand(argv: string[]): Promise<boolean> {
     if (redirect && !/^https:\/\/[^/?#]+\/[^?#]*$/.test(redirect)) throw new GaError('--redirect-uri must be an https URL, e.g. https://<machine>.<tailnet>.ts.net/callback');
     if (id || redirect) writeApp(dir, { ...readApp(dir), ...(id && { clientId: id }), ...(redirect && { redirectUri: redirect }) });
     const redirectUri = redirect ?? readApp(dir).redirectUri;
-    // Epic's name labels a new source only: a source already saved keeps its name.
-    const name = (values.name as string | undefined) ?? (readSources(dir).some((s) => s.key === sourceKey(org.fhirBase)) ? undefined : org.name);
+    const name = (values.name as string | undefined) ?? org.name;
     let src: SourceRec;
     if (redirectUri) {
       // https redirect: the gateway receives the callback and finishes the login.
