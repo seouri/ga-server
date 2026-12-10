@@ -1,7 +1,7 @@
 // vitals: clinic and Apple Health vital signs as compact rows; Apple's daily summaries only on request (AGENTS.md "Apple Health data").
 import type { MedplumClient } from '@medplum/core';
 import type { Observation, Patient } from '@medplum/fhirtypes';
-import { pairBmi, toCm, toKg, type Converted, type Measure } from './bmi.ts';
+import { isHeight, isWeight, pairBmi, toCm, toKg, type Converted, type Measure } from './bmi.ts';
 import { codesFor, conceptNamed, conceptOf, isVitalCode } from './concepts.ts';
 import { growthZ } from './growth.ts';
 import { hasTag, isClinic, sameNumbers, TAG } from './identity.ts';
@@ -96,18 +96,20 @@ const forAge = (person: Patient, date: string | undefined, bmi: number): { forAg
 // (not Apple Health's) on a day with no recorded clinic BMI. Heights are read without the date range: an adult's weight takes the
 // nearest height within a year, which may lie outside it.
 export async function withComputedBmi(client: MedplumClient, patientId: string, recorded: VitalRow[], since?: string, until?: string): Promise<VitalRow[]> {
-  const measures = async (name: string, to: (unit: string, v: number) => Converted, dated: boolean): Promise<Measure[]> => {
+  const measures = async (name: string, is: typeof isWeight, to: (unit: string, v: number) => Converted, dated: boolean): Promise<Measure[]> => {
     const found = await Promise.all(vitalSearches(name).map((p) => {
       const q = new URLSearchParams([['subject', `Patient/${patientId}`], ['category', 'vital-signs'], ['_tag:not', `${TAG}|src-apple-health`], ['_sort', '-date,_id'], ['_count', '100'], p]);
       if (dated) dateRange(q, 'date', since, until);
       return collect(client, 'Observation', q, (o: Observation) => {
+        const loinc = o.code?.coding?.find((c) => c.system === 'http://loinc.org')?.code;
+        if (!is(loinc, o.code?.text ?? '')) return undefined;
         const v = o.valueQuantity?.value, t = o.effectiveDateTime, x = v === undefined || !t ? undefined : to(o.valueQuantity?.code ?? o.valueQuantity?.unit ?? '', v);
         return x && o.id && t ? { t, value: x[0], id: o.id } : undefined;
       }, 2000);
     }));
     return [...new Map(found.flatMap((f) => f.rows).map((m) => [m.id, m])).values()];
   };
-  const [person, weights, heights] = await Promise.all([client.readResource('Patient', patientId) as Promise<Patient>, measures('weight', toKg, true), measures('height', toCm, false)]);
+  const [person, weights, heights] = await Promise.all([client.readResource('Patient', patientId) as Promise<Patient>, measures('weight', isWeight, toKg, true), measures('height', isHeight, toCm, false)]);
   const recordedDays = new Set(recorded.filter((r) => r.setting !== 'home' && r.date).map((r) => r.date!));
   const computed: VitalRow[] = pairBmi(weights, heights, person, recordedDays).map((b) => ({
     date: b.t.slice(0, 10), name: 'BMI (computed by GA)', value: `${b.bmi.toFixed(1)} kg/m2`, kind: 'computed', setting: 'clinic',

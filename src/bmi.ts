@@ -14,6 +14,10 @@ export const toCm = (unit: string, v: number): Converted => {
   return u === 'cm' ? [v] : u === '[in_i]' || u === 'in' || u === 'inch' || u === 'inches' ? [v * 2.54, 10] : u === 'm' ? [v * 100, 10] : undefined;
 };
 
+// A body weight or height by its LOINC code or its exact name: a text search for "weight" also finds "Dosing weight" and "Ideal body weight".
+export const isWeight = (loinc: string | undefined, name: string) => loinc === '29463-7' || /^(body )?weight$/i.test(name);
+export const isHeight = (loinc: string | undefined, name: string) => loinc === '8302-2' || loinc === '8306-3' || /^(body )?height$/i.test(name);
+
 export type Measure = { t: string; value: number; id: string }; // t: the date (and time) as written; value: kg or cm, exact
 export type ComputedBmi = { t: string; bmi: number; weight: Measure; height: Measure; forAge?: GrowthZ };
 // An adult's height changes little: a weight takes the nearest height within a year. A child's changes month to month: same day only.

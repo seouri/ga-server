@@ -8,7 +8,7 @@ import { concept } from '../lists.ts';
 import { concepts } from '../concepts.ts';
 import { noteText } from '../notes.ts';
 import { loadSchedule } from '../vaccines.ts';
-import { pairBmi, toCm, toKg, type Measure } from '../bmi.ts';
+import { isHeight, isWeight, pairBmi, toCm, toKg, type Measure } from '../bmi.ts';
 import { growthZ, screenZ } from '../growth.ts';
 
 export type Row = [string, string];
@@ -340,7 +340,7 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
     if (hasCat(o, /^vital-signs$/)) {
       const bp = bpOf(o);
       if (bp) W.bp.clinic.push([t, bp[0], bp[1], o.id ?? '']);
-      else if (v !== undefined && (code === '29463-7' || /^(body )?weight$/i.test(name))) {
+      else if (v !== undefined && isWeight(code, name)) {
         const kg = mass(o, v);
         if (kg) clinic(W.weight, t, kg, o.id); else skip('clinic weights in a unit the page does not convert');
       }
@@ -348,7 +348,7 @@ export function buildTimeline(all: Resource[], today: string, person: { gender?:
         const h = halves.get(t) ?? halves.set(t, { id: o.id ?? '' }).get(t)!;
         if (code === '8480-6' || /^systolic/i.test(name)) h.s = v; else h.d = v;
       }
-      else if (v !== undefined && (code === '8302-2' || code === '8306-3' || /^(body )?height$/i.test(name))) {
+      else if (v !== undefined && isHeight(code, name)) {
         const cm = length(o, v);
         if (cm === undefined) skip('clinic heights in a unit the page does not convert'); else clinic(W.height, t, cm, o.id);
       }

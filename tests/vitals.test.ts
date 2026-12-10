@@ -160,3 +160,10 @@ test("health_summary: the newest clinic BMI is GA's computed one when the clinic
   const { vitals: v } = await healthSummary(client, 'p', Promise.resolve([]));
   expect(Array.isArray(v) && v.filter((r) => /bmi/i.test(r.name ?? '')).map((r) => [r.date, r.value])).toEqual([['2026-03-01', '24.2 kg/m2']]);
 });
+
+test('vitals bmi: a weight found by its name ("Dosing weight", "Ideal body weight") is not a body weight: no BMI from it', async () => {
+  const dosing = o('Dosing weight', { id: 'd1', category: [{ coding: [{ code: 'vital-signs' }] }], valueQuantity: { value: 90, unit: 'kg', code: 'kg' }, effectiveDateTime: '2026-03-01' });
+  const base = store([vs('h1', '8302-2', 170, 'cm', '2026-03-01')]);
+  const client = { ...base, search: async (t: string, q: URLSearchParams) => (q.get('code:text') === 'weight' ? { resourceType: 'Bundle', entry: [{ resource: dosing }] } : base.search(t as never, q)) } as unknown as MedplumClient;
+  expect((await vitals(client, 'p', { name: 'bmi' })).rows).toEqual([]);
+});

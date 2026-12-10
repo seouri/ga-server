@@ -174,3 +174,10 @@ test('BMI-for-age: none under 24 months (no BMI reference there) or past 240; CD
   expect(growthZAtAge('bmi', 'male', 10 * 365.25, 70)?.implausible).toMatch('limits -4 to 8'); // pounds entered as kilograms
   expect(growthZAtAge('bmi', 'male', 10 * 365.25, 30)?.implausible).toBeUndefined(); // severe obesity stands
 });
+
+test("BMI-for-age sigma: the CDC's regression on age gives the file's sigma at every row to 240 months", () => {
+  for (const r of rows('bmi-age-2022.csv').filter((x) => x.agemos <= 240)) {
+    const y = r.agemos / 12, sigma = r.sex === 2 ? 0.8334 + 0.3712 * y - 0.0011 * y * y : 0.3728 + 0.5196 * y - 0.0091 * y * y;
+    expect(sigma, `${r.sex} ${r.agemos}`).toBeCloseTo(r.sigma, 4);
+  }
+});
