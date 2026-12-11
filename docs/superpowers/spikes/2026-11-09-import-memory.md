@@ -263,6 +263,15 @@ then on from batch 11. No OOM kill in any container (`memory.events` `oom_kill 0
 Peaks of anon + kernel under the caps: store 128 of 150, sync 81 of 100, gateway 184 of 262; largest simultaneous sum 387.
 `health_summary` answered every call, 0.5 to 2 s. No slowdown under the caps (Task 7: 5.5 h to batch 101).
 
-Not run: the Epic EHI 512 MB export. Its failure was in the gateway (concept-learning pre-pass about 258 in `docker stats`, and
-`health_summary` up to about 480 on that record), which the store's lower share does not reach: 262 is about the pre-pass's
-uncapped figure, with no margin, and the `health_summary` growth is unbounded. Those are the next steps for EHI.
+**Epic EHI 512 MB (factor 4500), same split: passes.** Uncapped first (anon + kernel; `health_summary` held back during the job,
+then three calls): the gateway peaked at 244 in the first 90 s (unzip, archive and the concept-learning pre-pass), 183 in the
+batches and 215 under `health_summary` (Task 7: 258 and up to about 480); the store 193 in the batches and 241 under
+`health_summary`; done in 19 min, 144,003 created, 0 invalid. Capped (store 150, sync 100, gateway 262, `health_summary` every 5
+minutes during the job and three times after): done in 19 min, 819 of 819 batches, 144,003 created, 0 invalid, no restart and
+no OOM kill (`oom_kill 0` in each container); the store holds 49,502 Observations, 18,002 DocumentReferences, 13,500 Conditions,
+none tagged possible-duplicate. Peaks under the caps: store 139 of 150, sync 82 of 100, gateway 193 of 262. `health_summary`
+answered every call, 1.7 to 6.2 s. The store's uncapped 241 is garbage V8 had not collected: under its cap it stays at 139.
+
+Margins: the store's 11 MiB under its cap is the smallest (gateway 69, sync 18). `health_summary` reads the lists, labs and
+maintenance page by page, so its memory grows with the size of a page and the number of distinct rows, not with the record; a
+record much larger than factor 4500 (13,500 problems) was not tried.
