@@ -34,11 +34,15 @@ export function allowed(destination, patterns) {
   return patterns.some((p) => new RegExp(`^${p.split('*').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^./]*')}$`).test(destination));
 }
 
+// A meta CSP cannot send frame-ancestors, so refuse to run framed: a click-jacked frame could plant "always send".
+export const framed = (w) => w.top !== w.self;
+
 const KEY = 'ga-relay-trusted';
 
 async function run() {
   const $ = (id) => document.getElementById(id);
   const show = (id) => { $(id).hidden = false; };
+  if (framed(window)) return show('invalid');
   const search = location.search;
   const dest = destinationOf(new URLSearchParams(search).get('state') ?? '');
   if (!dest) return show('invalid');

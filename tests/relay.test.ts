@@ -1,6 +1,6 @@
 // The static sign-in relay page's pure functions: state encoding, destination validation, forwarding.
 import { expect, test } from 'vitest';
-import { allowed, destinationOf, encodeState, forwardUrl } from '../relay/relay.js';
+import { allowed, destinationOf, framed, encodeState, forwardUrl } from '../relay/relay.js';
 
 test('state round trip', () => {
   for (const d of ['http://127.0.0.1:8765/callback', 'http://localhost:8765/callback', 'https://ga.example.net/callback']) {
@@ -30,4 +30,10 @@ test('allow.json patterns: * stays within one host label', () => {
   expect(allowed('https://ga.example.org/callback', p)).toBe(true);
   expect(allowed('https://a.b.example.org/callback', p)).toBe(false);
   expect(allowed('https://ga.example.org.evil.net/callback', p)).toBe(false);
+});
+
+test('framed: a page whose top window is another window is framed', () => {
+  const w = {};
+  expect(framed({ top: w, self: w })).toBe(false);
+  expect(framed({ top: {}, self: w })).toBe(true);
 });
