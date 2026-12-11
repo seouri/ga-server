@@ -216,3 +216,20 @@ changed here, Ruling 16):
 - `health_summary` memory grows with the record (EHI: up to about 480 MiB in the gateway); Node's default heap limit under a cap
   is above the cap, so such a call is a container kill, not a JS error.
 - Store speed with a small page cache (above).
+
+## Round 2, step 1: store startup with trimmed definitions (2026-12-11)
+
+gannet 0.4.0 loads trimmed copies of the base StructureDefinitions (7.4 MB instead of 35 MB; same `@medplum/core` type schemas,
+checked by gannet's `test/trim-definitions.test.ts`). Method: `node:26.13.0-alpine`, one container per run, `serveStore` with GA's
+options (`GA_STORE_TYPES`, `metaCompartment`, 2 GB Binary limit, `--max-old-space-size=192`, as compose starts `ga-store`), empty
+temp store, figures read once `/healthz` answers 200; two runs each.
+
+| gannet | container `memory.peak` | VmHWM | VmRSS after start | RssAnon after start |
+|---|---|---|---|---|
+| 0.3.0 (registry) | 250, 252 MiB | 268-271 | 172-176 | 105-109 |
+| 0.4.0 build | 99, 102 MiB | 148-151 | 147-150 | 80-84 |
+
+- The startup peak the 512 MB split had to reserve for the store falls by about 150 MiB by the container's own count (`memory.peak`,
+  the figure the Task 7 boot probes used), about 120 MiB by VmHWM (which also counts about 70 MiB of the node binary's file pages).
+- Not measured here: the store's peak with the owner-sized record under GA's heavy reads (about 240 in Task 7's notes) and the boot
+  of a store with data (reindex or new SQL indexes on open). The next step re-runs the whole-server split with this in place.
