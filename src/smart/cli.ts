@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { GaError, getClient, loadConfig } from '../config.ts';
 import { disconnectSource, enableTypes } from './actions.ts';
 import { connect, startLogin, waitForLogin } from './auth.ts';
+import { operatorChanges, pinnedOperator, pin, readOperatorSource, useOperator } from './operator.ts';
 import { resolveFhirBase } from './orgs.ts';
 import { ensureKeys, readApp, readSources, smartDir, writeApp } from './store.ts';
 import type { SourceRec } from './store.ts';
@@ -17,6 +18,7 @@ const USAGE: Record<string, string> = {
   sync: 'ga sync [--dry-run] [--enable <Type,...>|all] [source] | ga sync --daemon',
   status: 'ga status',
   disconnect: 'ga disconnect <source>',
+  operator: 'ga operator show | use <path|url|default> | update [--yes] | check [<path|url>]',
 };
 const OPTIONS = {
   keys: {},
@@ -24,6 +26,7 @@ const OPTIONS = {
   sync: { 'dry-run': { type: 'boolean' }, enable: { type: 'string' }, daemon: { type: 'boolean' } },
   status: {},
   disconnect: {},
+  operator: { yes: { type: 'boolean' } },
 } as const;
 const HOUR_MS = 3_600_000;
 // network, server or a held lock: worth a retry soon; off (login needed) is not
@@ -95,6 +98,39 @@ async function daemon(): Promise<never> {
   }
 }
 
+const none = 'no operator pinned: using the shipped default (ga operator use <path|url|default> to pin one)';
+
+export async function operatorCommand(args: string[], dir: string, log: (s: string) => void = console.log): Promise<void> {
+  const [sub, arg] = args;
+  const usage = () => new GaError(`usage: ${USAGE.operator}`);
+  if (sub === 'show' && args.length === 1) {
+    const op = pinnedOperator(dir);
+    log(op ? `${op.name} (from ${op.from ?? 'unknown'})\nrelay: ${op.relay}` : none);
+    for (const r of op?.registrations ?? []) log(`  ${r.vendor}/${r.environment}: ${r.clientId}${r.dynamicRegistration ? ' (dynamic registration)' : ''}`);
+  } else if (sub === 'use' && args.length === 2) {
+    const op = await useOperator(dir, arg);
+    log(`pinned ${op.name} from ${arg}`);
+  } else if (sub === 'update' && (args.length === 1 || (args.length === 2 && arg === '--yes'))) {
+    const old = pinnedOperator(dir);
+    if (!old?.from) throw new GaError('no operator pinned: ga operator use <path|url|default>');
+    const fresh = { ...(await readOperatorSource(old.from)), from: old.from };
+    const changes = operatorChanges(old, fresh);
+    if (!changes.length) log('operator unchanged');
+    else {
+      changes.forEach((c) => log(c));
+      if (arg === '--yes') pin(dir, fresh);
+      else log('run ga operator update --yes to apply');
+    }
+  } else if (sub === 'check' && args.length <= 2) {
+    const op = arg ? await readOperatorSource(arg) : (pinnedOperator(dir) ?? (await readOperatorSource('default')));
+    log(`schema: ok (${op.registrations.length} registrations)`);
+    const ok = await fetch(op.relay, { signal: AbortSignal.timeout(10_000) }).then((r) => r.status === 200, () => false);
+    log(`relay ${op.relay}: ${ok ? 'ok' : 'not reachable (expected 200)'}`);
+    for (const r of op.registrations) log(`${r.vendor}/${r.environment} client: not checked`);
+    if (!ok) process.exitCode = 1;
+  } else throw usage();
+}
+
 // Returns false when argv is not a SMART command.
 export async function smartCommand(argv: string[]): Promise<boolean> {
   const cmd = argv[0] as keyof typeof OPTIONS;
@@ -113,7 +149,9 @@ export async function smartCommand(argv: string[]): Promise<boolean> {
   };
   const dir = smartDir();
 
-  if (cmd === 'keys') {
+  if (cmd === 'operator') {
+    await operatorCommand(argv.slice(1), dir);
+  } else if (cmd === 'keys') {
     usage(!positionals.length);
     const { publicJwks, publicPem } = await ensureKeys(dir);
     console.log(JSON.stringify(publicJwks, null, 2));

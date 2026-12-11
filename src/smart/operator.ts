@@ -1,0 +1,122 @@
+// An operator file: a public JSON naming a relay page and SMART client IDs per vendor and environment, so a person can
+// connect a hospital without registering their own app. Pinned in .ga/smart/operator.json with where it came from.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { GaError } from '../config.ts';
+import { readApp, readJson, writeAtomic } from './store.ts';
+
+export type Vendor = 'epic';
+export type Environment = 'sandbox' | 'production';
+export type Registration = { vendor: Vendor; environment: Environment; clientId: string; dynamicRegistration?: boolean; scopes?: string };
+export type Operator = { name: string; relay: string; registrations: Registration[]; from?: string };
+
+const VENDORS: string[] = ['epic'];
+const ENVIRONMENTS: string[] = ['sandbox', 'production'];
+const bad = (field: string): never => {
+  throw new GaError(`operator file: invalid ${field}`);
+};
+const str = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+
+function relayOk(s: string): boolean {
+  try {
+    const u = new URL(s);
+    return u.protocol === 'https:' || (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)); // loopback http: tests
+  } catch {
+    return false;
+  }
+}
+
+export function parseOperator(json: unknown): Operator {
+  const o = (json ?? {}) as Record<string, unknown>;
+  if (!str(o.name)) bad('name');
+  if (!str(o.relay) || !relayOk(o.relay)) bad('relay (needs https)');
+  if (!Array.isArray(o.registrations) || !o.registrations.length) bad('registrations');
+  const seen = new Set<string>();
+  const registrations = (o.registrations as Record<string, unknown>[]).map((r, i): Registration => {
+    const at = `registrations[${i}]`;
+    if (!VENDORS.includes(r?.vendor as string)) bad(`${at}.vendor`);
+    if (!ENVIRONMENTS.includes(r.environment as string)) bad(`${at}.environment`);
+    if (!str(r.clientId)) bad(`${at}.clientId`);
+    if (r.dynamicRegistration !== undefined && typeof r.dynamicRegistration !== 'boolean') bad(`${at}.dynamicRegistration`);
+    if (r.scopes !== undefined && !str(r.scopes)) bad(`${at}.scopes`);
+    const k = `${r.vendor}/${r.environment}`;
+    if (seen.has(k)) bad(`${at} (duplicate ${k})`);
+    seen.add(k);
+    return { vendor: r.vendor as Vendor, environment: r.environment as Environment, clientId: r.clientId as string,
+      ...(r.dynamicRegistration !== undefined && { dynamicRegistration: r.dynamicRegistration as boolean }), ...(r.scopes !== undefined && { scopes: r.scopes as string }) };
+  });
+  return { name: o.name as string, relay: o.relay as string, registrations, ...(str(o.from) && { from: o.from }) };
+}
+
+export const loadDefaultOperator = (): Operator =>
+  parseOperator(JSON.parse(readFileSync(new URL('../../config/operator.json', import.meta.url), 'utf8')));
+
+export const pinnedOperator = (dir: string): Operator | undefined => {
+  const j = readJson<unknown>(dir, 'operator.json', undefined);
+  return j === undefined ? undefined : parseOperator(j);
+};
+
+// Pinned operator, else the person's own app.json, else the shipped default.
+export function chosenRegistration(dir: string, vendor: Vendor, env: Environment):
+  | { kind: 'operator'; operator: Operator; registration: Registration }
+  | { kind: 'own'; clientId: string; redirectUri?: string }
+  | undefined {
+  const operator = pinnedOperator(dir);
+  if (!operator) {
+    const app = readApp(dir);
+    if (app.clientId) return { kind: 'own', clientId: app.clientId, ...(app.redirectUri && { redirectUri: app.redirectUri }) };
+  }
+  const op = operator ?? loadDefaultOperator();
+  const registration = op.registrations.find((r) => r.vendor === vendor && r.environment === env);
+  return registration && { kind: 'operator', operator: op, registration };
+}
+
+// A path, an https URL, or `default` (the shipped file).
+export async function readOperatorSource(from: string): Promise<Operator> {
+  if (from === 'default') return loadDefaultOperator();
+  let text: string;
+  if (/^https:\/\//i.test(from)) {
+    const r = await fetch(from, { signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
+    if (!r?.ok) throw new GaError(`cannot read operator file at ${from}`);
+    text = await r.text();
+  } else if (/^[a-z]+:\/\//i.test(from)) {
+    throw new GaError('operator file URL must be https');
+  } else {
+    try {
+      text = readFileSync(from, 'utf8');
+    } catch {
+      throw new GaError(`cannot read operator file ${from}`);
+    }
+  }
+  try {
+    return parseOperator(JSON.parse(text));
+  } catch (e) {
+    throw e instanceof GaError ? e : new GaError('operator file is not valid JSON');
+  }
+}
+
+export function pin(dir: string, op: Operator): void {
+  writeAtomic(join(dir, 'operator.json'), JSON.stringify(op, null, 2));
+}
+
+export async function useOperator(dir: string, from: string): Promise<Operator> {
+  const op = { ...(await readOperatorSource(from)), from };
+  pin(dir, op);
+  return op;
+}
+
+export function operatorChanges(a: Operator, b: Operator): string[] {
+  const out: string[] = [];
+  if (a.name !== b.name) out.push(`name: ${a.name} → ${b.name}`);
+  if (a.relay !== b.relay) out.push(`relay: ${a.relay} → ${b.relay}`);
+  const key = (r: Registration) => `${r.vendor}/${r.environment}`;
+  const mine = new Map(a.registrations.map((r) => [key(r), r]));
+  for (const r of b.registrations) {
+    const old = mine.get(key(r));
+    if (!old) out.push(`added ${key(r)}`);
+    else if (JSON.stringify(old) !== JSON.stringify(r)) out.push(`changed ${key(r)}`);
+    mine.delete(key(r));
+  }
+  for (const k of mine.keys()) out.push(`removed ${k}`);
+  return out;
+}

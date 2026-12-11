@@ -1,0 +1,72 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { operatorCommand } from '../src/smart/cli.ts';
+import { chosenRegistration, loadDefaultOperator, operatorChanges, parseOperator } from '../src/smart/operator.ts';
+import { writeApp } from '../src/smart/store.ts';
+
+const reg = (o = {}) => ({ vendor: 'epic', environment: 'production', clientId: 'abc', ...o });
+const op = (o = {}) => ({ name: 'T', relay: 'https://a.example/', registrations: [reg()], ...o });
+let dir: string;
+beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'ga-operator-'))));
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+const put = (name: string, v: unknown) => (writeFileSync(join(dir, name), JSON.stringify(v)), join(dir, name));
+
+test('parseOperator rejects bad files and accepts the shipped one', () => {
+  expect(() => parseOperator(op({ relay: undefined }))).toThrow(/relay/);
+  expect(() => parseOperator(op({ relay: 'http://example.org/' }))).toThrow(/relay/);
+  expect(() => parseOperator(op({ registrations: [reg({ clientId: '' })] }))).toThrow(/clientId/);
+  expect(() => parseOperator(op({ registrations: [reg(), reg()] }))).toThrow(/duplicate epic\/production/);
+  expect(parseOperator(op({ relay: 'http://127.0.0.1:1/' })).relay).toBe('http://127.0.0.1:1/');
+  expect(loadDefaultOperator().registrations).toHaveLength(2);
+});
+
+test('chosenRegistration: pinned operator, else own app, else shipped default', () => {
+  expect(chosenRegistration(dir, 'epic', 'production')).toMatchObject({ kind: 'operator', operator: { name: 'GA' } });
+  writeApp(dir, { clientId: 'own' });
+  expect(chosenRegistration(dir, 'epic', 'production')).toEqual({ kind: 'own', clientId: 'own' });
+  put('operator.json', op());
+  expect(chosenRegistration(dir, 'epic', 'production')).toMatchObject({ kind: 'operator', registration: { clientId: 'abc' } });
+  expect(chosenRegistration(dir, 'epic', 'sandbox')).toBeUndefined();
+});
+
+test('operatorChanges names a relay change on its own line', () => {
+  expect(operatorChanges(parseOperator(op()), parseOperator(op({ relay: 'https://b.example/' })))).toEqual(['relay: https://a.example/ → https://b.example/']);
+});
+
+test('operator update without --yes prints the change and keeps the pin; --yes applies', async () => {
+  const from = put('src.json', op());
+  const lines: string[] = [];
+  await operatorCommand(['use', from], dir, (s) => lines.push(s));
+  put('src.json', op({ relay: 'https://b.example/' }));
+  lines.length = 0;
+  await operatorCommand(['update'], dir, (s) => lines.push(s));
+  expect(lines).toEqual(['relay: https://a.example/ → https://b.example/', 'run ga operator update --yes to apply']);
+  expect(JSON.parse(readFileSync(join(dir, 'operator.json'), 'utf8')).relay).toBe('https://a.example/');
+  await operatorCommand(['update', '--yes'], dir, () => undefined);
+  expect(JSON.parse(readFileSync(join(dir, 'operator.json'), 'utf8')).relay).toBe('https://b.example/');
+  lines.length = 0;
+  await operatorCommand(['update'], dir, (s) => lines.push(s));
+  expect(lines).toEqual(['operator unchanged']);
+});
+
+test('operator check: relay 200 is ok, 404 is not; vendor clients not checked', async () => {
+  const { createServer } = await import('node:http');
+  const s = createServer((req, res) => void res.writeHead(req.url === '/ok' ? 200 : 404).end());
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(s.address() as { port: number }).port}`;
+  try {
+    for (const [path, word] of [['/ok', 'ok'], ['/no', 'not reachable']]) {
+      const lines: string[] = [];
+      process.exitCode = undefined;
+      await operatorCommand(['check', put('c.json', op({ relay: `${base}${path}` }))], dir, (l) => lines.push(l));
+      expect(lines[1]).toContain(`: ${word}`);
+      expect(lines[2]).toBe('epic/production client: not checked');
+    }
+    expect(process.exitCode).toBe(1);
+  } finally {
+    process.exitCode = undefined;
+    s.close();
+  }
+});
