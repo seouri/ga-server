@@ -1,0 +1,4 @@
+export function encodeState(random: string, destination: string): string;
+export function destinationOf(state: string): string | null;
+export function forwardUrl(destination: string, search: string): string;
+export function allowed(destination: string, patterns: string[]): boolean;
