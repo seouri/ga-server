@@ -233,3 +233,36 @@ temp store, figures read once `/healthz` answers 200; two runs each.
   the figure the Task 7 boot probes used), about 120 MiB by VmHWM (which also counts about 70 MiB of the node binary's file pages).
 - Not measured here: the store's peak with the owner-sized record under GA's heavy reads (about 240 in Task 7's notes) and the boot
   of a store with data (reindex or new SQL indexes on open). The next step re-runs the whole-server split with this in place.
+
+## Round 2, step 2: the whole server under 512 MB with gannet 0.4.0 (2026-12-11)
+
+Same setup as Task 7: the repo's `compose.yaml` as a separate project (`ga-t8`, a copy of main at b189c42 with its own `.env`,
+ports and empty `.ga`), only `ga-store`, `ga-sync` and `ga-gateway` (`--no-deps`), `GA_PUBLIC_URL` set, everything through the
+gateway as a chat app (OAuth with a signed owner cookie, `upload_link`, the upload page, `import_file`, `import_status` every minute,
+`health_summary` every 5 minutes). The 3,650-day synthetic Apple export regenerated (5.73 M Records, 2.2 GB `export.xml`, 71 MB
+zip). TZ America/New_York. Memory read every 10 s from a helper container outside the capped cgroups (anon, kernel, file,
+`memory.peak` from the VM's cgroup files), so the sampler is not charged to what it measures (Task 7's `docker exec` sampler was).
+
+Uncapped run (for the split): done in 21 min (Task 7: 88 min; gannet 0.3.0's indexes), 73,000 created, 0 invalid. Peaks of
+anon + kernel:
+
+| Container | Task 7 (gannet 0.1) | now (0.4.0) |
+|---|---|---|
+| ga-store | 196 (boot) | 134 (batches); boot with the full record: `memory.peak` 105 |
+| ga-sync | 108 | 111 |
+| ga-gateway | 241 | 190 |
+
+Boot probes under the caps (four boots each, store with the 73,000-record database): store `memory.peak` 69-73, sync pinned at its
+100 cap as in Task 7, no OOM kill.
+
+**Split**: store 150 (its 134 batch peak plus margin), sync 100 (as Task 7), gateway the remainder, 262; `memswap_limit` equal.
+
+**Apple Health 2 GB, capped, one gateway restart after batch 10: passes.** Done in 20 min, 146 of 146 batches, 73,000 created,
+0 invalid; the store holds 73,000 Observations, none tagged possible-duplicate. The restart: "resuming 1 import", `attempts` 1,
+then on from batch 11. No OOM kill in any container (`memory.events` `oom_kill 0`, `docker events`: only the planned restart).
+Peaks of anon + kernel under the caps: store 128 of 150, sync 81 of 100, gateway 184 of 262; largest simultaneous sum 387.
+`health_summary` answered every call, 0.5 to 2 s. No slowdown under the caps (Task 7: 5.5 h to batch 101).
+
+Not run: the Epic EHI 512 MB export. Its failure was in the gateway (concept-learning pre-pass about 258 in `docker stats`, and
+`health_summary` up to about 480 on that record), which the store's lower share does not reach: 262 is about the pre-pass's
+uncapped figure, with no margin, and the `health_summary` growth is unbounded. Those are the next steps for EHI.
