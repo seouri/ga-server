@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { operatorCommand } from '../src/smart/cli.ts';
-import { chosenRegistration, loadDefaultOperator, operatorChanges, parseOperator } from '../src/smart/operator.ts';
+import { chosenRegistration, loadDefaultOperator, operatorChanges, parseOperator, pinnedOperator } from '../src/smart/operator.ts';
+import { GaError } from '../src/config.ts';
 import { writeApp } from '../src/smart/store.ts';
 
 const reg = (o = {}) => ({ vendor: 'epic', environment: 'production', clientId: 'abc', ...o });
@@ -69,4 +70,13 @@ test('operator check: relay 200 is ok, 404 is not; vendor clients not checked', 
     process.exitCode = undefined;
     s.close();
   }
+});
+
+test('a corrupt pinned operator file is a GaError, for bad JSON and for a schema failure', () => {
+  const msg = /pinned operator\.json is unreadable: run ga operator use <path\|url\|default> to replace it/;
+  writeFileSync(join(dir, 'operator.json'), '{nope');
+  expect(() => chosenRegistration(dir, 'epic', 'production')).toThrow(GaError);
+  expect(() => chosenRegistration(dir, 'epic', 'production')).toThrow(msg);
+  put('operator.json', op({ relay: 'http://example.org/' }));
+  expect(() => pinnedOperator(dir)).toThrow(msg);
 });
