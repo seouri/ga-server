@@ -53,11 +53,17 @@ export const loadDefaultOperator = (): Operator =>
   parseOperator(JSON.parse(readFileSync(new URL('../../config/operator.json', import.meta.url), 'utf8')));
 
 export const pinnedOperator = (dir: string): Operator | undefined => {
+  let j: unknown;
   try {
-    const j = readJson<unknown>(dir, 'operator.json', undefined);
-    return j === undefined ? undefined : parseOperator(j);
+    j = readJson<unknown>(dir, 'operator.json', undefined);
   } catch {
     throw new GaError('pinned operator.json is unreadable: run ga operator use <path|url|default> to replace it');
+  }
+  if (j === undefined) return undefined;
+  try {
+    return parseOperator(j);
+  } catch (e) {
+    throw new GaError(`pinned operator.json: ${(e as Error).message}; run ga operator use <path|url|default> to replace it`); // names the field to fix
   }
 };
 

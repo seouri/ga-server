@@ -193,10 +193,10 @@ export async function smartCommand(argv: string[]): Promise<boolean> {
     } else {
       src = await connect(dir, org.fhirBase, client, browser, { name, ...(relay && { relay }) });
     }
+    if (src.warning) console.log(src.warning); // before the sync below, which is the retry it announces
     // No enabled types yet: syncSource only dry-runs.
     const r = await syncSource(medplum, dir, src, patientId);
     print(r);
-    if (src.warning) console.log(src.warning);
     if (r.status === 'pending' && !r.error) {
       console.log(`Next: enable only the types that are new to GA or link to what it holds: ga sync --enable <Type,...> ${src.key}`);
     }

@@ -91,10 +91,14 @@ it('a TODO client id counts as no registration', async () => {
   pinOp([{ ...REG, clientId: 'TODO-owner' }]);
   await expect(smartCommand(['connect', 'example health'])).rejects.toThrow('has no registration for epic (production)');
 });
-it('prints the warning after the success line', async () => {
+it('prints the warning before the first sync, which is the retry it announces', async () => {
   pinOp([REG]);
   connect.mockResolvedValueOnce({ key: 'k', name: 'n', fhirBase: BASE, warning: 'registration did not complete' } as never);
   await smartCommand(['connect', 'example health']);
   const out = (console.log as unknown as { mock: { calls: string[][] } }).mock.calls.map((c) => c[0]);
-  expect(out).toContain('registration did not complete');
+  const w = out.indexOf('registration did not complete');
+  const synced = out.findIndex((l) => typeof l === 'string' && l.startsWith('fhir-example-org'));
+  expect(w).toBeGreaterThan(-1);
+  expect(synced).toBeGreaterThan(-1);
+  expect(w).toBeLessThan(synced);
 });
