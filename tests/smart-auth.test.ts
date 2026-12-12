@@ -393,6 +393,14 @@ describe('operator clients (public, dynamically registered)', () => {
     await expect(accessToken(dir, src)).rejects.toThrow('invalid_grant');
   });
 
+  it('a reconnect that ends without a dynamic client deletes the old per-install key', async () => {
+    const { m, src } = await operator({ dcr: true }, true);
+    expect(loadSecret(dir, `dcr-${src.key}`)).toBeTruthy();
+    const again = await connect(dir, m.fhirBase, op(false), browser, { name: 'Test Hospital', port: 0, relay: `${m.origin}/relay` });
+    expect(again.registration?.kind).toBe('public');
+    expect(loadSecret(dir, `dcr-${src.key}`)).toBeUndefined();
+  });
+
   it('uses the advertised registration_endpoint when there is one', async () => {
     const { m, src } = await operator({ dcr: true, registrationPath: '/elsewhere/reg' }, true);
     expect(src.registration?.kind).toBe('dynamic');

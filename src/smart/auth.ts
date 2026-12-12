@@ -178,6 +178,7 @@ async function exchange(
   const rec: SourceRec = { ...prev, key, name: name ?? prev?.name ?? key, fhirBase: base, patient: t.patient };
   if (registration) rec.registration = registration;
   else delete rec.registration; // a reconnect with the install's own app replaces an earlier operator registration
+  if (rec.registration?.kind !== 'dynamic') deleteSecret(dir, `dcr-${key}`); // an earlier per-install key could still mint tokens
   writeSources(dir, [...sources.filter((s) => s.key !== key), rec]);
   return warning ? { ...rec, warning } : rec;
 }

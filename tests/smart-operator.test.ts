@@ -36,6 +36,15 @@ test('operatorChanges names a relay change on its own line', () => {
   expect(operatorChanges(parseOperator(op()), parseOperator(op({ relay: 'https://b.example/' })))).toEqual(['relay: https://a.example/ → https://b.example/']);
 });
 
+test('operatorChanges shows the old and new values of a changed registration', () => {
+  const next = parseOperator(op({ registrations: [reg({ clientId: 'xyz', dynamicRegistration: true })] }));
+  expect(operatorChanges(parseOperator(op()), next)).toEqual(['changed epic/production: clientId abc → xyz, dynamicRegistration (unset) → true']);
+});
+
+test('parseOperator ignores a scopes field: GA always requests its own read-only scopes', () => {
+  expect(parseOperator(op({ registrations: [reg({ scopes: 'patient/*.write' })] })).registrations[0]).not.toHaveProperty('scopes');
+});
+
 test('operator update without --yes prints the change and keeps the pin; --yes applies', async () => {
   const from = put('src.json', op());
   const lines: string[] = [];

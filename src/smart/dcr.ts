@@ -48,5 +48,7 @@ export async function jwtBearerGrant(tokenEndpoint: string, clientId: string, pr
     signal: AbortSignal.timeout(30_000),
   });
   if (!r.ok) throw await failure(r, 'token refresh');
-  return (await r.json()) as Record<string, unknown>;
+  const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  if (typeof j.access_token !== 'string' || !j.access_token) throw new GaError('token response lacks access_token');
+  return j;
 }

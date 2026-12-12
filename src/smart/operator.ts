@@ -7,7 +7,7 @@ import { readApp, readJson, writeAtomic } from './store.ts';
 
 export type Vendor = 'epic';
 export type Environment = 'sandbox' | 'production';
-export type Registration = { vendor: Vendor; environment: Environment; clientId: string; dynamicRegistration?: boolean; scopes?: string };
+export type Registration = { vendor: Vendor; environment: Environment; clientId: string; dynamicRegistration?: boolean };
 export type Operator = { name: string; relay: string; registrations: Registration[]; from?: string };
 
 const VENDORS: string[] = ['epic'];
@@ -38,12 +38,11 @@ export function parseOperator(json: unknown): Operator {
     if (!ENVIRONMENTS.includes(r.environment as string)) bad(`${at}.environment`);
     if (!str(r.clientId)) bad(`${at}.clientId`);
     if (r.dynamicRegistration !== undefined && typeof r.dynamicRegistration !== 'boolean') bad(`${at}.dynamicRegistration`);
-    if (r.scopes !== undefined && !str(r.scopes)) bad(`${at}.scopes`);
     const k = `${r.vendor}/${r.environment}`;
     if (seen.has(k)) bad(`${at} (duplicate ${k})`);
     seen.add(k);
     return { vendor: r.vendor as Vendor, environment: r.environment as Environment, clientId: r.clientId as string,
-      ...(r.dynamicRegistration !== undefined && { dynamicRegistration: r.dynamicRegistration as boolean }), ...(r.scopes !== undefined && { scopes: r.scopes as string }) };
+      ...(r.dynamicRegistration !== undefined && { dynamicRegistration: r.dynamicRegistration as boolean }) };
   });
   return { name: o.name as string, relay: o.relay as string, registrations, ...(str(o.from) && { from: o.from }) };
 }
@@ -118,7 +117,11 @@ export function operatorChanges(a: Operator, b: Operator): string[] {
   for (const r of b.registrations) {
     const old = mine.get(key(r));
     if (!old) out.push(`added ${key(r)}`);
-    else if (JSON.stringify(old) !== JSON.stringify(r)) out.push(`changed ${key(r)}`);
+    else {
+      const show = (v: unknown) => (v === undefined ? '(unset)' : String(v));
+      const diff = (['clientId', 'dynamicRegistration'] as const).filter((f) => old[f] !== r[f]).map((f) => `${f} ${show(old[f])} → ${show(r[f])}`);
+      if (diff.length) out.push(`changed ${key(r)}: ${diff.join(', ')}`);
+    }
     mine.delete(key(r));
   }
   for (const k of mine.keys()) out.push(`removed ${k}`);
