@@ -56,7 +56,7 @@ Creating a share, enabling a hospital's record types and recording a follow-up a
 
 **Importing files.** The chat app can't hand GA a file, so ask it to import one: `upload_link` returns a link (single use, 15 minutes). Open it, sign in with your passkey, and pick the file. For a PDF or photo you pick it in the chat too, so the agent can read it. Apple Health, Epic EHI and C-CDA exports go up as a zip and import in the background; ask for the status. If GA restarts meanwhile (an update, a reboot), the import resumes from its last saved batch. On a 512 MB server (store 150, sync 100 and gateway 262 MiB) a 10-year Apple Health export and a 512 MB Epic EHI export each import in about 20 minutes. An export too large for the server's memory makes the gateway restart out of memory while it tries, which briefly drops chat apps and share links, and a job that makes no progress across 3 attempts ends failed. A C-CDA Health Summary over about 4 MB, or an export too large for the server's memory, fails with a message saying so: import it with `ga import` on a computer with more memory. ChatGPT attachments are off until a file host is added to `config/chat-apps.json` (`fileHosts`, empty now), so use the upload link there too.
 
-Connecting a hospital from chat needs the https redirect registered with Epic ([Hospital portals](hospital-portals.md)). Epic's sandbox (`http://localhost:8765/callback`) stays `ga connect` in Terminal.
+Connecting a hospital from chat needs `GA_PUBLIC_URL`: `hospital_connect` sends the sign-in to `<GA_PUBLIC_URL>/callback` through the relay, with no client ID and no app registration ([Hospital portals](hospital-portals.md)). Epic's sandbox (`http://localhost:8765/callback`) stays `ga connect` in Terminal.
 
 ## Per app
 
