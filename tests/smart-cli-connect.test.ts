@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { writeApp } from '../src/smart/store.ts';
-import { destinationOf } from '../relay/relay.js';
 
 const BASE = 'https://fhir.example.org/api/FHIR/R4';
 const startLogin = vi.fn(async (..._a: unknown[]) => ({ url: 'https://portal.example/auth', state: 's' }));
@@ -42,7 +41,6 @@ it("--name beats Epic's name; without it, Epic's name labels the source", async 
   expect(connect.mock.calls[1][4]).toEqual({ name: 'Example Health (from Epic)' });
 });
 
-const SB = 'https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4';
 const pinOp = (registrations: object[]) => {
   mkdirSync(join(dir, 'smart'), { recursive: true });
   writeFileSync(join(dir, 'smart', 'operator.json'), JSON.stringify({ name: 'Test Operator', relay: 'https://relay.example/relay/', registrations }));
@@ -68,7 +66,6 @@ it('with GA_PUBLIC_URL the login finishes at the gateway through the relay', asy
   expect(connect).not.toHaveBeenCalled();
   expect(startLogin.mock.calls[0][3]).toBe('https://relay.example/relay/');
   expect(startLogin.mock.calls[0][5]).toBe('https://ga.example/callback');
-  expect(destinationOf).toBeTypeOf('function');
 });
 it('--client-id keeps the own path even with an operator pinned', async () => {
   pinOp([REG]);
@@ -91,5 +88,4 @@ it('prints the warning after the success line', async () => {
   await smartCommand(['connect', 'example health']);
   const out = (console.log as unknown as { mock: { calls: string[][] } }).mock.calls.map((c) => c[0]);
   expect(out).toContain('registration did not complete');
-  void SB;
 });

@@ -1,16 +1,18 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { destinationOf } from '../relay/relay.js';
+import { startMock } from './smart/mock-server.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { MedplumClient } from '@medplum/core';
 import { takeConfirmPage } from '../src/confirm.ts';
 import { registerHospitalTools } from '../src/tools/hospitals.ts';
-import { resultName, sourceKey } from '../src/smart/auth.ts';
+import { resultName, sourceKey, startLogin } from '../src/smart/auth.ts';
 import { findOrgs, loadOrgs } from '../src/smart/orgs.ts';
-import { readApp, readSources, saveSecret, writeApp, writeSources } from '../src/smart/store.ts';
+import { ensureKeys, readApp, readSources, saveSecret, writeApp, writeSources } from '../src/smart/store.ts';
 
 const src = { key: 'h-example-org', name: 'Hosp', fhirBase: 'https://h.example.org/fhir', patient: 'p' };
 const setup = async (app: object = {}, startLogin?: (d: string, base: string, c: any, r: string, name?: string, dest?: string) => Promise<{ url: string; state: string }>) => {
@@ -40,13 +42,28 @@ const setup = async (app: object = {}, startLogin?: (d: string, base: string, c:
 };
 
 describe('hospital tools', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('the real startLogin with the operator client: redirect_uri is the relay, state decodes to the gateway callback', async () => {
+    const { publicJwks } = await ensureKeys(mkdtempSync(join(tmpdir(), 'ga-keys-')));
+    const mock = await startMock({ clientId: 'op', jwks: publicJwks, publicClient: true });
+    mock.route('/fhir/metadata', (_q, res) => void res.end(JSON.stringify({ software: { name: 'Epic' } })));
+    try {
+      const t = await setup({}, startLogin as never);
+      writeFileSync(join(t.dir, 'operator.json'), JSON.stringify({ name: 'Test Operator', relay: 'https://relay.example/relay/', registrations: [{ vendor: 'epic', environment: 'production', clientId: 'op' }] }));
+      const u = new URL((await t.call('hospital_connect', { fhirBase: mock.fhirBase })).json.url);
+      expect(u.searchParams.get('redirect_uri')).toBe('https://relay.example/relay/');
+      expect(u.searchParams.get('client_id')).toBe('op');
+      expect(destinationOf(u.searchParams.get('state')!)).toBe('https://x.example/callback');
+    } finally {
+      await mock.close();
+    }
+  });
   it('connect with a pinned operator goes through its relay, destination the gateway callback', async () => {
     const seen: unknown[][] = [];
     const t = await setup({}, async (...a: unknown[]) => (seen.push(a), { url: 'https://portal.example/auth', state: 's' }));
     writeFileSync(join(t.dir, 'operator.json'), JSON.stringify({ name: 'Test Operator', relay: 'https://relay.example/relay/', registrations: [{ vendor: 'epic', environment: 'production', clientId: 'op', dynamicRegistration: true }] }));
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ software: { name: 'Epic' } })));
     const r = await t.call('hospital_connect', { fhirBase: src.fhirBase });
-    vi.unstubAllGlobals();
     expect(r.json.url).toMatch(/^https:/);
     expect(seen[0][2]).toEqual({ kind: 'operator', clientId: 'op', operator: 'Test Operator', dynamicRegistration: true });
     expect(seen[0][3]).toBe('https://relay.example/relay/');
