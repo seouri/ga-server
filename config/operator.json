@@ -2,7 +2,7 @@
   "name": "GA",
   "relay": "https://seouri.github.io/ga-server/relay/",
   "registrations": [
-    { "vendor": "epic", "environment": "production", "clientId": "TODO-owner", "dynamicRegistration": true },
+    { "vendor": "epic", "environment": "production", "clientId": "96fb4f93-709b-4b43-89f0-e0945ad26fc8", "dynamicRegistration": true },
     { "vendor": "epic", "environment": "sandbox", "clientId": "b816b017-8d16-4e48-981c-f25ab00dc94d", "dynamicRegistration": true }
   ]
 }
