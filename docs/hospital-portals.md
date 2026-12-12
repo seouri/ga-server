@@ -2,7 +2,7 @@
 
 Back to the [README](../README.md).
 
-GA can fetch your records from Epic patient portals (MyChart) by itself, over SMART on FHIR, with read-only access. You usually need no app registration: GA signs in through a shared registration ([operators](operators.md)); section 1 lists the current limits. Connect each hospital once; after that the `ga-sync` service fetches daily. Tokens are encrypted in `.ga/smart/`; nothing leaves the machine except requests to the hospitals' own servers.
+GA can fetch your records from Epic patient portals (MyChart) by itself, over SMART on FHIR, with read-only access. You usually need no app registration: GA signs in through a shared registration ([operators](operators.md)); section 1 lists the current limits. Connect each hospital once; after that the `ga-sync` service fetches daily. Tokens are encrypted in `.ga/smart/`; nothing leaves the machine except requests to the hospitals' own servers, the sign-in passing through the operator's relay page, and fetching the operator file.
 
 ## 1. Registration: usually nothing to do
 
