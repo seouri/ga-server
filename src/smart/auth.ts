@@ -145,7 +145,7 @@ async function exchange(
   });
   const sources = readSources(dir);
   const key = keyFor(base, sources);
-  const t = toTokens(r);
+  let t = toTokens(r);
   saveSecret(dir, key, t);
   const prev = sources.find((s) => s.key === key);
   let registration: SourceRec['registration'];
@@ -161,6 +161,10 @@ async function exchange(
         const id = await register(endpoint, t.access_token, client.clientId, pub);
         saveSecret(dir, `dcr-${key}`, priv);
         registration = { kind: 'dynamic', clientId: id, operator: client.operator };
+        // Epic revokes the sign-in token once the client registers: never keep it. Until the jwt-bearer token is saved it is stored expired.
+        saveSecret(dir, key, { ...t, expires_at: 0 });
+        t = toTokens(await withLock(dir, key, () => jwtBearerGrant(smart.token_endpoint!, id, priv)) as oidc.TokenEndpointResponse, t);
+        saveSecret(dir, key, t);
       } catch (e) {
         warning = `dynamic registration failed: ${e instanceof GaError ? e.message : 'network_error'}`; // keep the public client
       }

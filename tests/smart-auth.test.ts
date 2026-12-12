@@ -359,16 +359,30 @@ describe('operator clients (public, dynamically registered)', () => {
     const { m, src } = await operator({ dcr: true }, true);
     expect(src.registration).toEqual({ kind: 'dynamic', clientId: 'dyn-1', operator: 'test' });
     expect(m.stats.registrations).toBe(1);
+    expect(m.stats.jwtBearer).toBe(1); // connect swapped the sign-in token (revoked by the mock on registration) for a jwt-bearer one
+    expect(m.authorized({ headers: { authorization: `Bearer ${await accessToken(dir, src)}` } } as never)).toBe(true);
+    expect(m.stats.jwtBearer).toBe(1);
     expect(loadSecret<{ d?: string; kid?: string }>(dir, `dcr-${src.key}`)).toMatchObject({ d: expect.any(String), kid: expect.any(String) });
     expire(src.key);
     const [a, b] = await Promise.all([accessToken(dir, src), accessToken(dir, src)]);
     expect(a).toBe(b);
-    expect(m.stats.jwtBearer).toBe(1);
+    expect(m.stats.jwtBearer).toBe(2);
     expect(m.stats.rejected).toEqual([]); // no jti reuse
     expect(loadSecret<Tokens>(dir, src.key)!.patient).toBe('synthetic-patient-1');
     expire(src.key);
     await accessToken(dir, src);
-    expect(m.stats.jwtBearer).toBe(2);
+    expect(m.stats.jwtBearer).toBe(3);
+  });
+
+  it('a jwt-bearer failure right after registering warns, keeps dynamic and the key, and stores no fresh token', async () => {
+    mock = await startMock({ clientId, jwks: { keys: [] }, publicClient: true, dcr: true, rejectJwtBearer: true });
+    mock.opts.redirectUri = `${mock.origin}/relay`;
+    const src = await connect(dir, mock.fhirBase, op(true), browser, { port: 0, relay: `${mock.origin}/relay` });
+    expect(src.registration?.kind).toBe('dynamic');
+    expect(src.warning).toBe('dynamic registration failed: invalid_client');
+    expect(loadSecret(dir, `dcr-${src.key}`)).toBeTruthy();
+    expect(loadSecret<Tokens>(dir, src.key)!.expires_at).toBe(0);
+    await expect(accessToken(dir, src)).rejects.toThrow('invalid_grant');
   });
 
   it('uses the advertised registration_endpoint when there is one', async () => {

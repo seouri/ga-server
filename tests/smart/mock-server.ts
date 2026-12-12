@@ -182,6 +182,7 @@ export async function startMock(opts: MockOpts): Promise<MockSmart> {
         return json(res, 401, { error: 'invalid_client' });
       }
       if (opts.rejectRegister) return json(res, 400, { error: 'invalid_request' });
+      access.delete((req.headers.authorization ?? '').replace(/^Bearer /, '')); // as Epic: the sign-in token dies once the client registers
       dynKeys = createLocalJWKSet(body.jwks as JSONWebKeySet);
       dynKids = new Set(body.jwks.keys.map((k) => k.kid));
       m.stats.registrations++;
