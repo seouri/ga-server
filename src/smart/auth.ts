@@ -171,7 +171,7 @@ async function exchange(
         });
       } catch (e) {
         const code = e instanceof GaError ? e.message : 'network_error';
-        warning = registered ? `dynamic client registered, but its first token failed: ${code}; GA retries on the next sync` : `dynamic registration failed: ${code}`; // keep the public client
+        warning = registered ? `dynamic client registered, but its first token failed: ${code}; GA retries on the next sync, and if that fails too, sign in again` : `dynamic registration failed: ${code}`; // keep the public client
       }
     }
   }

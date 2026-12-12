@@ -48,6 +48,11 @@ export async function allowlist(fetchFn) {
   } catch { return []; }
 }
 
+// The buttons start disabled and arm after a pause: a page that tricks a double-click cannot land it on Send or Always send.
+export function arm(buttons, timer = setTimeout) {
+  timer(() => { for (const b of buttons) b.disabled = false; }, 600);
+}
+
 const KEY = 'ga-relay-trusted';
 
 async function run() {
@@ -64,6 +69,7 @@ async function run() {
   if (Array.isArray(trusted) && trusted.includes(dest)) return location.replace(forwardUrl(dest, search));
   $('dest').textContent = dest;
   show('ask');
+  arm([$('send'), $('always')]);
   $('send').onclick = () => location.replace(forwardUrl(dest, search));
   $('always').onclick = () => {
     localStorage.setItem(KEY, JSON.stringify([...new Set([...(Array.isArray(trusted) ? trusted : []), dest])]));

@@ -387,7 +387,7 @@ describe('operator clients (public, dynamically registered)', () => {
     mock.opts.redirectUri = `${mock.origin}/relay`;
     const src = await connect(dir, mock.fhirBase, op(true), browser, { port: 0, relay: `${mock.origin}/relay` });
     expect(src.registration?.kind).toBe('dynamic');
-    expect(src.warning).toBe('dynamic client registered, but its first token failed: invalid_client; GA retries on the next sync');
+    expect(src.warning).toBe('dynamic client registered, but its first token failed: invalid_client; GA retries on the next sync, and if that fails too, sign in again');
     expect(loadSecret(dir, `dcr-${src.key}`)).toBeTruthy();
     expect(loadSecret<Tokens>(dir, src.key)!.expires_at).toBe(0);
     await expect(accessToken(dir, src)).rejects.toThrow('invalid_grant');

@@ -20,6 +20,8 @@ const str = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '
 function relayOk(s: string): boolean {
   try {
     const u = new URL(s);
+    // The page loads relay.js and allow.json relative to its own address, so a folder URL needs its trailing slash.
+    if (!u.pathname.endsWith('/') && !u.pathname.endsWith('.html')) return false;
     return u.protocol === 'https:' || (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)); // loopback http: tests
   } catch {
     return false;
@@ -29,7 +31,7 @@ function relayOk(s: string): boolean {
 export function parseOperator(json: unknown): Operator {
   const o = (json ?? {}) as Record<string, unknown>;
   if (!str(o.name)) bad('name');
-  if (!str(o.relay) || !relayOk(o.relay)) bad('relay (needs https)');
+  if (!str(o.relay) || !relayOk(o.relay)) bad('relay (needs https, and a folder URL ending in /)');
   if (!Array.isArray(o.registrations) || !o.registrations.length) bad('registrations');
   const seen = new Set<string>();
   const registrations = (o.registrations as Record<string, unknown>[]).map((r, i): Registration => {

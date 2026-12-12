@@ -1,6 +1,21 @@
 // The static sign-in relay page's pure functions: state encoding, destination validation, forwarding.
 import { expect, test } from 'vitest';
-import { allowed, allowlist, destinationOf, framed, encodeState, forwardUrl } from '../relay/relay.js';
+import { readFileSync } from 'node:fs';
+import { allowed, allowlist, arm, destinationOf, framed, encodeState, forwardUrl } from '../relay/relay.js';
+
+test('the Send buttons start disabled and arm after a pause, so a double-click on another page cannot land on them', () => {
+  const html = readFileSync(new URL('../relay/index.html', import.meta.url), 'utf8');
+  expect(html).toMatch(/<button id="send" disabled>/);
+  expect(html).toMatch(/<button id="always" disabled>/);
+  const buttons = [{ disabled: true }, { disabled: true }];
+  let later: (() => void) | undefined;
+  let wait = 0;
+  arm(buttons, (fn, ms) => { later = fn; wait = ms; });
+  expect(buttons.every((b) => b.disabled)).toBe(true);
+  expect(wait).toBeGreaterThanOrEqual(500);
+  later!();
+  expect(buttons.some((b) => b.disabled)).toBe(false);
+});
 
 test('state round trip', () => {
   for (const d of ['http://127.0.0.1:8765/callback', 'http://localhost:8765/callback', 'https://ga.example.net/callback']) {

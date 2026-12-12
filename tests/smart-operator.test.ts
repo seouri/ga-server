@@ -20,6 +20,9 @@ test('parseOperator rejects bad files and accepts the shipped one', () => {
   expect(() => parseOperator(op({ registrations: [reg({ clientId: '' })] }))).toThrow(/clientId/);
   expect(() => parseOperator(op({ registrations: [reg(), reg()] }))).toThrow(/duplicate epic\/production/);
   expect(parseOperator(op({ relay: 'http://127.0.0.1:1/' })).relay).toBe('http://127.0.0.1:1/');
+  // the page loads relay.js and allow.json relative to its own address: a folder URL needs its trailing slash
+  expect(() => parseOperator(op({ relay: 'https://a.example/relay' }))).toThrow(/relay/);
+  expect(parseOperator(op({ relay: 'https://a.example/relay/index.html' })).relay).toBe('https://a.example/relay/index.html');
   expect(loadDefaultOperator().registrations).toHaveLength(2);
 });
 
@@ -67,11 +70,11 @@ test('operator update without --yes prints the change and keeps the pin; --yes a
 
 test('operator check: relay 200 is ok, 404 is not; vendor clients not checked', async () => {
   const { createServer } = await import('node:http');
-  const s = createServer((req, res) => void res.writeHead(req.url === '/ok' ? 200 : 404).end());
+  const s = createServer((req, res) => void res.writeHead(req.url === '/ok/' ? 200 : 404).end());
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(s.address() as { port: number }).port}`;
   try {
-    for (const [path, word] of [['/ok', 'ok'], ['/no', 'not reachable']]) {
+    for (const [path, word] of [['/ok/', 'ok'], ['/no/', 'not reachable']]) {
       const lines: string[] = [];
       process.exitCode = undefined;
       await operatorCommand(['check', put('c.json', op({ relay: `${base}${path}` }))], dir, (l) => lines.push(l));
