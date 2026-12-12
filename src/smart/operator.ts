@@ -119,7 +119,7 @@ export function operatorChanges(a: Operator, b: Operator): string[] {
     if (!old) out.push(`added ${key(r)}`);
     else {
       const show = (v: unknown) => (v === undefined ? '(unset)' : String(v));
-      const diff = (['clientId', 'dynamicRegistration'] as const).filter((f) => old[f] !== r[f]).map((f) => `${f} ${show(old[f])} → ${show(r[f])}`);
+      const diff = (['clientId', 'dynamicRegistration'] as const).filter((f) => (f === 'dynamicRegistration' ? !!old[f] !== !!r[f] : old[f] !== r[f])).map((f) => `${f} ${show(old[f])} → ${show(r[f])}`);
       if (diff.length) out.push(`changed ${key(r)}: ${diff.join(', ')}`);
     }
     mine.delete(key(r));

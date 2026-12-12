@@ -41,6 +41,10 @@ test('operatorChanges shows the old and new values of a changed registration', (
   expect(operatorChanges(parseOperator(op()), next)).toEqual(['changed epic/production: clientId abc → xyz, dynamicRegistration (unset) → true']);
 });
 
+test('operatorChanges treats an absent dynamicRegistration as false', () => {
+  expect(operatorChanges(parseOperator(op()), parseOperator(op({ registrations: [reg({ dynamicRegistration: false })] })))).toEqual([]);
+});
+
 test('parseOperator ignores a scopes field: GA always requests its own read-only scopes', () => {
   expect(parseOperator(op({ registrations: [reg({ scopes: 'patient/*.write' })] })).registrations[0]).not.toHaveProperty('scopes');
 });
