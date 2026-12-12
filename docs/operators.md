@@ -6,7 +6,7 @@ An **operator** is a person or group that registers one app with a hospital vend
 
 ## How a sign-in works
 
-Epic accepts only a fixed list of return addresses, and a person's GA has no fixed public address. The relay solves this: it is a single static page, registered with the vendor as the return address. After the hospital sign-in, it sends the browser, with the one-time `code` and `state`, to the `/callback` address of the person's own GA, which is encoded in `state`. GA then exchanges the code for an access token (PKCE, public client, no secret).
+Epic accepts only a fixed list of return addresses, and a person's GA has no fixed public address. The relay solves this: it is a single static page, registered with the vendor as the return address. After the hospital sign-in, it sends the browser, with the one-time `code` and `state`, to the `/callback` address encoded in `state`, on the person's own GA. GA then exchanges the code for an access token (PKCE, public client, no secret).
 
 On Epic, a public client gets no refresh token. Instead, after the first sign-in, GA registers the installation as a dynamic client with its own private key, which stays in that installation, and obtains every later token with that key. No further sign-in is needed. If registration fails, GA prints a warning, and the source needs a new sign-in.
 
