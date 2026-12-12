@@ -31,7 +31,7 @@ function relayOk(s: string): boolean {
 export function parseOperator(json: unknown): Operator {
   const o = (json ?? {}) as Record<string, unknown>;
   if (!str(o.name)) bad('name');
-  if (!str(o.relay) || !relayOk(o.relay)) bad('relay (needs https, and a folder URL ending in /)');
+  if (!str(o.relay) || !relayOk(o.relay)) bad('relay (needs https, and a folder URL ending in / or a page ending in .html)');
   if (!Array.isArray(o.registrations) || !o.registrations.length) bad('registrations');
   const seen = new Set<string>();
   const registrations = (o.registrations as Record<string, unknown>[]).map((r, i): Registration => {

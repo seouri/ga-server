@@ -95,5 +95,5 @@ test('a corrupt pinned operator file is a GaError, for bad JSON and for a schema
   expect(() => chosenRegistration(dir, 'epic', 'production')).toThrow(msg);
   put('operator.json', op({ relay: 'http://example.org/' }));
   // a schema failure names the field, so the person knows what to fix
-  expect(() => pinnedOperator(dir)).toThrow('pinned operator.json: operator file: invalid relay (needs https, and a folder URL ending in /); run ga operator use <path|url|default> to replace it');
+  expect(() => pinnedOperator(dir)).toThrow('pinned operator.json: operator file: invalid relay (needs https, and a folder URL ending in / or a page ending in .html); run ga operator use <path|url|default> to replace it');
 });
