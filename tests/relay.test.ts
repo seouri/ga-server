@@ -1,6 +1,6 @@
 // The static sign-in relay page's pure functions: state encoding, destination validation, forwarding.
 import { expect, test } from 'vitest';
-import { allowed, destinationOf, framed, encodeState, forwardUrl } from '../relay/relay.js';
+import { allowed, allowlist, destinationOf, framed, encodeState, forwardUrl } from '../relay/relay.js';
 
 test('state round trip', () => {
   for (const d of ['http://127.0.0.1:8765/callback', 'http://localhost:8765/callback', 'https://ga.example.net/callback']) {
@@ -36,4 +36,13 @@ test('framed: a page whose top window is another window is framed', () => {
   const w = {};
   expect(framed({ top: w, self: w })).toBe(false);
   expect(framed({ top: {}, self: w })).toBe(true);
+});
+
+test('allowlist fails closed: only a 404 means none; anything else broken refuses everything', async () => {
+  const res = (status: number, body: unknown) => async () => ({ ok: status === 200, status, json: async () => { if (body === 'bad') throw new Error('parse'); return body; } });
+  expect(await allowlist(res(404, null))).toBeNull();
+  expect(await allowlist(res(200, { patterns: ['https://*.example.org/callback'] }))).toEqual(['https://*.example.org/callback']);
+  for (const body of ['bad', {}, { patterns: 'x' }, { patterns: [1] }, null]) expect(await allowlist(res(200, body)), String(body)).toEqual([]);
+  expect(await allowlist(async () => { throw new Error('offline'); })).toEqual([]);
+  expect(await allowlist(res(500, null))).toEqual([]);
 });

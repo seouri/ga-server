@@ -37,6 +37,17 @@ export function allowed(destination, patterns) {
 // A meta CSP cannot send frame-ancestors, so refuse to run framed: a click-jacked frame could plant "always send".
 export const framed = (w) => w.top !== w.self;
 
+// null: no allowlist (404). Anything else that is not a list of strings: [], which refuses every destination.
+export async function allowlist(fetchFn) {
+  try {
+    const r = await fetchFn('allow.json');
+    if (r.status === 404) return null;
+    if (!r.ok) return [];
+    const { patterns } = await r.json();
+    return Array.isArray(patterns) && patterns.every((x) => typeof x === 'string') ? patterns : [];
+  } catch { return []; }
+}
+
 const KEY = 'ga-relay-trusted';
 
 async function run() {
@@ -46,12 +57,8 @@ async function run() {
   const search = location.search;
   const dest = destinationOf(new URLSearchParams(search).get('state') ?? '');
   if (!dest) return show('invalid');
-  let patterns = null;
-  try {
-    const r = await fetch('allow.json');
-    if (r.ok) patterns = (await r.json()).patterns;
-  } catch { /* no allowlist */ }
-  if (Array.isArray(patterns) && !allowed(dest, patterns)) return show('refused');
+  const patterns = await allowlist((u) => fetch(u));
+  if (patterns && !allowed(dest, patterns)) return show('refused');
   let trusted = [];
   try { trusted = JSON.parse(localStorage.getItem(KEY) ?? '[]'); } catch { /* none */ }
   if (Array.isArray(trusted) && trusted.includes(dest)) return location.replace(forwardUrl(dest, search));
