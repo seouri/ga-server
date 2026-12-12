@@ -1,18 +1,18 @@
 # Operators: shared hospital registrations
 
-Back to [Hospital portals](hospital-portals.md). You need this page only if you run a registration for others. To connect your own hospitals, see [Hospital portals](hospital-portals.md); GA ships a default operator.
+You need this page only if you run a shared registration for others. To connect your own hospitals, see [Hospital portals](hospital-portals.md); GA ships with a default operator.
 
-An **operator** is a person or group that registers one app with a hospital vendor and publishes a small JSON file so everyone's GA can use it. A new user then connects a hospital with `ga connect "<hospital>"` and registers nothing. The operator runs no server and holds no patient data: tokens and records stay on each person's own GA. The only operator-side pieces are the vendor registration and one static page, the **relay**.
+An **operator** is a person or group that registers one app with a hospital vendor and publishes a small JSON file so that any GA installation can use it. A new user then connects a hospital with `ga connect "<hospital>"`, without registering an app. The operator runs no server and holds no patient data: tokens and records stay in each person's own GA. The operator maintains just two things: the vendor registration and one static page, the **relay**.
 
 ## How a sign-in works
 
-Epic accepts only a fixed list of return addresses, and a person's GA has no fixed public address. The relay solves this: it is one static page registered with the vendor as the return address. After the hospital login it forwards the browser, with the one-time `code` and `state`, to the `/callback` address of the person's own GA, which is encoded in `state`. GA then trades the code for a token (PKCE, public client, no secret).
+Epic accepts only a fixed list of return addresses, and a person's GA has no fixed public address. The relay solves this: it is a single static page, registered with the vendor as the return address. After the hospital sign-in, it forwards the browser, with the one-time `code` and `state`, to the person's own GA, at the `/callback` address encoded in `state`. GA then exchanges the code for an access token (PKCE, public client, no secret).
 
-On Epic, a public client gets no refresh token. So after the first sign-in GA registers itself as a dynamic client for that install, with its own private key (kept in the install), and every later token comes from that key. No new sign-in is needed. If registration fails, GA prints a warning and the source needs a new sign-in.
+On Epic, a public client gets no refresh token. Instead, after the first sign-in, GA registers the installation as a dynamic client with its own private key, which stays in that installation, and obtains every later token with that key. No further sign-in is needed. If registration fails, GA prints a warning, and the source needs a new sign-in.
 
 ## 1. Register with Epic
 
-Create the app on https://fhir.epic.com as in [epic-setup.md](epic-setup.md), with these differences:
+Create the app on https://fhir.epic.com following [epic-setup.md](epic-setup.md), with these differences:
 
 | Field | Value |
 |---|---|
@@ -25,21 +25,21 @@ Create the app on https://fhir.epic.com as in [epic-setup.md](epic-setup.md), wi
 | Incoming APIs | the R4 `.Read` and `.Search` list in epic-setup.md |
 | JWK Set URLs, client secret | not needed |
 
-Epic then shows a Client ID (production) and a Non-Production Client ID (sandbox). A new production client ID can take days to weeks to reach each hospital; until then sign-in there may fail.
+Epic then shows a Client ID (production) and a Non-Production Client ID (sandbox). A new production client ID can take days to weeks to reach each hospital; until it does, sign-in at that hospital may fail.
 
 ## 2. Deploy the relay
 
-`relay/` is two static files (`index.html`, `relay.js`) plus an optional `allow.json`; serve the folder over HTTPS from any static host. For GitHub Pages, publish the folder with a GitHub Actions workflow (upload `relay/` as the Pages artifact). The relay's address is the folder's URL, for example `https://<user>.github.io/<repo>/relay/`. Register exactly that URL with Epic. (`relay.d.ts` is a TypeScript declaration for the tests; it is not deployed.) Sandbox sign-ins also go through the relay: use the sandbox registration with `ga connect` and no `--client-id`.
+The relay is two static files in `relay/`: `index.html` and `relay.js`, plus an optional `allow.json`. Serve that folder over HTTPS from any static host. On GitHub Pages, publish it with a GitHub Actions workflow that uploads `relay/` as the Pages artifact. The relay's address is the folder's URL, for example `https://<user>.github.io/<repo>/relay/`; register exactly that URL with Epic. `relay/relay.d.ts` is a TypeScript declaration used only by the tests and is not deployed. Sign-ins to Epic's sandbox also go through the relay when the operator's registration is used (`ga connect` without `--client-id`).
 
-The page stores nothing except the visitor's "always send" list in that browser's `localStorage`, loads nothing from elsewhere, refuses to run inside a frame, and makes no request except an optional `allow.json` beside it.
+The page stores nothing except the visitor's "Always send" list in that browser's `localStorage`. It loads nothing from other sites, refuses to run inside a frame, and requests nothing except `allow.json` from the same folder.
 
-Optional `relay/allow.json` limits where the relay may forward:
+An optional `relay/allow.json` limits where the relay may forward sign-ins:
 
 ```json
 { "patterns": ["https://*.example.ts.net/callback"] }
 ```
 
-A pattern is a full URL; `*` matches within one host label (no dots or slashes). With the file present, any other destination is refused. Without it, any `https` callback (or loopback `http`) is allowed, after the visitor confirms.
+A pattern is a full URL; `*` matches within one host label (no dots or slashes). With the file present, the relay refuses every other destination. Without it, the relay forwards to any `https` callback address, or a loopback `http` one, once the visitor confirms. The host must answer HTTP 404 for a missing `allow.json`: if it answers anything else (some hosts serve `index.html` with 200, or 403), or if the file cannot be parsed, the relay refuses every sign-in. On such a host, deploy an `allow.json`.
 
 ## 3. Publish the operator file
 
@@ -54,24 +54,24 @@ A pattern is a full URL; `*` matches within one host label (no dots or slashes).
 }
 ```
 
-Only `epic` is supported as a vendor so far. Host the file at an `https` URL. Check it before announcing it:
+So far, `epic` is the only supported vendor. Host the file at an `https` URL, and check it before you publish its URL:
 
 ```sh
-ga operator check <path|url>   # schema, and that the relay answers 200
+ga operator check <path|url>   # validates the file and checks that the relay returns HTTP 200
 ```
 
-Users pin it with `ga operator use <url>`, see it with `ga operator show`, and take your later edits with `ga operator update` (it lists the changes; `--yes` applies them). Pinning a file is how a person chooses to trust an operator: the file names the relay that receives their sign-in.
+Users pin the file with `ga operator use <url>`, view it with `ga operator show`, and apply your later changes with `ga operator update`, which lists the changes; `--yes` applies them. By pinning the file, a person chooses to trust its operator, because the file names the relay that receives their sign-ins.
 
 ## Which registration GA uses
 
 1. The pinned operator file (`.ga/smart/operator.json`), if there is one.
-2. Else the person's own app (`.ga/smart/app.json` with a `clientId`; `--client-id` still works): see [epic-setup.md](epic-setup.md).
-3. Else the shipped default operator (`config/operator.json`).
+2. Otherwise, the person's own app (`.ga/smart/app.json` with a `clientId`; `--client-id` still works): see [epic-setup.md](epic-setup.md).
+3. Otherwise, the shipped default operator (`config/operator.json`).
 
-A hospital vendor the chosen operator does not cover fails with a message pointing to your own registration.
+If the chosen operator does not cover a hospital's vendor, `ga connect` stops with a message that points to registering your own app.
 
 ## What the relay and its host can see
 
-- **Host logs.** A static host's access logs may hold the full return URL, including the one-time authorization code. A code works once, is short-lived, and needs the PKCE verifier, which only the GA that started the sign-in holds. A logged code cannot be turned into a token by anyone else.
-- **Forwarding abuse.** An attacker can start a sign-in from their own GA and trick you into completing it. Their GA holds the verifier, so if you press Send to the attacker's address, the code is exchanged there and, on Epic, registers the attacker's own dynamic client: lasting read access to your record. Two defences: the relay does not forward silently (it shows "Send this sign-in to `<destination>`?", and you press Send only when the address is your own GA's), and an operator can add `allow.json` to limit destinations. "Always send to this address" skips the prompt for that address in that browser. The prompt appears once per hospital sign-in, never on syncs. An operator who wants a hard limit adds `allow.json`.
-- **Nothing stored or loaded.** The relay keeps no data on the server, and loads no script, font or image from elsewhere.
+- **Host logs.** A static host's access logs may record the full return URL, including the one-time authorization code. A code works only once, expires quickly, and requires the PKCE verifier, which only the GA that started the sign-in holds, so no one else can exchange a logged code for a token.
+- **Forwarding abuse.** An attacker can start a sign-in from their own GA and trick you into completing it. Their GA holds the verifier, so if you press Send to the attacker's address, the code is exchanged there and, on Epic, registers the attacker's own dynamic client: lasting read access to your record. The relay never forwards without asking: it shows "Send this sign-in to `<destination>`?", and you should press Send only when the address is your own GA's. The prompt appears once per hospital sign-in, never on syncs; "Always send to this address" skips it for that address in that browser. An operator who wants a hard limit on destinations adds `allow.json`.
+- **Nothing stored or loaded.** The relay stores no data on the server and loads no scripts, fonts or images from other sites.
