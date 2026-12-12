@@ -349,6 +349,12 @@ describe('operator clients (public, dynamically registered)', () => {
     expect(m.stats.registrations).toBe(0);
   });
 
+  it('a public source without a refresh token surfaces invalid_grant at expiry', async () => {
+    const { src } = await operator({ noRefresh: true }, false);
+    expire(src.key);
+    await expect(accessToken(dir, src)).rejects.toThrow('invalid_grant');
+  });
+
   it('dynamic: registers, keeps the private key as a secret, then uses jwt-bearer once for concurrent callers', async () => {
     const { m, src } = await operator({ dcr: true }, true);
     expect(src.registration).toEqual({ kind: 'dynamic', clientId: 'dyn-1', operator: 'test' });

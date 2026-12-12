@@ -307,7 +307,7 @@ export async function accessToken(dir: string, src: SourceRec): Promise<string> 
       });
       r = j as oidc.TokenEndpointResponse;
     } else {
-      if (!cur.refresh_token) throw new GaError('no_refresh_token');
+      if (!cur.refresh_token) throw new GaError(reg ? 'invalid_grant' : 'no_refresh_token'); // a public client without one (Epic) must sign in again
       r = await oidc.refreshTokenGrant(config, cur.refresh_token).catch((e: unknown) => {
         throw (e as { error?: unknown }).error === 'invalid_grant' ? new GaError('invalid_grant') : oauthError(e, 'token refresh');
       });
