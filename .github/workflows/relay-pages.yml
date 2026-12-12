@@ -2,7 +2,7 @@ name: relay-pages
 # Serves relay/ at https://<owner>.github.io/<repo>/relay/ (the default operator's relay).
 on:
   push:
-    branches: [main, shared-registration]  # shared-registration: temporary, until merged
+    branches: [main]
     paths: ['relay/**', '.github/workflows/relay-pages.yml']
   workflow_dispatch:
 permissions:
