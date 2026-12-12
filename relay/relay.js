@@ -50,6 +50,8 @@ export async function allowlist(fetchFn) {
 
 // The buttons start disabled and arm a second after the window has focus: a page that tricks a burst of
 // clicks, or opens this window under the cursor, cannot land one on Send or Always send.
+// shortcut: a fixed delay cannot stop a clicking game that outlasts it when the hospital signs in with no click
+// (no login or consent page); if one does, require the pointer to enter a button after arming.
 export function arm(buttons, w = window) {
   let t;
   const off = () => { w.clearTimeout(t); for (const b of buttons) b.disabled = true; };
