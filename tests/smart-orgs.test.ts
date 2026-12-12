@@ -1,12 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { findOrgs, loadOrgs, norm, resolveFhirBase } from '../src/smart/orgs.ts';
+import type { Org } from '../src/smart/orgs.ts';
 
-const ORGS = [
-  { name: 'North Valley Health', state: 'OR', fhirBase: 'https://fhir.nv.example/api/FHIR/R4' },
-  { name: 'North Valley Health - Clinics', state: 'OR', fhirBase: 'https://fhir.nv.example/api/FHIR/R4' },
-  { name: "St. Agnès Children's Hospital", state: 'TX', fhirBase: 'https://fhir.sa.example/api/FHIR/R4' },
-  { name: 'Lake & River Medical', state: 'MN', fhirBase: 'https://fhir.lr.example/api/FHIR/R4' },
-  { name: 'River Medical Group', state: 'WI', fhirBase: 'https://fhir.rm.example/api/FHIR/R4' },
+const ORGS: Org[] = [
+  { name: 'North Valley Health', state: 'OR', vendor: 'epic', fhirBase: 'https://fhir.nv.example/api/FHIR/R4' },
+  { name: 'North Valley Health - Clinics', state: 'OR', vendor: 'epic', fhirBase: 'https://fhir.nv.example/api/FHIR/R4' },
+  { name: "St. Agnès Children's Hospital", state: 'TX', vendor: 'epic', fhirBase: 'https://fhir.sa.example/api/FHIR/R4' },
+  { name: 'Lake & River Medical', state: 'MN', vendor: 'epic', fhirBase: 'https://fhir.lr.example/api/FHIR/R4' },
+  { name: 'River Medical Group', state: 'WI', vendor: 'epic', fhirBase: 'https://fhir.rm.example/api/FHIR/R4' },
 ];
 
 describe('findOrgs', () => {
@@ -33,7 +34,7 @@ describe('resolveFhirBase', () => {
     expect(resolveFhirBase('north valley', [], ORGS)).toEqual({ fhirBase: 'https://fhir.nv.example/api/FHIR/R4' });
   });
   it('an exact name wins over longer names holding it', () => {
-    const orgs = [...ORGS, { name: 'North Valley Health', state: 'OR', fhirBase: 'https://fhir.nv.example/api/FHIR/R4' }];
+    const orgs: Org[] = [...ORGS, { name: 'North Valley Health', state: 'OR', vendor: 'epic', fhirBase: 'https://fhir.nv.example/api/FHIR/R4' }];
     orgs[1] = { ...orgs[1], fhirBase: 'https://fhir.nvc.example/api/FHIR/R4' };
     expect(resolveFhirBase('north valley health', [], orgs).fhirBase).toBe('https://fhir.nv.example/api/FHIR/R4');
   });
@@ -67,4 +68,24 @@ it('the shipped list has Epic organizations with R4 https addresses', () => {
   const shared = new Set(orgs.filter((o) => orgs.some((x) => same(x.name, o.name) && x.fhirBase !== o.fhirBase)).map((o) => o.name));
   expect(shared.size).toBeLessThan(30);
   expect(orgs.filter((o) => !shared.has(o.name) && resolveFhirBase(o.name, [], orgs).fhirBase !== o.fhirBase)).toEqual([]);
+});
+
+describe('vendorOf, environmentOf', () => {
+  it('takes the vendor from the directory entry, else from /metadata software.name', async () => {
+    const { vendorOf, environmentOf } = await import('../src/smart/orgs.ts');
+    expect(await vendorOf('https://x.example/R4', { name: 'X', state: '', vendor: 'epic', fhirBase: 'https://x.example/R4' })).toBe('epic');
+    const f = vi.fn(async (u: string) => new Response(JSON.stringify({ software: { name: u.includes('epic') ? 'Epic' : 'Other' } })));
+    vi.stubGlobal('fetch', f);
+    expect(await vendorOf('https://epicish.example/R4')).toBe('epic');
+    expect(f.mock.calls[0][0]).toBe('https://epicish.example/R4/metadata');
+    expect(await vendorOf('https://o.example/R4')).toBeUndefined();
+    vi.stubGlobal('fetch', async () => { throw new Error('down'); });
+    expect(await vendorOf('https://o.example/R4')).toBeUndefined();
+    vi.unstubAllGlobals();
+    expect(environmentOf('https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4')).toBe('sandbox');
+    expect(environmentOf('https://h.example.org/api/FHIR/R4')).toBe('production');
+  });
+  it('every shipped directory entry names its vendor', () => {
+    expect(loadOrgs().every((o) => o.vendor === 'epic')).toBe(true);
+  });
 });

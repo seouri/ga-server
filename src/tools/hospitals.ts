@@ -6,7 +6,7 @@ import { CONFIRM_ON_PAGE, previewLink } from '../confirm.ts';
 import { fail, text, type ToolDeps } from '../mcp.ts';
 import { checkTypes, disconnectSource, enableTypes, listLogins } from '../smart/actions.ts';
 import { startLogin } from '../smart/auth.ts';
-import { resolveFhirBase } from '../smart/orgs.ts';
+import { clientFor, resolveFhirBase } from '../smart/orgs.ts';
 import { deleteSecret, readApp, readSources, smartDir } from '../smart/store.ts';
 import { readStatus, syncAll, syncSource } from '../smart/sync.ts';
 
@@ -37,10 +37,16 @@ export function registerHospitalTools(server: McpServer, deps: ToolDeps, dir = s
         if (!fhirBase === !organization) throw new GaError('give fhirBase or organization');
         const org = resolveFhirBase(fhirBase ?? organization!, readSources(dir));
         const app = readApp(dir);
-        if (!app.redirectUri?.startsWith('https://') || !app.clientId) {
-          throw new GaError('hospital login from chat needs a client id and an https redirect URI: run ga connect <fhir-base-url> --client-id <id> --redirect-uri <https url> on the GA host');
+        const c = await clientFor(dir, org.fhirBase);
+        let url: string;
+        if (c.relay) {
+          ({ url } = await start(dir, org.fhirBase, c.client, c.relay, name ?? org.name, `${remote.publicUrl.replace(/\/+$/, '')}/callback`));
+        } else {
+          if (!app.redirectUri?.startsWith('https://') || !app.clientId) {
+            throw new GaError('hospital login from chat needs a client id and an https redirect URI: run ga connect <fhir-base-url> --client-id <id> --redirect-uri <https url> on the GA host');
+          }
+          ({ url } = await start(dir, org.fhirBase, { kind: 'own', clientId: app.clientId }, app.redirectUri, name ?? org.name));
         }
-        const { url } = await start(dir, org.fhirBase, { kind: 'own', clientId: app.clientId }, app.redirectUri, name ?? org.name);
         return text({ url, next: 'Give this link to the user to open and log in (valid 10 minutes), then call hospital_status.' });
       } catch (e) {
         return fail(e);
@@ -58,7 +64,7 @@ export function registerHospitalTools(server: McpServer, deps: ToolDeps, dir = s
       try {
         return text({
           sources: await status(client, patientId, dir),
-          pendingLogins: listLogins(dir).map(({ id, fhirBase, status: s, fetched }) => ({ id, fhirBase, status: s, ...(fetched && { fetched }) })),
+          pendingLogins: listLogins(dir).map(({ id, fhirBase, status: s, fetched, warning }) => ({ id, fhirBase, status: s, ...(fetched && { fetched }), ...(warning && { warning }) })),
         });
       } catch (e) {
         return fail(e);

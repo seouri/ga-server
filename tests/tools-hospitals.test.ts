@@ -1,7 +1,7 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -13,7 +13,7 @@ import { findOrgs, loadOrgs } from '../src/smart/orgs.ts';
 import { readApp, readSources, saveSecret, writeApp, writeSources } from '../src/smart/store.ts';
 
 const src = { key: 'h-example-org', name: 'Hosp', fhirBase: 'https://h.example.org/fhir', patient: 'p' };
-const setup = async (app: object = {}, startLogin?: (d: string, base: string, c: string, r: string, name?: string) => Promise<{ url: string; state: string }>) => {
+const setup = async (app: object = {}, startLogin?: (d: string, base: string, c: any, r: string, name?: string, dest?: string) => Promise<{ url: string; state: string }>) => {
   const dir = mkdtempSync(join(tmpdir(), 'ga-hosp-'));
   writeApp(dir, app);
   writeSources(dir, [src]);
@@ -40,6 +40,19 @@ const setup = async (app: object = {}, startLogin?: (d: string, base: string, c:
 };
 
 describe('hospital tools', () => {
+  it('connect with a pinned operator goes through its relay, destination the gateway callback', async () => {
+    const seen: unknown[][] = [];
+    const t = await setup({}, async (...a: unknown[]) => (seen.push(a), { url: 'https://portal.example/auth', state: 's' }));
+    writeFileSync(join(t.dir, 'operator.json'), JSON.stringify({ name: 'Test Operator', relay: 'https://relay.example/relay/', registrations: [{ vendor: 'epic', environment: 'production', clientId: 'op', dynamicRegistration: true }] }));
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ software: { name: 'Epic' } })));
+    const r = await t.call('hospital_connect', { fhirBase: src.fhirBase });
+    vi.unstubAllGlobals();
+    expect(r.json.url).toMatch(/^https:/);
+    expect(seen[0][2]).toEqual({ kind: 'operator', clientId: 'op', operator: 'Test Operator', dynamicRegistration: true });
+    expect(seen[0][3]).toBe('https://relay.example/relay/');
+    expect(seen[0][5]).toBe('https://x.example/callback');
+  });
+
   it('connect refuses without an https redirect, returns a url with one', async () => {
     const no = await setup({ clientId: 'c', redirectUri: 'http://localhost:8765/callback' });
     const r = await no.call('hospital_connect', { fhirBase: src.fhirBase });

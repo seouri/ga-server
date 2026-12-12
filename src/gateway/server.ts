@@ -147,13 +147,14 @@ export function createGateway(deps: GatewayDeps): http.Server {
   }
 
   async function callback(res: Res, search: string): Promise<void> {
+    let done: { warning?: string } | undefined;
     try {
-      await deps.completeLogin(search);
+      done = (await deps.completeLogin(search)) as { warning?: string } | undefined;
     } catch (e) {
       const gone = e instanceof GaError && (e.message === 'unknown_state' || e.message === 'login_expired');
       return gone ? send(res, 404, pages.callbackInvalid()) : send(res, 400, pages.callbackFailed());
     }
-    send(res, 200, pages.callbackDone());
+    send(res, 200, pages.callbackDone(done?.warning));
   }
 
   // The token must exist, be unexpired, carry scope ga for GA's /mcp, and belong to a client that still exists. 'expired': one

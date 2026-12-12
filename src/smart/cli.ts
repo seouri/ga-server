@@ -5,8 +5,9 @@ import { parseArgs } from 'node:util';
 import { GaError, getClient, loadConfig } from '../config.ts';
 import { disconnectSource, enableTypes } from './actions.ts';
 import { connect, startLogin, waitForLogin } from './auth.ts';
+import type { Client } from './auth.ts';
 import { operatorChanges, pinnedOperator, pin, readOperatorSource, useOperator } from './operator.ts';
-import { resolveFhirBase } from './orgs.ts';
+import { clientFor, resolveFhirBase } from './orgs.ts';
 import { ensureKeys, readApp, readSources, smartDir, writeApp } from './store.ts';
 import type { SourceRec } from './store.ts';
 import { readStatus, syncAll, syncSource } from './sync.ts';
@@ -164,26 +165,37 @@ export async function smartCommand(argv: string[]): Promise<boolean> {
     usage(positionals.length === 1);
     const org = resolveFhirBase(positionals[0], readSources(dir));
     const id = values['client-id'] as string | undefined;
-    const clientId = id || readApp(dir).clientId;
-    if (!clientId) throw new GaError('first connect needs --client-id <id> (the client ID from your app registration)');
-    const { client, patientId } = await ga(); // fails before the login when GA is not running
     const redirect = values['redirect-uri'] as string | undefined;
-    if (redirect && !/^https:\/\/[^/?#]+\/[^?#]*$/.test(redirect)) throw new GaError('--redirect-uri must be an https URL, e.g. https://<machine>.<tailnet>.ts.net/callback');
-    if (id || redirect) writeApp(dir, { ...readApp(dir), ...(id && { clientId: id }), ...(redirect && { redirectUri: redirect }) });
-    const redirectUri = redirect ?? readApp(dir).redirectUri;
+    let client: Client;
+    let relay: string | undefined;
+    let redirectUri: string | undefined;
+    if (id || redirect) {
+      // Today's own-registration path, unchanged.
+      const clientId = id || readApp(dir).clientId;
+      if (!clientId) throw new GaError('first connect needs --client-id <id> (the client ID from your app registration)');
+      if (redirect && !/^https:\/\/[^/?#]+\/[^?#]*$/.test(redirect)) throw new GaError('--redirect-uri must be an https URL, e.g. https://<machine>.<tailnet>.ts.net/callback');
+      writeApp(dir, { ...readApp(dir), ...(id && { clientId: id }), ...(redirect && { redirectUri: redirect }) });
+      client = { kind: 'own', clientId };
+      redirectUri = redirect ?? readApp(dir).redirectUri;
+    } else {
+      ({ client, relay, redirectUri } = await clientFor(dir, org.fhirBase));
+    }
+    const { client: medplum, patientId } = await ga(); // fails before the login when GA is not running
     const name = (values.name as string | undefined) ?? org.name;
+    const pub = process.env.GA_PUBLIC_URL?.replace(/\/+$/, '');
     let src: SourceRec;
-    if (redirectUri) {
-      // https redirect: the gateway receives the callback and finishes the login.
-      const { url, state } = await startLogin(dir, org.fhirBase, { kind: 'own', clientId }, redirectUri, name);
+    if (relay ? pub : redirectUri) {
+      // The gateway receives the callback (https redirect, or the relay forwarding to <GA_PUBLIC_URL>/callback) and finishes the login.
+      const { url, state } = await startLogin(dir, org.fhirBase, client, relay ?? redirectUri!, name, relay ? `${pub}/callback` : undefined);
       browser(url);
       src = await waitForLogin(dir, state);
     } else {
-      src = await connect(dir, org.fhirBase, { kind: 'own', clientId }, browser, { name });
+      src = await connect(dir, org.fhirBase, client, browser, { name, ...(relay && { relay }) });
     }
     // No enabled types yet: syncSource only dry-runs.
-    const r = await syncSource(client, dir, src, patientId);
+    const r = await syncSource(medplum, dir, src, patientId);
     print(r);
+    if (src.warning) console.log(src.warning);
     if (r.status === 'pending' && !r.error) {
       console.log(`Next: enable only the types that are new to GA or link to what it holds: ga sync --enable <Type,...> ${src.key}`);
     }

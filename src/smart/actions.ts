@@ -66,7 +66,7 @@ export function listLogins(dir: string, now = new Date()) {
   const t = join(dir, 'tokens');
   const files = existsSync(t) ? readdirSync(t) : [];
   const names = (prefix: string) => files.filter((f) => f.startsWith(prefix) && f.endsWith('.enc')).map((f) => f.slice(0, -4));
-  const out: { name: string; id: string; fhirBase: string; status: string; fetched?: Record<string, number>; sourceKey?: string }[] = [];
+  const out: { name: string; id: string; fhirBase: string; status: string; fetched?: Record<string, number>; sourceKey?: string; warning?: string }[] = [];
   for (const name of names('pending-')) {
     const p = loadSecret<{ fhirBase: string; expires: number }>(dir, name);
     if (!p) continue;
@@ -78,7 +78,7 @@ export function listLogins(dir: string, now = new Date()) {
     if (!r) continue;
     const id = name.slice(7);
     if ('error' in r) out.push({ name, id, fhirBase: r.fhirBase, status: `failed: ${r.error}` });
-    else out.push({ name, id, fhirBase: r.source.fhirBase, status: 'finished', fetched: r.result.fetched, sourceKey: r.source.key });
+    else out.push({ name, id, fhirBase: r.source.fhirBase, status: 'finished', fetched: r.result.fetched, sourceKey: r.source.key, ...(r.source.warning && { warning: r.source.warning }) });
   }
   return out;
 }
@@ -89,7 +89,7 @@ function dropOlderResults(dir: string, keep: string, fhirBase: string): void {
 }
 
 // The gateway's /callback: finish the login, dry-run the source for counts, leave the outcome for waitForLogin / hospital_status.
-export async function completeLogin(client: MedplumClient, dir: string, patientId: string, search: string, sync: typeof syncSource = syncSource): Promise<SyncResult> {
+export async function completeLogin(client: MedplumClient, dir: string, patientId: string, search: string, sync: typeof syncSource = syncSource): Promise<SyncResult & { warning?: string }> {
   const state = new URLSearchParams(search).get('state') ?? '';
   const fhirBase = loadSecret<{ fhirBase: string }>(dir, pendingName(state))?.fhirBase;
   const out = resultName(state);
@@ -98,7 +98,7 @@ export async function completeLogin(client: MedplumClient, dir: string, patientI
     const result = await sync(client, dir, src, patientId, { dryRun: true });
     saveSecret(dir, out, { source: src, result } satisfies LoginResult);
     dropOlderResults(dir, out, src.fhirBase);
-    return result;
+    return src.warning ? { ...result, warning: src.warning } : result;
   } catch (e) {
     // An unknown state leaves no file: nothing of ours to report, and forged states must not fill the store.
     if (fhirBase) saveSecret(dir, out, { error: e instanceof Error ? e.message : 'login_failed', fhirBase } satisfies LoginResult);

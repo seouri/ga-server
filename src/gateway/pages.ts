@@ -6,7 +6,8 @@ const msg = (title: string, text: string): string => doc(title, `<h1>${esc(text)
 // JSON inside <script>: no "</script>" breakout.
 const data = (v: unknown): string => JSON.stringify(v).replace(/</g, '\\u003c');
 
-export const callbackDone = (): string => msg('GA', 'GA received the authorization. You can close this window and return to your chat.');
+export const callbackDone = (warning?: string): string =>
+  msg('GA', `GA received the authorization. You can close this window and return to your chat.${warning ? ` ${warning}` : ''}`);
 export const callbackInvalid = (): string => msg('Link not valid', 'This login link is no longer valid');
 export const callbackFailed = (): string => msg('Login failed', 'GA could not finish the hospital login. Start it again from your chat.');
 export const interactionExpired = (): string => msg('Sign-in expired', 'This sign-in has expired. Start again from your chat app.');

@@ -1,14 +1,18 @@
-// Find an Epic organization's FHIR base by name, in Epic's public list (config/epic-endpoints.json; rebuild: node scripts/epic-endpoints.ts).
+// Find an Epic organization's FHIR base by name, in Epic's public list (config/endpoints.json; rebuild: node scripts/epic-endpoints.ts).
 // The search runs here: the name typed never leaves the computer.
 import { readFileSync } from 'node:fs';
 import { GaError } from '../config.ts';
 import { sameBase } from './auth.ts';
+import type { Client } from './auth.ts';
+import { chosenRegistration, loadDefaultOperator, pinnedOperator } from './operator.ts';
+import type { Environment, Vendor } from './operator.ts';
+import { readApp } from './store.ts';
 
-export type Org = { name: string; state: string; fhirBase: string };
+export type Org = { name: string; state: string; fhirBase: string; vendor: Vendor };
 const SHOWN = 20;
 
 export const loadOrgs = (): Org[] =>
-  (JSON.parse(readFileSync(new URL('../../config/epic-endpoints.json', import.meta.url), 'utf8')) as { organizations: Org[] }).organizations;
+  (JSON.parse(readFileSync(new URL('../../config/endpoints.json', import.meta.url), 'utf8')) as { organizations: Org[] }).organizations;
 
 export const norm = (s: string): string =>
   s.normalize('NFKD').replace(/[̀-ͯ'’]/g, '').toLowerCase().replaceAll('&', ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -41,4 +45,37 @@ export function resolveFhirBase(arg: string, saved: { fhirBase: string }[], orgs
   throw new GaError(
     `${hits.length} Epic organizations match "${arg}"; give more of the name, or its address:\n${list.join('\n')}${hits.length > SHOWN ? `\n  ... and ${hits.length - SHOWN} more` : ''}`,
   );
+}
+
+// The directory entry's vendor, else what the server's /metadata says it is (unknown: undefined).
+export async function vendorOf(fhirBase: string, org?: Org): Promise<Vendor | undefined> {
+  const listed = org ?? loadOrgs().find((o) => sameBase(o.fhirBase, fhirBase));
+  if (listed) return listed.vendor;
+  try {
+    const r = await fetch(`${fhirBase.replace(/\/+$/, '')}/metadata`, { headers: { accept: 'application/fhir+json' }, signal: AbortSignal.timeout(10_000) });
+    const name = ((await r.json()) as { software?: { name?: string } }).software?.name;
+    return /epic/i.test(name ?? '') ? 'epic' : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const environmentOf = (fhirBase: string): Environment => (new URL(fhirBase).hostname.toLowerCase() === 'fhir.epic.com' ? 'sandbox' : 'production');
+
+// The client to log in with when no --client-id is given: the person's own app, else the pinned (or shipped) operator's registration
+// for this hospital's vendor and environment. relay: the operator's relay page, the redirect URI its login uses.
+export async function clientFor(dir: string, fhirBase: string): Promise<{ client: Client; relay?: string; redirectUri?: string }> {
+  const vendor = await vendorOf(fhirBase);
+  const app = readApp(dir);
+  const own = (): { client: Client; redirectUri?: string } => ({ client: { kind: 'own', clientId: app.clientId! }, ...(app.redirectUri && { redirectUri: app.redirectUri }) });
+  if (!vendor && !pinnedOperator(dir) && app.clientId) return own();
+  const env = environmentOf(fhirBase);
+  const c = vendor && chosenRegistration(dir, vendor, env);
+  if (c && c.kind === 'own') return own();
+  if (c && !c.registration.clientId.startsWith('TODO')) {
+    const { operator: op, registration: r } = c;
+    return { client: { kind: 'operator', clientId: r.clientId, operator: op.name, dynamicRegistration: !!r.dynamicRegistration }, relay: op.relay };
+  }
+  const name = (pinnedOperator(dir) ?? loadDefaultOperator()).name;
+  throw new GaError(`${name} has no registration for ${vendor ?? 'this hospital'} (${env}): register your own app (docs/epic-setup.md) and run ga connect ${fhirBase} --client-id <id>`);
 }
