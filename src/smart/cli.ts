@@ -175,11 +175,11 @@ export async function smartCommand(argv: string[]): Promise<boolean> {
     let src: SourceRec;
     if (redirectUri) {
       // https redirect: the gateway receives the callback and finishes the login.
-      const { url, state } = await startLogin(dir, org.fhirBase, clientId, redirectUri, name);
+      const { url, state } = await startLogin(dir, org.fhirBase, { kind: 'own', clientId }, redirectUri, name);
       browser(url);
       src = await waitForLogin(dir, state);
     } else {
-      src = await connect(dir, org.fhirBase, clientId, browser, { name });
+      src = await connect(dir, org.fhirBase, { kind: 'own', clientId }, browser, { name });
     }
     // No enabled types yet: syncSource only dry-runs.
     const r = await syncSource(client, dir, src, patientId);

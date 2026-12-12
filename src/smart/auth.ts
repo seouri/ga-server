@@ -1,4 +1,5 @@
-// SMART standalone launch: PKCE S256 + state, private_key_jwt (RS384), rotating refresh tokens.
+// SMART standalone launch: PKCE S256 + state, rotating refresh tokens; private_key_jwt (RS384) for the install's own app, or a public
+// operator client that registers itself per install (dynamic client registration) and then uses the jwt-bearer grant.
 import { randomBytes } from 'node:crypto';
 import { closeSync, openSync, renameSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -6,10 +7,16 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import * as oidc from 'openid-client';
 import { GaError } from '../config.ts';
-import { deleteSecret, loadSecret, readSources, saveSecret, signingKey, writeSources } from './store.ts';
+import { deleteSecret, loadSecret, readApp, readSources, saveSecret, signingKey, writeSources } from './store.ts';
+import { encodeState } from '../../relay/relay.js';
+import { jwtBearerGrant, newKey, register } from './dcr.ts';
+import type { JWK } from 'jose';
 import type { SourceRec } from './store.ts';
 import type { SyncResult } from './sync.ts';
 import { sha256 as hash } from '../identity.ts';
+
+// own: the install's registered app (app.json), private_key_jwt. operator: a shared public app, signed in through the operator's relay page.
+export type Client = { kind: 'own'; clientId: string } | { kind: 'operator'; clientId: string; operator: string; dynamicRegistration: boolean };
 
 export type Tokens = { access_token: string; refresh_token?: string; expires_at: number; patient: string; scope?: string };
 
@@ -48,7 +55,9 @@ const oauthError = (e: unknown, what: string): GaError => {
   return new GaError(`${what} failed: ${typeof code === 'string' ? code : detail}`);
 };
 
-async function discover(dir: string, fhirBase: string, clientId: string): Promise<oidc.Configuration> {
+const discoverFor = (dir: string, base: string, c: Client) => discover(dir, base, c.clientId, c.kind === 'own' ? 'own' : 'public');
+
+async function discover(dir: string, fhirBase: string, clientId: string, kind: 'own' | 'public' = 'own'): Promise<{ config: oidc.Configuration; smart: oidc.ServerMetadata }> {
   const base = fhirBase.replace(/\/+$/, '');
   if (!base.startsWith('https://') && !isLocal(base)) throw new GaError('FHIR base must be https');
   const r = await fetch(`${base}/.well-known/smart-configuration`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(30_000) });
@@ -57,10 +66,9 @@ async function discover(dir: string, fhirBase: string, clientId: string): Promis
   if (typeof smart.token_endpoint !== 'string' || typeof smart.authorization_endpoint !== 'string') throw new GaError('smart-configuration lacks endpoints');
   const meta = { ...smart, issuer: smart.issuer ?? base }; // SMART configuration is not OIDC discovery; openid-client needs an issuer
   const tokenEndpoint = smart.token_endpoint;
-  const { key, kid } = await signingKey(dir);
   // SMART/Epic want aud = token endpoint, not the issuer the library defaults to, and a typ JWT header (the SMART sandbox rejects its absence).
-  const auth = oidc.PrivateKeyJwt(
-    { key, kid },
+  const auth = kind === 'public' ? oidc.None() : oidc.PrivateKeyJwt(
+    await signingKey(dir),
     {
       [oidc.modifyAssertion]: (h, p) => {
         h.typ = 'JWT';
@@ -71,7 +79,7 @@ async function discover(dir: string, fhirBase: string, clientId: string): Promis
   const config = new oidc.Configuration(meta, clientId, {}, auth);
   // Plain http only for a loopback server (tests); openid-client refuses it everywhere else.
   if (isLocal(base) && isLocal(tokenEndpoint) && isLocal(smart.authorization_endpoint)) oidc.allowInsecureRequests(config);
-  return config;
+  return { config, smart };
 }
 
 const toTokens = (r: oidc.TokenEndpointResponse, prev?: Tokens): Tokens => {
@@ -121,7 +129,8 @@ function listen(port: number): Promise<{ port: number; callback: Promise<string>
 // openid-client sends the callback URL's origin and path as redirect_uri, so rebuild it from the registered one.
 async function exchange(
   dir: string,
-  config: oidc.Configuration,
+  { config, smart }: { config: oidc.Configuration; smart: oidc.ServerMetadata },
+  client: Client,
   base: string,
   redirectUri: string,
   search: string,
@@ -139,9 +148,29 @@ async function exchange(
   const t = toTokens(r);
   saveSecret(dir, key, t);
   const prev = sources.find((s) => s.key === key);
+  let registration: SourceRec['registration'];
+  let warning: string | undefined;
+  if (client.kind === 'operator') {
+    registration = { kind: 'public', clientId: client.clientId, operator: client.operator };
+    if (client.dynamicRegistration) {
+      try {
+        // Epic does not advertise it: its endpoint is the token endpoint with /token replaced by /register.
+        const endpoint = smart.registration_endpoint ?? smart.token_endpoint!.replace(/\/token$/, '/register');
+        if (endpoint === smart.token_endpoint) throw new GaError('no_registration_endpoint');
+        const { priv, pub } = await newKey();
+        const id = await register(endpoint, t.access_token, client.clientId, pub);
+        saveSecret(dir, `dcr-${key}`, priv);
+        registration = { kind: 'dynamic', clientId: id, operator: client.operator };
+      } catch (e) {
+        warning = `dynamic registration failed: ${e instanceof GaError ? e.message : 'network_error'}`; // keep the public client
+      }
+    }
+  }
   const rec: SourceRec = { ...prev, key, name: name ?? prev?.name ?? key, fhirBase: base, patient: t.patient };
+  if (registration) rec.registration = registration;
+  else delete rec.registration; // a reconnect with the install's own app replaces an earlier operator registration
   writeSources(dir, [...sources.filter((s) => s.key !== key), rec]);
-  return rec;
+  return warning ? { ...rec, warning } : rec;
 }
 
 const authUrl = async (config: oidc.Configuration, base: string, redirectUri: string, state: string, verifier: string): Promise<URL> =>
@@ -157,19 +186,21 @@ const authUrl = async (config: oidc.Configuration, base: string, redirectUri: st
 export async function connect(
   dir: string,
   fhirBase: string,
-  clientId: string,
+  client: Client,
   open: (url: string) => void | Promise<void>,
-  opts: { name?: string; port?: number } = {},
+  opts: { name?: string; port?: number; relay?: string } = {},
 ): Promise<SourceRec> {
   const base = fhirBase.replace(/\/+$/, '');
-  const config = await discover(dir, base, clientId);
+  const d = await discoverFor(dir, base, client);
   const verifier = oidc.randomPKCECodeVerifier();
-  const state = oidc.randomState();
   const cb = await listen(opts.port ?? 8765);
   try {
-    const redirectUri = `http://localhost:${cb.port}/callback`;
-    await open((await authUrl(config, base, redirectUri, state, verifier)).href);
-    return await exchange(dir, config, base, redirectUri, await cb.callback, verifier, state, opts.name);
+    const local = `http://localhost:${cb.port}/callback`;
+    // Through a relay the hospital redirects to the relay page, which forwards to the loopback address encoded in state.
+    const redirectUri = opts.relay ?? local;
+    const state = opts.relay ? encodeState(oidc.randomState(), `http://127.0.0.1:${cb.port}/callback`) : oidc.randomState();
+    await open((await authUrl(d.config, base, redirectUri, state, verifier)).href);
+    return await exchange(dir, d, client, base, redirectUri, await cb.callback, verifier, state, opts.name);
   } finally {
     cb.close();
   }
@@ -179,16 +210,17 @@ export async function connect(
 export const pendingName = (state: string): string => `pending-${hash(state)}`;
 export const resultName = (state: string): string => `result-${hash(state)}`;
 export type LoginResult = { source: SourceRec; result: SyncResult } | { error: string; fhirBase: string };
-type Pending = { verifier: string; state: string; fhirBase: string; clientId: string; redirectUri: string; name?: string; expires: number };
+type Pending = { verifier: string; state: string; fhirBase: string; client: Client; redirectUri: string; name?: string; expires: number };
 const LOGIN_TTL_MS = 10 * 60_000;
 
-export async function startLogin(dir: string, fhirBase: string, clientId: string, redirectUri: string, name?: string): Promise<{ url: string; state: string }> {
+// With `destination` (the gateway's /callback), redirectUri is the operator's relay and state carries the destination.
+export async function startLogin(dir: string, fhirBase: string, client: Client, redirectUri: string, name?: string, destination?: string): Promise<{ url: string; state: string }> {
   const base = fhirBase.replace(/\/+$/, '');
-  const config = await discover(dir, base, clientId);
+  const d = await discoverFor(dir, base, client);
   const verifier = oidc.randomPKCECodeVerifier();
-  const state = oidc.randomState();
-  const url = (await authUrl(config, base, redirectUri, state, verifier)).href;
-  const p: Pending = { verifier, state, fhirBase: base, clientId, redirectUri, name, expires: Date.now() + LOGIN_TTL_MS };
+  const state = destination ? encodeState(oidc.randomState(), destination) : oidc.randomState();
+  const url = (await authUrl(d.config, base, redirectUri, state, verifier)).href;
+  const p: Pending = { verifier, state, fhirBase: base, client, redirectUri, name, expires: Date.now() + LOGIN_TTL_MS };
   saveSecret(dir, pendingName(state), p);
   return { url, state };
 }
@@ -207,8 +239,8 @@ export async function finishLogin(dir: string, search: string, now: Date = new D
   if (!p) throw new GaError('unknown_state');
   deleteSecret(dir, claimed);
   if (now.getTime() > p.expires) throw new GaError('login_expired');
-  const config = await discover(dir, p.fhirBase, p.clientId);
-  return exchange(dir, config, p.fhirBase, p.redirectUri, search, p.verifier, p.state, p.name);
+  const d = await discoverFor(dir, p.fhirBase, p.client);
+  return exchange(dir, d, p.client, p.fhirBase, p.redirectUri, search, p.verifier, p.state, p.name);
 }
 
 // Polls for the result the gateway writes (completeLogin).
@@ -253,19 +285,33 @@ async function withLock<T>(dir: string, key: string, fn: () => Promise<T>): Prom
 
 const fresh = (t: Tokens): boolean => t.expires_at - Date.now() > 60_000;
 
-export async function accessToken(dir: string, src: SourceRec, clientId: string): Promise<string> {
+export async function accessToken(dir: string, src: SourceRec): Promise<string> {
+  const reg = src.registration;
+  const clientId = reg?.clientId ?? readApp(dir).clientId;
+  if (!clientId) throw new GaError('no_client_id');
   const t = loadSecret<Tokens>(dir, src.key);
   if (!t) throw new GaError('not_connected');
   if (fresh(t)) return t.access_token;
   // Network discovery stays outside the lock: a stall inside it could outlive the 2-min stale limit.
-  const config = await discover(dir, src.fhirBase, clientId);
+  const { config, smart } = await discover(dir, src.fhirBase, clientId, reg ? 'public' : 'own');
   return withLock(dir, src.key, async () => {
     const cur = loadSecret<Tokens>(dir, src.key) ?? t; // another process may have refreshed already
     if (fresh(cur)) return cur.access_token;
-    if (!cur.refresh_token) throw new GaError('no_refresh_token');
-    const r = await oidc.refreshTokenGrant(config, cur.refresh_token).catch((e: unknown) => {
-      throw (e as { error?: unknown }).error === 'invalid_grant' ? new GaError('invalid_grant') : oauthError(e, 'token refresh');
-    });
+    let r: oidc.TokenEndpointResponse;
+    if (reg?.kind === 'dynamic') {
+      const priv = loadSecret<JWK>(dir, `dcr-${src.key}`);
+      if (!priv) throw new GaError('invalid_grant');
+      const j = await jwtBearerGrant(smart.token_endpoint!, clientId, priv).catch((e: unknown) => {
+        const m = e instanceof GaError ? e.message : '';
+        throw m === 'invalid_client' || m === 'invalid_grant' ? new GaError('invalid_grant') : oauthError(e, 'token refresh');
+      });
+      r = j as oidc.TokenEndpointResponse;
+    } else {
+      if (!cur.refresh_token) throw new GaError('no_refresh_token');
+      r = await oidc.refreshTokenGrant(config, cur.refresh_token).catch((e: unknown) => {
+        throw (e as { error?: unknown }).error === 'invalid_grant' ? new GaError('invalid_grant') : oauthError(e, 'token refresh');
+      });
+    }
     const next = toTokens(r, cur);
     saveSecret(dir, src.key, next); // persist the rotated refresh token before anyone uses the access token
     return next.access_token;

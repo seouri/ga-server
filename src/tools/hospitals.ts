@@ -40,7 +40,7 @@ export function registerHospitalTools(server: McpServer, deps: ToolDeps, dir = s
         if (!app.redirectUri?.startsWith('https://') || !app.clientId) {
           throw new GaError('hospital login from chat needs a client id and an https redirect URI: run ga connect <fhir-base-url> --client-id <id> --redirect-uri <https url> on the GA host');
         }
-        const { url } = await start(dir, org.fhirBase, app.clientId, app.redirectUri, name ?? org.name);
+        const { url } = await start(dir, org.fhirBase, { kind: 'own', clientId: app.clientId }, app.redirectUri, name ?? org.name);
         return text({ url, next: 'Give this link to the user to open and log in (valid 10 minutes), then call hospital_status.' });
       } catch (e) {
         return fail(e);

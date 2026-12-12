@@ -57,7 +57,7 @@ describe.skipIf(!process.env.GA_SMART_SANDBOX)('SMART sandbox (launch.smarthealt
     // Launcher sim params (smart-launcher-v2 codec): patient-standalone, skip login and approval, confidential-asymmetric with our JWKS.
     const sim = [3, PATIENT, '', 'AUTO', 1, 1, 0, '', '', clientId, '', '', '', JSON.stringify(publicJwks), 2, 1, ''];
     const fhirBase = `${LAUNCHER}/sim/${Buffer.from(JSON.stringify(sim)).toString('base64url')}/fhir`;
-    const src = await connect(dir, fhirBase, clientId, async (url) => void (await fetch(url)), { name: 'SMART sandbox', port: 0 });
+    const src = await connect(dir, fhirBase, { kind: 'own', clientId }, async (url) => void (await fetch(url)), { name: 'SMART sandbox', port: 0 });
     key = src.key;
     // No Condition: the sandbox's Conditions carry no category, and GA searches Condition by category only (as Epic requires).
     src.enabledTypes = ['Observation', 'MedicationRequest', 'Immunization', 'AllergyIntolerance'];

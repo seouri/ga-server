@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { destinationOf } from '../../relay/relay.js';
 import { SignJWT, createLocalJWKSet, generateKeyPair, jwtVerify } from 'jose';
 import type { JSONWebKeySet } from 'jose';
 
@@ -19,6 +20,14 @@ export type MockOpts = {
   redirectUri?: string; // a registered https redirect (Funnel) accepted besides http://localhost:<port>/callback
   // Return an RS256 id_token from the code exchange when `openid` was requested (iss = <origin>/oauth2), with `issuer` advertised or not.
   idToken?: 'advertised' | 'unadvertised';
+  publicClient?: boolean; // token endpoint takes client_id with no assertion (a public client)
+  // Dynamic client registration (field names as Epic's, see docs/superpowers/spikes/2026-12-11-epic-dcr.md): POST <registrationPath> with
+  // the first access token as Bearer registers jwks and returns client_id 'dyn-1'; the jwt-bearer grant then verifies against those jwks.
+  // The endpoint is NOT advertised (as Epic) unless registrationPath is given.
+  dcr?: boolean;
+  registrationPath?: string; // serve and advertise registration_endpoint here instead of the derived /oauth2/register
+  rejectRegister?: boolean; // registration answers 400 invalid_request
+  rejectJwtBearer?: boolean; // jwt-bearer answers 400 invalid_client
 };
 
 export type MockSmart = {
@@ -26,7 +35,7 @@ export type MockSmart = {
   fhirBase: string;
   tokenEndpoint: string;
   opts: MockOpts;
-  stats: { assertions: number; refreshes: number; reuse: number; rejected: string[]; scopes: string[] }; // scopes: each authorize request's scope
+  stats: { assertions: number; refreshes: number; reuse: number; rejected: string[]; scopes: string[]; redirects: string[]; registrations: number; jwtBearer: number }; // redirects: each authorize request's redirect_uri // scopes: each authorize request's scope
   currentRefresh: () => string | undefined;
   revokeAll: () => void;
   authorized: (req: IncomingMessage) => boolean; // bearer check for FHIR routes
@@ -58,6 +67,9 @@ export async function startMock(opts: MockOpts): Promise<MockSmart> {
   const keySet = createLocalJWKSet(opts.jwks as JSONWebKeySet);
   const kids = new Set(opts.jwks.keys.map((k) => (k as { kid?: string }).kid));
   let latest: string | undefined;
+  let dynKeys: ReturnType<typeof createLocalJWKSet> | undefined;
+  let dynKids = new Set<string | undefined>();
+  const DYN = 'dyn-1';
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', m.origin);
     m.onRequest?.(url);
@@ -73,7 +85,7 @@ export async function startMock(opts: MockOpts): Promise<MockSmart> {
     fhirBase: `${origin}/fhir`,
     tokenEndpoint: `${origin}/oauth2/token`,
     opts,
-    stats: { assertions: 0, refreshes: 0, reuse: 0, rejected: [], scopes: [] },
+    stats: { assertions: 0, refreshes: 0, reuse: 0, rejected: [], scopes: [], redirects: [], registrations: 0, jwtBearer: 0 },
     currentRefresh: () => latest,
     revokeAll: () => {
       validRefresh.clear();
@@ -123,6 +135,7 @@ export async function startMock(opts: MockOpts): Promise<MockSmart> {
       authorization_endpoint: `${origin}/oauth2/authorize`,
       token_endpoint: m.tokenEndpoint,
       token_endpoint_auth_methods_supported: ['private_key_jwt'],
+      ...(opts.dcr && opts.registrationPath ? { registration_endpoint: `${origin}${opts.registrationPath}` } : {}),
       token_endpoint_auth_signing_alg_values_supported: ['RS384'],
       grant_types_supported: ['authorization_code', 'refresh_token'],
       scopes_supported: ['openid', 'fhirUser', 'launch/patient', 'offline_access', 'patient/*.read'],
@@ -145,6 +158,7 @@ export async function startMock(opts: MockOpts): Promise<MockSmart> {
     if (!ok) return json(res, 400, { error: 'invalid_request' });
     const code = `code-${randomUUID()}`;
     m.stats.scopes.push(p.get('scope') ?? '');
+    m.stats.redirects.push(redirect);
     codes.set(code, { challenge: p.get('code_challenge') ?? '', redirect, openid: (p.get('scope') ?? '').split(' ').includes('openid') });
     const to = new URL(redirect);
     to.searchParams.set('code', code);
@@ -153,8 +167,61 @@ export async function startMock(opts: MockOpts): Promise<MockSmart> {
     res.end();
   });
 
+  // Relay page stand-in: forwards ?code&state to the destination encoded in state (what the real static relay does in the browser).
+  m.route('/relay', (_q, res, url) => {
+    const dest = destinationOf(url.searchParams.get('state') ?? '');
+    if (!dest) return json(res, 400, { error: 'invalid_state' });
+    res.writeHead(302, { location: dest + url.search });
+    res.end();
+  });
+
+  if (opts.dcr) {
+    m.route(opts.registrationPath ?? '/oauth2/register', async (req, res) => {
+      const body = JSON.parse(await readBody(req)) as { software_id?: string; jwks?: { keys: { kid?: string }[] } };
+      if (req.method !== 'POST' || !access.has((req.headers.authorization ?? '').replace(/^Bearer /, '')) || body.software_id !== opts.clientId || !body.jwks?.keys?.length) {
+        return json(res, 401, { error: 'invalid_client' });
+      }
+      if (opts.rejectRegister) return json(res, 400, { error: 'invalid_request' });
+      dynKeys = createLocalJWKSet(body.jwks as JSONWebKeySet);
+      dynKids = new Set(body.jwks.keys.map((k) => k.kid));
+      m.stats.registrations++;
+      json(res, 201, { client_id: DYN, software_id: body.software_id, jwks: body.jwks, token_endpoint_auth_method: 'private_key_jwt' });
+    });
+  }
+
   m.route('/oauth2/token', async (req, res) => {
     const p = new URLSearchParams(await readBody(req));
+    if (p.get('grant_type') === 'urn:ietf:params:oauth:grant-type:jwt-bearer') {
+      try {
+        if (!opts.dcr || opts.rejectJwtBearer || !dynKeys || p.get('client_id') !== DYN || p.has('scope')) throw new Error('client');
+        const { payload, protectedHeader } = await jwtVerify(p.get('assertion') ?? '', dynKeys, { algorithms: ['RS384'], audience: m.tokenEndpoint, issuer: DYN, subject: DYN });
+        if (!protectedHeader.kid || !dynKids.has(protectedHeader.kid)) throw new Error('kid');
+        if (!payload.jti || jtis.has(payload.jti) || !payload.iat || !payload.nbf || !payload.exp) throw new Error('jti');
+        jtis.add(payload.jti);
+      } catch (e) {
+        return reject(res, 'invalid_client', `jwt-bearer: ${(e as Error).message}`);
+      }
+      m.stats.jwtBearer++;
+      return issue(res, true, false); // as Epic: patient, no refresh token
+    }
+    if (opts.publicClient && !p.has('client_assertion')) {
+      if (p.get('client_id') !== opts.clientId) return reject(res, 'invalid_client', 'public client id');
+      if (p.get('grant_type') === 'authorization_code') {
+        const c = codes.get(p.get('code') ?? '');
+        codes.delete(p.get('code') ?? '');
+        const verifier = createHash('sha256').update(p.get('code_verifier') ?? '').digest('base64url');
+        if (!c || c.challenge !== verifier || c.redirect !== p.get('redirect_uri')) return reject(res, 'invalid_grant', 'code');
+        return issue(res, true, true, c.openid);
+      }
+      if (p.get('grant_type') === 'refresh_token') {
+        const rt = p.get('refresh_token') ?? '';
+        if (!validRefresh.has(rt)) return reject(res, 'invalid_grant', 'refresh unknown');
+        m.stats.refreshes++;
+        validRefresh.delete(rt);
+        return issue(res, false, true);
+      }
+      return reject(res, 'unsupported_grant_type', 'grant');
+    }
     try {
       if (p.get('client_assertion_type') !== 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer') throw new Error('assertion type');
       const { payload, protectedHeader } = await jwtVerify(p.get('client_assertion') ?? '', keySet, {

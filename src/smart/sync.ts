@@ -10,7 +10,7 @@ import { binaryId, importResources, type ImportReport } from '../engine.ts';
 import { IMPORT_BUSY, takeLock, withImportLock } from '../lock.ts';
 import { accessToken, type Tokens } from './auth.ts';
 import { attachmentsOf, type Deferral, fetchAll, mapForGa, type PendingBinary } from './fetch.ts';
-import { loadSecret, readApp, readJson, readSources, type SourceRec, writeAtomic } from './store.ts';
+import { loadSecret, readJson, readSources, type SourceRec, writeAtomic } from './store.ts';
 
 export type SyncResult = {
   source: string;
@@ -199,9 +199,7 @@ async function runSync(client: MedplumClient, dir: string, src: SourceRec, patie
   const dryRun = !!opts.dryRun || pending;
   let stage = 'token_error';
   try {
-    const clientId = readApp(dir).clientId;
-    if (!clientId) throw new GaError('no_client_id');
-    const token = await accessToken(dir, src, clientId);
+    const token = await accessToken(dir, src);
     const patient = src.patient ?? loadSecret<Tokens>(dir, src.key)?.patient;
     if (!patient) throw new GaError('no_patient');
     stage = 'fetch_error';

@@ -7,11 +7,12 @@ import { completeLogin } from '../src/smart/actions.ts';
 import { accessToken, connect, finishLogin, keyFor, pendingName, resultName, startLogin, SCOPE, sourceKey, waitForLogin } from '../src/smart/auth.ts';
 import { createHash } from 'node:crypto';
 import type { Tokens } from '../src/smart/auth.ts';
-import { ensureKeys, loadSecret, readSources, saveSecret } from '../src/smart/store.ts';
+import { ensureKeys, loadSecret, readSources, saveSecret, writeApp } from '../src/smart/store.ts';
 import { startMock } from './smart/mock-server.ts';
 import type { MockOpts, MockSmart } from './smart/mock-server.ts';
 
 const clientId = 'synthetic-client';
+const own = { kind: 'own' as const, clientId };
 let dir: string;
 let mock: MockSmart | undefined;
 
@@ -31,8 +32,9 @@ afterEach(async () => {
 
 async function setup(o: Partial<MockOpts> = {}) {
   const { publicJwks } = await ensureKeys(dir);
+  writeApp(dir, { clientId });
   mock = await startMock({ clientId, jwks: publicJwks, ...o });
-  const src = await connect(dir, mock.fhirBase, clientId, browser, { name: 'Test Hospital', port: 0 });
+  const src = await connect(dir, mock.fhirBase, own, browser, { name: 'Test Hospital', port: 0 });
   return { m: mock, src };
 }
 
@@ -68,14 +70,14 @@ describe('connect', () => {
     const { publicJwks } = await ensureKeys(dir);
     const second = await startMock({ clientId, jwks: publicJwks });
     try {
-      const b = await connect(dir, second.fhirBase, clientId, browser, { name: 'Second', port: 0 });
+      const b = await connect(dir, second.fhirBase, own, browser, { name: 'Second', port: 0 });
       expect(b.key).toBe(keyFor(second.fhirBase, [a]));
       expect(b.key).not.toBe(a.key);
       expect(readSources(dir)).toEqual([a, b]);
       expect(loadSecret<Tokens>(dir, a.key)).toEqual(tokensA);
       // reconnecting either keeps its own key
-      expect((await connect(dir, second.fhirBase, clientId, browser, { port: 0 })).key).toBe(b.key);
-      expect((await connect(dir, first.fhirBase, clientId, browser, { port: 0 })).key).toBe(a.key);
+      expect((await connect(dir, second.fhirBase, own, browser, { port: 0 })).key).toBe(b.key);
+      expect((await connect(dir, first.fhirBase, own, browser, { port: 0 })).key).toBe(a.key);
       expect(readSources(dir)).toHaveLength(2);
     } finally {
       await second.close();
@@ -94,7 +96,7 @@ describe('connect', () => {
     expect(t.patient).toBe('synthetic-patient-1');
     expect(t.expires_at).toBeGreaterThan(Date.now());
     // reconnect keeps one record
-    await connect(dir, m.fhirBase, clientId, browser, { port: 0 });
+    await connect(dir, m.fhirBase, own, browser, { port: 0 });
     expect(readSources(dir)).toHaveLength(1);
   });
 
@@ -118,7 +120,7 @@ describe('connect', () => {
     const other = await generateKeyPair('RS384');
     const jwk = { ...(await exportJWK(other.publicKey)), kid: 'other', alg: 'RS384' };
     mock = await startMock({ clientId, jwks: { keys: [jwk] } });
-    await expect(connect(dir, mock.fhirBase, clientId, browser, { port: 0 })).rejects.toThrow(/invalid_client/);
+    await expect(connect(dir, mock.fhirBase, own, browser, { port: 0 })).rejects.toThrow(/invalid_client/);
     expect(mock.stats.rejected[0]).toMatch(/^assertion/);
   });
 
@@ -131,7 +133,7 @@ describe('connect', () => {
       cb.searchParams.set('state', 'forged');
       await fetch(cb);
     };
-    await expect(connect(dir, mock.fhirBase, clientId, tamper, { port: 0 })).rejects.toThrow(/state/);
+    await expect(connect(dir, mock.fhirBase, own, tamper, { port: 0 })).rejects.toThrow(/state/);
     expect(mock.stats.assertions).toBe(0);
     expect(readSources(dir)).toEqual([]);
   });
@@ -140,7 +142,7 @@ describe('connect', () => {
 describe('accessToken', () => {
   it('returns the stored token while it is fresh', async () => {
     const { m, src } = await setup();
-    expect(await accessToken(dir, src, clientId)).toBe(loadSecret<Tokens>(dir, src.key)!.access_token);
+    expect(await accessToken(dir, src)).toBe(loadSecret<Tokens>(dir, src.key)!.access_token);
     expect(m.stats.refreshes).toBe(0);
   });
 
@@ -148,7 +150,7 @@ describe('accessToken', () => {
     const { m, src } = await setup();
     const before = loadSecret<Tokens>(dir, src.key)!;
     expire(src.key);
-    const at = await accessToken(dir, src, clientId);
+    const at = await accessToken(dir, src);
     const after = loadSecret<Tokens>(dir, src.key)!;
     expect(at).not.toBe(before.access_token);
     expect(after.access_token).toBe(at);
@@ -157,7 +159,7 @@ describe('accessToken', () => {
     expect(after.patient).toBe('synthetic-patient-1'); // refresh response had no patient
     expect(existsSync(join(dir, `${src.key}.lock`))).toBe(false);
     expire(src.key);
-    await accessToken(dir, src, clientId);
+    await accessToken(dir, src);
     expect(m.stats.refreshes).toBe(2);
     expect(m.stats.reuse).toBe(0);
   });
@@ -169,7 +171,7 @@ describe('accessToken', () => {
       if (u.pathname.endsWith('/smart-configuration')) lockHeld.push(existsSync(join(dir, `${src.key}.lock`)));
     };
     expire(src.key);
-    await accessToken(dir, src, clientId);
+    await accessToken(dir, src);
     expect(lockHeld).toEqual([false]);
     expect(m.stats.refreshes).toBe(1);
   });
@@ -178,7 +180,7 @@ describe('accessToken', () => {
     const { m, src } = await setup({ rotate: false });
     const rt = loadSecret<Tokens>(dir, src.key)!.refresh_token;
     expire(src.key);
-    await accessToken(dir, src, clientId);
+    await accessToken(dir, src);
     expect(loadSecret<Tokens>(dir, src.key)!.refresh_token).toBe(rt);
     expect(m.stats.refreshes).toBe(1);
   });
@@ -186,7 +188,7 @@ describe('accessToken', () => {
   it('two concurrent calls refresh once and both get a valid token', async () => {
     const { m, src } = await setup();
     expire(src.key);
-    const [a, b] = await Promise.all([accessToken(dir, src, clientId), accessToken(dir, src, clientId)]);
+    const [a, b] = await Promise.all([accessToken(dir, src), accessToken(dir, src)]);
     expect(a).toBe(b);
     expect(m.stats.refreshes).toBe(1);
     expect(m.stats.reuse).toBe(0);
@@ -197,7 +199,7 @@ describe('accessToken', () => {
     const { m, src } = await setup();
     m.revokeAll();
     expire(src.key);
-    const err = await accessToken(dir, src, clientId).catch((e: Error) => e);
+    const err = await accessToken(dir, src).catch((e: Error) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toMatch(/invalid_grant/);
     expect((err as Error).message).not.toMatch(/rt-|at-/);
@@ -207,7 +209,7 @@ describe('accessToken', () => {
     const { src } = await setup({ noRefresh: true });
     expect(loadSecret<Tokens>(dir, src.key)!.refresh_token).toBeUndefined();
     expire(src.key);
-    await expect(accessToken(dir, src, clientId)).rejects.toThrow(/no_refresh_token/);
+    await expect(accessToken(dir, src)).rejects.toThrow(/no_refresh_token/);
   });
 
   it('breaks a stale lock', async () => {
@@ -218,7 +220,7 @@ describe('accessToken', () => {
     const old = new Date(Date.now() - 3 * 60_000);
     utimesSync(lock, old, old);
     expire(src.key);
-    await expect(accessToken(dir, src, clientId)).resolves.toMatch(/^at-/);
+    await expect(accessToken(dir, src)).resolves.toMatch(/^at-/);
   });
 });
 
@@ -227,7 +229,7 @@ describe('startLogin / finishLogin', () => {
   async function start() {
     const { publicJwks } = await ensureKeys(dir);
     mock = await startMock({ clientId, jwks: publicJwks, redirectUri });
-    const { url, state } = await startLogin(dir, mock.fhirBase, clientId, redirectUri, 'Test Hospital');
+    const { url, state } = await startLogin(dir, mock.fhirBase, own, redirectUri, 'Test Hospital');
     const cb = new URL((await fetch(url, { redirect: 'manual' })).headers.get('location')!);
     return { state, search: cb.search };
   }
@@ -277,7 +279,7 @@ describe('startLogin / finishLogin', () => {
       const a = await start();
       expect(await run(a.search)).toMatchObject({ dryRun: true, fetched: { Condition: 3 } });
       expect(loadSecret(dir, resultName(a.state))).toMatchObject({ source: { key: '127-0-0-1' }, result: { dryRun: true, fetched: { Condition: 3 } } });
-      const l = await startLogin(dir, mock!.fhirBase, clientId, redirectUri); // same hospital again
+      const l = await startLogin(dir, mock!.fhirBase, own, redirectUri); // same hospital again
       const b = { state: l.state, search: new URL((await fetch(l.url, { redirect: 'manual' })).headers.get('location')!).search };
       await run(b.search);
       expect(results()).toEqual([`${resultName(b.state)}.enc`]);
@@ -288,7 +290,7 @@ describe('startLogin / finishLogin', () => {
       await run(a.search);
       const second = await startMock({ clientId, jwks: (await ensureKeys(dir)).publicJwks, redirectUri });
       try {
-        const l = await startLogin(dir, second.fhirBase, clientId, redirectUri);
+        const l = await startLogin(dir, second.fhirBase, own, redirectUri);
         await run(new URL((await fetch(l.url, { redirect: 'manual' })).headers.get('location')!).search);
         expect(results().sort()).toEqual([`${resultName(a.state)}.enc`, `${resultName(l.state)}.enc`].sort());
       } finally {
@@ -299,7 +301,7 @@ describe('startLogin / finishLogin', () => {
     it('a later failure for the same hospital leaves the success result alone', async () => {
       const a = await start();
       await run(a.search);
-      const l = await startLogin(dir, mock!.fhirBase, clientId, redirectUri);
+      const l = await startLogin(dir, mock!.fhirBase, own, redirectUri);
       await expect(run(`?code=bad&state=${l.state}`)).rejects.toThrow();
       expect(results().sort()).toEqual([`${resultName(a.state)}.enc`, `${resultName(l.state)}.enc`].sort());
       expect(loadSecret(dir, resultName(a.state))).toMatchObject({ source: { key: '127-0-0-1' } });
@@ -322,5 +324,99 @@ describe('startLogin / finishLogin', () => {
     saveSecret(dir, resultName('s2'), { error: 'boom', fhirBase: 'https://x' });
     await expect(waitForLogin(dir, 's2', 1000)).rejects.toThrow('boom');
     await expect(waitForLogin(dir, 's3', 10)).rejects.toThrow('docker compose up -d ga-gateway');
+  });
+});
+
+describe('operator clients (public, dynamically registered)', () => {
+  const op = (dynamicRegistration: boolean) => ({ kind: 'operator' as const, clientId, operator: 'test', dynamicRegistration });
+  async function operator(o: Partial<MockOpts>, dynamicRegistration: boolean) {
+    mock = await startMock({ clientId, jwks: { keys: [] }, publicClient: true, ...o });
+    mock.opts.redirectUri = `${mock.origin}/relay`;
+    const src = await connect(dir, mock.fhirBase, op(dynamicRegistration), browser, { name: 'Test Hospital', port: 0, relay: `${mock.origin}/relay` });
+    return { m: mock, src };
+  }
+
+  it('public client through a relay: redirect_uri is the relay, refresh uses no assertion', async () => {
+    const { m, src } = await operator({}, false);
+    expect(src.registration).toEqual({ kind: 'public', clientId, operator: 'test' });
+    expect(src.warning).toBeUndefined();
+    expect(m.stats.redirects).toEqual([`${m.origin}/relay`]);
+    expect(readSources(dir)[0].registration?.kind).toBe('public');
+    expire(src.key);
+    expect(await accessToken(dir, src)).toMatch(/^at-/);
+    expect(m.stats.refreshes).toBe(1);
+    expect(m.stats.assertions).toBe(0);
+    expect(m.stats.registrations).toBe(0);
+  });
+
+  it('dynamic: registers, keeps the private key as a secret, then uses jwt-bearer once for concurrent callers', async () => {
+    const { m, src } = await operator({ dcr: true }, true);
+    expect(src.registration).toEqual({ kind: 'dynamic', clientId: 'dyn-1', operator: 'test' });
+    expect(m.stats.registrations).toBe(1);
+    expect(loadSecret<{ d?: string; kid?: string }>(dir, `dcr-${src.key}`)).toMatchObject({ d: expect.any(String), kid: expect.any(String) });
+    expire(src.key);
+    const [a, b] = await Promise.all([accessToken(dir, src), accessToken(dir, src)]);
+    expect(a).toBe(b);
+    expect(m.stats.jwtBearer).toBe(1);
+    expect(m.stats.rejected).toEqual([]); // no jti reuse
+    expect(loadSecret<Tokens>(dir, src.key)!.patient).toBe('synthetic-patient-1');
+    expire(src.key);
+    await accessToken(dir, src);
+    expect(m.stats.jwtBearer).toBe(2);
+  });
+
+  it('uses the advertised registration_endpoint when there is one', async () => {
+    const { m, src } = await operator({ dcr: true, registrationPath: '/elsewhere/reg' }, true);
+    expect(src.registration?.kind).toBe('dynamic');
+    expect(m.stats.registrations).toBe(1);
+  });
+
+  it('a failed registration keeps the public client and returns a warning that is not persisted', async () => {
+    const { src } = await operator({ dcr: true, rejectRegister: true }, true);
+    expect(src.registration).toEqual({ kind: 'public', clientId, operator: 'test' });
+    expect(src.warning).toBe('dynamic registration failed: invalid_request');
+    expect(readSources(dir)[0].warning).toBeUndefined();
+    expect(loadSecret(dir, `dcr-${src.key}`)).toBeUndefined();
+    expect(loadSecret<Tokens>(dir, src.key)!.refresh_token).toBeTruthy();
+  });
+
+  it('dynamicRegistration false: no registration is attempted even when the server offers one', async () => {
+    const { m } = await operator({ dcr: true }, false);
+    expect(m.stats.registrations).toBe(0);
+  });
+
+  it('jwt-bearer rejected: invalid_grant, and the key stays', async () => {
+    const { m, src } = await operator({ dcr: true }, true);
+    m.opts.rejectJwtBearer = true;
+    expire(src.key);
+    await expect(accessToken(dir, src)).rejects.toThrow('invalid_grant');
+    expect(loadSecret(dir, `dcr-${src.key}`)).toBeTruthy();
+  });
+
+  it('legacy: a source without registration refreshes with private_key_jwt from app.json', async () => {
+    const { publicJwks } = await ensureKeys(dir);
+    writeApp(dir, { clientId });
+    mock = await startMock({ clientId, jwks: publicJwks, dcr: true });
+    const src = await connect(dir, mock.fhirBase, own, browser, { port: 0 });
+    expect(src.registration).toBeUndefined();
+    expire(src.key);
+    await accessToken(dir, src);
+    expect(mock.stats.assertions).toBe(2);
+    expect(mock.stats.registrations).toBe(0);
+  });
+
+  it('startLogin with a destination: pending holds the client and finishLogin completes through the relay', async () => {
+    mock = await startMock({ clientId, jwks: { keys: [] }, publicClient: true, dcr: true });
+    mock.opts.redirectUri = `${mock.origin}/relay`;
+    const dest = 'https://ga.example.ts.net/callback';
+    const client = op(true);
+    const { url, state } = await startLogin(dir, mock.fhirBase, client, `${mock.origin}/relay`, 'Test Hospital', dest);
+    expect(loadSecret<{ client: unknown }>(dir, pendingName(state))!.client).toEqual(client);
+    const toRelay = new URL((await fetch(url, { redirect: 'manual' })).headers.get('location')!);
+    expect(toRelay.origin + toRelay.pathname).toBe(`${mock.origin}/relay`);
+    const toGa = new URL((await fetch(toRelay, { redirect: 'manual' })).headers.get('location')!);
+    expect(toGa.origin + toGa.pathname).toBe(dest);
+    const src = await finishLogin(dir, toGa.search);
+    expect(src.registration).toMatchObject({ kind: 'dynamic', clientId: 'dyn-1' });
   });
 });

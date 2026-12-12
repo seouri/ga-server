@@ -101,7 +101,13 @@ export function readJson<T>(dir: string, name: string, fallback: T): T {
   return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as T) : fallback;
 }
 
-export type SourceRec = { key: string; name: string; fhirBase: string; patient?: string; enabledTypes?: string[] };
+// registration absent: the install's own app (app.json, private_key_jwt). dynamic: clientId is the hospital-issued one and the
+// per-install private key is secret dcr-<key>. warning: set only on the value connect/finishLogin return, never persisted.
+export type SourceRec = {
+  key: string; name: string; fhirBase: string; patient?: string; enabledTypes?: string[];
+  registration?: { kind: 'public' | 'dynamic'; clientId: string; operator: string };
+  warning?: string;
+};
 
 export const readSources = (dir: string): SourceRec[] => readJson(dir, 'sources.json', []);
 
