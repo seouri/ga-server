@@ -3,18 +3,47 @@ import { expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { allowed, allowlist, arm, destinationOf, framed, encodeState, forwardUrl } from '../relay/relay.js';
 
-test('the Send buttons start disabled and arm after a pause, so a double-click on another page cannot land on them', () => {
+// A fake window: timers run only when the test says, events fire on demand.
+function fakeWindow() {
+  const timers = new Map<number, { fn: () => void; ms: number }>();
+  const handlers: Record<string, (() => void)[]> = {};
+  let next = 1;
+  return {
+    timers,
+    setTimeout: (fn: () => void, ms: number) => { timers.set(next, { fn, ms }); return next++; },
+    clearTimeout: (id: number) => { timers.delete(id); },
+    addEventListener: (type: string, fn: () => void) => { (handlers[type] ??= []).push(fn); },
+    fire: (type: string) => { for (const fn of handlers[type] ?? []) fn(); },
+    runTimers: () => { const all = [...timers.values()]; timers.clear(); for (const t of all) t.fn(); },
+  };
+}
+
+test('the Send buttons start disabled and arm after a second, so a burst of clicks on another page cannot land on them', () => {
   const html = readFileSync(new URL('../relay/index.html', import.meta.url), 'utf8');
   expect(html).toMatch(/<button id="send" disabled>/);
   expect(html).toMatch(/<button id="always" disabled>/);
   const buttons = [{ disabled: true }, { disabled: true }];
-  let later: (() => void) | undefined;
-  let wait = 0;
-  arm(buttons, (fn, ms) => { later = fn; wait = ms; });
+  const w = fakeWindow();
+  arm(buttons, w);
   expect(buttons.every((b) => b.disabled)).toBe(true);
-  expect(wait).toBeGreaterThanOrEqual(500);
-  later!();
+  expect([...w.timers.values()].map((t) => t.ms)).toEqual([1000]);
+  w.runTimers();
   expect(buttons.some((b) => b.disabled)).toBe(false);
+});
+
+test('the Send buttons disarm when the window loses focus and wait again when it returns', () => {
+  const buttons = [{ disabled: true }, { disabled: true }];
+  const w = fakeWindow();
+  arm(buttons, w);
+  w.fire('blur');
+  w.runTimers(); // the pending arm was cancelled by blur
+  expect(buttons.every((b) => b.disabled)).toBe(true);
+  w.fire('focus');
+  expect(buttons.every((b) => b.disabled)).toBe(true);
+  w.runTimers();
+  expect(buttons.some((b) => b.disabled)).toBe(false);
+  w.fire('blur');
+  expect(buttons.every((b) => b.disabled)).toBe(true);
 });
 
 test('state round trip', () => {

@@ -48,9 +48,15 @@ export async function allowlist(fetchFn) {
   } catch { return []; }
 }
 
-// The buttons start disabled and arm after a pause: a page that tricks a double-click cannot land it on Send or Always send.
-export function arm(buttons, timer = setTimeout) {
-  timer(() => { for (const b of buttons) b.disabled = false; }, 600);
+// The buttons start disabled and arm a second after the window has focus: a page that tricks a burst of
+// clicks, or opens this window under the cursor, cannot land one on Send or Always send.
+export function arm(buttons, w = window) {
+  let t;
+  const off = () => { w.clearTimeout(t); for (const b of buttons) b.disabled = true; };
+  const on = () => { off(); t = w.setTimeout(() => { for (const b of buttons) b.disabled = false; }, 1000); };
+  w.addEventListener('blur', off);
+  w.addEventListener('focus', on);
+  on();
 }
 
 const KEY = 'ga-relay-trusted';
