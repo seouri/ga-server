@@ -29,7 +29,7 @@ Epic then shows a Client ID (production) and a Non-Production Client ID (sandbox
 
 ## 2. Deploy the relay
 
-`relay/` is three static files (`index.html`, `relay.js`, `relay.d.ts`); serve the folder over HTTPS from any static host. For GitHub Pages, publish the folder with a GitHub Actions workflow (upload `relay/` as the Pages artifact). The relay's address is the folder's URL, for example `https://<user>.github.io/<repo>/relay/`. Register exactly that URL with Epic.
+`relay/` is two static files (`index.html`, `relay.js`) plus an optional `allow.json`; serve the folder over HTTPS from any static host. For GitHub Pages, publish the folder with a GitHub Actions workflow (upload `relay/` as the Pages artifact). The relay's address is the folder's URL, for example `https://<user>.github.io/<repo>/relay/`. Register exactly that URL with Epic. (`relay.d.ts` is a TypeScript declaration for the tests; it is not deployed.) Sandbox sign-ins also go through the relay: use the sandbox registration with `ga connect` and no `--client-id`.
 
 The page stores nothing except the visitor's "always send" list in that browser's `localStorage`, loads nothing from elsewhere, refuses to run inside a frame, and makes no request except an optional `allow.json` beside it.
 
@@ -72,6 +72,6 @@ A hospital vendor the chosen operator does not cover fails with a message pointi
 
 ## What the relay and its host can see
 
-- **Host logs.** A static host's access logs may hold the full return URL, including the one-time authorization code. That is harmless: a code works once, is short-lived, and is bound to a PKCE verifier that only the person's own GA holds. For Epic, a dynamic client also needs that install's private key. A logged code cannot be turned into a token.
-- **Forwarding abuse.** Someone could craft a link that sends a sign-in to an address they control. The code is still useless without the verifier, but the relay does not forward silently: it shows "Send this sign-in to `<destination>`?" and the visitor presses Send. "Always send to this address" skips the prompt for that address in that browser. The prompt appears once per hospital sign-in, never on syncs. An operator who wants a hard limit adds `allow.json`.
+- **Host logs.** A static host's access logs may hold the full return URL, including the one-time authorization code. A code works once, is short-lived, and needs the PKCE verifier, which only the GA that started the sign-in holds. A logged code cannot be turned into a token by anyone else.
+- **Forwarding abuse.** An attacker can start a sign-in from their own GA and trick you into completing it. Their GA holds the verifier, so if you press Send to the attacker's address, the code is exchanged there and, on Epic, registers the attacker's own dynamic client: lasting read access to your record. Two defences: the relay does not forward silently (it shows "Send this sign-in to `<destination>`?", and you press Send only when the address is your own GA's), and an operator can add `allow.json` to limit destinations. "Always send to this address" skips the prompt for that address in that browser. The prompt appears once per hospital sign-in, never on syncs. An operator who wants a hard limit adds `allow.json`.
 - **Nothing stored or loaded.** The relay keeps no data on the server, and loads no script, font or image from elsewhere.

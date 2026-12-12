@@ -2,7 +2,7 @@
 
 Optional: GA's default operator already covers Epic, so most people skip this page ([Hospital portals](hospital-portals.md)). Register your own app only to avoid a shared operator.
 
-Do this once, before connecting any hospital (see [Hospital portals](hospital-portals.md)). It creates GA's signing key, publishes its public half, and registers GA as a patient app on Epic's developer site.
+If you register your own app, do this once before connecting any hospital (see [Hospital portals](hospital-portals.md)). It creates GA's signing key, publishes its public half, and registers GA as a patient app on Epic's developer site.
 
 **a. Make GA's key and publish its public half.** Epic's form takes only *JWK Set URLs*, one for non-production and a different one for production, so the public key must sit at two public HTTPS addresses. It is a public key, never health data; one public GitHub Gist holding the same key under two file names works:
 
