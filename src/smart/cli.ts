@@ -1,8 +1,9 @@
 // ga keys / connect / sync / status / disconnect. Prints counts, type names and error codes only: never tokens, names of people or content.
 import { execFile } from 'node:child_process';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { GaError, getClient, loadConfig } from '../config.ts';
+import { envValue, GaError, getClient, loadConfig } from '../config.ts';
 import { disconnectSource, enableTypes } from './actions.ts';
 import { connect, startLogin, waitForLogin } from './auth.ts';
 import type { Client } from './auth.ts';
@@ -182,7 +183,7 @@ export async function smartCommand(argv: string[]): Promise<boolean> {
     }
     const { client: medplum, patientId } = await ga(); // fails before the login when GA is not running
     const name = (values.name as string | undefined) ?? org.name;
-    const pub = process.env.GA_PUBLIC_URL?.replace(/\/+$/, '');
+    const pub = (process.env.GA_PUBLIC_URL || envValue('GA_PUBLIC_URL', join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.env')))?.replace(/\/+$/, '');
     let src: SourceRec;
     if (relay ? pub : redirectUri) {
       // The gateway receives the callback (https redirect, or the relay forwarding to <GA_PUBLIC_URL>/callback) and finishes the login.

@@ -46,6 +46,7 @@ export async function disconnectSource(client: MedplumClient, dir: string, sourc
   try {
     await writeEndpoint(client, dir, src, patientId, 'off', new Date().toISOString(), 'disconnected');
     deleteSecret(dir, src.key);
+    deleteSecret(dir, `dcr-${src.key}`); // the per-install key could mint tokens with no one signed in
   } finally {
     rmSync(lock, { force: true });
   }

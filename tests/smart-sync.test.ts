@@ -107,9 +107,11 @@ describe('disconnectSource', () => {
     expect(writes).toEqual([]);
     expect(loadSecret(dir, src.key)).toBeTruthy();
     rmSync(lock);
+    saveSecret(dir, `dcr-${src.key}`, { d: 'x' });
     await disconnectSource(client, dir, src.key, 'p');
     expect(writes[0]).toMatchObject({ status: 'off' });
     expect(loadSecret(dir, src.key)).toBeUndefined();
+    expect(loadSecret(dir, `dcr-${src.key}`)).toBeUndefined();
     expect(existsSync(lock)).toBe(false);
   });
 });

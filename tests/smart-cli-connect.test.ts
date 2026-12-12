@@ -11,7 +11,8 @@ const connect = vi.fn(async (_dir: string, fhirBase: string, _id: unknown, _b: u
 vi.mock('../src/smart/auth.ts', async (orig) => ({ ...(await orig<object>()), connect, startLogin, waitForLogin: async () => ({ key: 'k', name: 'n', fhirBase: BASE, warning: 'dynamic registration failed' }) }));
 vi.mock('../src/smart/orgs.ts', async (orig) => ({ ...(await orig<object>()), resolveFhirBase: () => ({ fhirBase: BASE, name: 'Example Health (from Epic)' }) }));
 vi.mock('../src/smart/sync.ts', async (orig) => ({ ...(await orig<object>()), syncSource: async () => ({ source: 'fhir-example-org', status: 'ok' }) }));
-vi.mock('../src/config.ts', async (orig) => ({ ...(await orig<object>()), loadConfig: () => ({ patientId: 'p1' }), getClient: async () => ({}) }));
+let envPublicUrl: string | undefined;
+vi.mock('../src/config.ts', async (orig) => ({ ...(await orig<object>()), envValue: (n: string) => (n === 'GA_PUBLIC_URL' ? envPublicUrl : undefined), loadConfig: () => ({ patientId: 'p1' }), getClient: async () => ({}) }));
 const { smartCommand } = await import('../src/smart/cli.ts');
 
 let dir: string;
@@ -30,6 +31,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   delete process.env.GA_PUBLIC_URL;
+  envPublicUrl = undefined;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -66,6 +68,13 @@ it('with GA_PUBLIC_URL the login finishes at the gateway through the relay', asy
   expect(connect).not.toHaveBeenCalled();
   expect(startLogin.mock.calls[0][3]).toBe('https://relay.example/relay/');
   expect(startLogin.mock.calls[0][5]).toBe('https://ga.example/callback');
+});
+it('GA_PUBLIC_URL only in the install .env still finishes the login at the gateway', async () => {
+  pinOp([REG]);
+  envPublicUrl = 'https://cloud.example';
+  await smartCommand(['connect', 'example health']);
+  expect(connect).not.toHaveBeenCalled();
+  expect(startLogin.mock.calls[0][5]).toBe('https://cloud.example/callback');
 });
 it('--client-id keeps the own path even with an operator pinned', async () => {
   pinOp([REG]);

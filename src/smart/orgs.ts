@@ -65,10 +65,10 @@ export const environmentOf = (fhirBase: string): Environment => (new URL(fhirBas
 // The client to log in with when no --client-id is given: the person's own app, else the pinned (or shipped) operator's registration
 // for this hospital's vendor and environment. relay: the operator's relay page, the redirect URI its login uses.
 export async function clientFor(dir: string, fhirBase: string): Promise<{ client: Client; relay?: string; redirectUri?: string }> {
-  const vendor = await vendorOf(fhirBase);
   const app = readApp(dir);
   const own = (): { client: Client; redirectUri?: string } => ({ client: { kind: 'own', clientId: app.clientId! }, ...(app.redirectUri && { redirectUri: app.redirectUri }) });
-  if (!vendor && !pinnedOperator(dir) && app.clientId) return own();
+  if (!pinnedOperator(dir) && app.clientId) return own(); // before any network request
+  const vendor = await vendorOf(fhirBase);
   const env = environmentOf(fhirBase);
   const c = vendor && chosenRegistration(dir, vendor, env);
   if (c && c.kind === 'own') return own();

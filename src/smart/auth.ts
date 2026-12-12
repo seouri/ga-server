@@ -153,6 +153,7 @@ async function exchange(
   if (client.kind === 'operator') {
     registration = { kind: 'public', clientId: client.clientId, operator: client.operator };
     if (client.dynamicRegistration) {
+      let registered = false;
       try {
         // Epic does not advertise it: its endpoint is the token endpoint with /token replaced by /register.
         const endpoint = smart.registration_endpoint ?? smart.token_endpoint!.replace(/\/token$/, '/register');
@@ -161,12 +162,16 @@ async function exchange(
         const id = await register(endpoint, t.access_token, client.clientId, pub);
         saveSecret(dir, `dcr-${key}`, priv);
         registration = { kind: 'dynamic', clientId: id, operator: client.operator };
+        registered = true;
         // Epic revokes the sign-in token once the client registers: never keep it. Until the jwt-bearer token is saved it is stored expired.
         saveSecret(dir, key, { ...t, expires_at: 0 });
-        t = toTokens(await withLock(dir, key, () => jwtBearerGrant(smart.token_endpoint!, id, priv)) as oidc.TokenEndpointResponse, t);
-        saveSecret(dir, key, t);
+        await withLock(dir, key, async () => {
+          t = toTokens((await jwtBearerGrant(smart.token_endpoint!, id, priv)) as oidc.TokenEndpointResponse, t);
+          saveSecret(dir, key, t);
+        });
       } catch (e) {
-        warning = `dynamic registration failed: ${e instanceof GaError ? e.message : 'network_error'}`; // keep the public client
+        const code = e instanceof GaError ? e.message : 'network_error';
+        warning = registered ? `dynamic client registered, but its first token failed: ${code}; GA retries on the next sync` : `dynamic registration failed: ${code}`; // keep the public client
       }
     }
   }
@@ -214,7 +219,7 @@ export async function connect(
 export const pendingName = (state: string): string => `pending-${hash(state)}`;
 export const resultName = (state: string): string => `result-${hash(state)}`;
 export type LoginResult = { source: SourceRec; result: SyncResult } | { error: string; fhirBase: string };
-type Pending = { verifier: string; state: string; fhirBase: string; client: Client; redirectUri: string; name?: string; expires: number };
+type Pending = { verifier: string; state: string; fhirBase: string; client?: Client; clientId?: string; redirectUri: string; name?: string; expires: number }; // clientId: a file the previous version wrote
 const LOGIN_TTL_MS = 10 * 60_000;
 
 // With `destination` (the gateway's /callback), redirectUri is the operator's relay and state carries the destination.
@@ -243,8 +248,9 @@ export async function finishLogin(dir: string, search: string, now: Date = new D
   if (!p) throw new GaError('unknown_state');
   deleteSecret(dir, claimed);
   if (now.getTime() > p.expires) throw new GaError('login_expired');
-  const d = await discoverFor(dir, p.fhirBase, p.client);
-  return exchange(dir, d, p.client, p.fhirBase, p.redirectUri, search, p.verifier, p.state, p.name);
+  const client: Client = p.client ?? { kind: 'own', clientId: p.clientId! };
+  const d = await discoverFor(dir, p.fhirBase, client);
+  return exchange(dir, d, client, p.fhirBase, p.redirectUri, search, p.verifier, p.state, p.name);
 }
 
 // Polls for the result the gateway writes (completeLogin).

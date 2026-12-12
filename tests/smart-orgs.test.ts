@@ -89,3 +89,24 @@ describe('vendorOf, environmentOf', () => {
     expect(loadOrgs().every((o) => o.vendor === 'epic')).toBe(true);
   });
 });
+
+describe('clientFor', () => {
+  it('own registration and no pinned operator: returned before any network request', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { writeApp } = await import('../src/smart/store.ts');
+    const { clientFor } = await import('../src/smart/orgs.ts');
+    const dir = mkdtempSync(join(tmpdir(), 'ga-clientfor-'));
+    const f = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', f);
+    try {
+      writeApp(dir, { clientId: 'mine' });
+      expect((await clientFor(dir, 'https://unlisted.example/R4')).client).toEqual({ kind: 'own', clientId: 'mine' });
+      expect(f).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

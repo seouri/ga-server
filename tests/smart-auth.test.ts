@@ -243,6 +243,14 @@ describe('startLogin / finishLogin', () => {
     expect(readSources(dir)).toEqual([src]);
   });
 
+  it('completes a pending login written by the previous version (clientId, no client)', async () => {
+    const { search, state } = await start();
+    const { client: _c, ...rest } = loadSecret<{ client: unknown }>(dir, pendingName(state))!;
+    saveSecret(dir, pendingName(state), { ...rest, clientId });
+    const src = await finishLogin(dir, search);
+    expect(src.key).toBe('127-0-0-1');
+  });
+
   it('is single use and rejects a forged state', async () => {
     const { search } = await start();
     await finishLogin(dir, search);
@@ -379,7 +387,7 @@ describe('operator clients (public, dynamically registered)', () => {
     mock.opts.redirectUri = `${mock.origin}/relay`;
     const src = await connect(dir, mock.fhirBase, op(true), browser, { port: 0, relay: `${mock.origin}/relay` });
     expect(src.registration?.kind).toBe('dynamic');
-    expect(src.warning).toBe('dynamic registration failed: invalid_client');
+    expect(src.warning).toBe('dynamic client registered, but its first token failed: invalid_client; GA retries on the next sync');
     expect(loadSecret(dir, `dcr-${src.key}`)).toBeTruthy();
     expect(loadSecret<Tokens>(dir, src.key)!.expires_at).toBe(0);
     await expect(accessToken(dir, src)).rejects.toThrow('invalid_grant');
