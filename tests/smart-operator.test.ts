@@ -102,3 +102,11 @@ test('an oracle registration parses; an unknown vendor does not', () => {
   expect(parseOperator({ name: 'Op', relay: 'https://op.example/relay/', registrations: [reg({ vendor: 'oracle' })] }).registrations[0].vendor).toBe('oracle');
   expect(() => parseOperator({ name: 'Op', relay: 'https://op.example/relay/', registrations: [reg({ vendor: 'cerner' })] })).toThrow(/vendor/);
 });
+
+test("a person's own app.json is an Epic registration unless it names its vendor", () => {
+  writeApp(dir, { clientId: 'own-epic' });
+  expect(chosenRegistration(dir, 'oracle', 'sandbox')).not.toMatchObject({ kind: 'own' });
+  writeApp(dir, { clientId: 'own-oracle', vendor: 'oracle' });
+  expect(chosenRegistration(dir, 'oracle', 'sandbox')).toEqual({ kind: 'own', clientId: 'own-oracle' });
+  expect(chosenRegistration(dir, 'epic', 'production')).toMatchObject({ kind: 'operator' });
+});

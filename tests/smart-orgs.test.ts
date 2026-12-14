@@ -103,19 +103,23 @@ describe('vendorOf, environmentOf', () => {
 });
 
 describe('clientFor', () => {
-  it('own registration and no pinned operator: returned before any network request', async () => {
+  it('own registration and no pinned operator: a directory-listed Epic hospital needs no network request', async () => {
     const { mkdtempSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
     const { writeApp } = await import('../src/smart/store.ts');
     const { clientFor } = await import('../src/smart/orgs.ts');
     const dir = mkdtempSync(join(tmpdir(), 'ga-clientfor-'));
-    const f = vi.fn(async () => new Response('{}'));
+    const f = vi.fn(async (_u: string) => new Response('{}'));
     vi.stubGlobal('fetch', f);
     try {
       writeApp(dir, { clientId: 'mine' });
-      expect((await clientFor(dir, 'https://unlisted.example/R4')).client).toEqual({ kind: 'own', clientId: 'mine' });
-      expect(f).not.toHaveBeenCalled();
+      const listed = loadOrgs().find((o) => o.vendor === 'epic')!.fhirBase;
+      expect((await clientFor(dir, listed)).client).toEqual({ kind: 'own', clientId: 'mine' });
+      expect((await clientFor(dir, 'https://unlisted.example/R4')).client).toEqual({ kind: 'own', clientId: 'mine' }); // vendor unknown: own as before
+      expect(f.mock.calls.map((c) => String(c[0]))).toEqual(['https://unlisted.example/R4/metadata']);
+      writeApp(dir, { clientId: 'mine-oracle', vendor: 'oracle' });
+      expect((await clientFor(dir, 'https://fhir-myrecord.cerner.com/r4/ec2458f2-1e24-41c8-b71b-0e701af7583d')).client).toEqual({ kind: 'own', clientId: 'mine-oracle' });
     } finally {
       vi.unstubAllGlobals();
       rmSync(dir, { recursive: true, force: true });

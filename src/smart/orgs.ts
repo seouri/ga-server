@@ -73,8 +73,8 @@ export const environmentOf = (fhirBase: string): Environment =>
 export async function clientFor(dir: string, fhirBase: string): Promise<{ client: Client; relay?: string; redirectUri?: string }> {
   const app = readApp(dir);
   const own = (): { client: Client; redirectUri?: string } => ({ client: { kind: 'own', clientId: app.clientId! }, ...(app.redirectUri && { redirectUri: app.redirectUri }) });
-  if (!pinnedOperator(dir) && app.clientId) return own(); // before any network request
-  const vendor = await vendorOf(fhirBase);
+  const vendor = await vendorOf(fhirBase); // the directory answers for a listed hospital, without a request
+  if (!vendor && !pinnedOperator(dir) && app.clientId) return own(); // a vendor GA cannot name: the person's own app, as before
   const env = environmentOf(fhirBase);
   const c = vendor && chosenRegistration(dir, vendor, env);
   if (c && c.kind === 'own') return own();

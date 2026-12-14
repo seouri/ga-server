@@ -67,7 +67,7 @@ export const pinnedOperator = (dir: string): Operator | undefined => {
   }
 };
 
-// Pinned operator, else the person's own app.json, else the shipped default.
+// Pinned operator, else the person's own app.json for its vendor, else the shipped default.
 export function chosenRegistration(dir: string, vendor: Vendor, env: Environment):
   | { kind: 'operator'; operator: Operator; registration: Registration }
   | { kind: 'own'; clientId: string; redirectUri?: string }
@@ -75,7 +75,7 @@ export function chosenRegistration(dir: string, vendor: Vendor, env: Environment
   const operator = pinnedOperator(dir);
   if (!operator) {
     const app = readApp(dir);
-    if (app.clientId) return { kind: 'own', clientId: app.clientId, ...(app.redirectUri && { redirectUri: app.redirectUri }) };
+    if (app.clientId && (app.vendor ?? 'epic') === vendor) return { kind: 'own', clientId: app.clientId, ...(app.redirectUri && { redirectUri: app.redirectUri }) };
   }
   const op = operator ?? loadDefaultOperator();
   const registration = op.registrations.find((r) => r.vendor === vendor && r.environment === env);

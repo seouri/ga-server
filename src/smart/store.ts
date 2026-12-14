@@ -116,7 +116,8 @@ export function writeSources(dir: string, s: SourceRec[]): void {
 }
 
 // Registered client id and redirect URI: not secret.
-type App = { clientId?: string; redirectUri?: string };
+// vendor: whose app this is; absent means Epic (every own registration before Oracle support was an Epic app).
+type App = { clientId?: string; redirectUri?: string; vendor?: 'epic' | 'oracle' };
 export const readApp = (dir: string): App => readJson(dir, 'app.json', {});
 
 export function writeApp(dir: string, app: App): void {
