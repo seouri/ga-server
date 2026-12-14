@@ -61,7 +61,7 @@ export async function fetchAll(
 
   // The token goes only to URLs under the FHIR base (or the base itself with a query: HAPI pages as <base>?_getpages=).
   const inside = (u: string): boolean => u.startsWith(`${base}/`) || u.startsWith(`${base}?`);
-  // 401 and 5xx abort the fetch; other 4xx are the caller's to skip (a search's first page passes 5xx back too: skip5xx).
+  // 401 and 5xx abort the fetch; other 4xx are the caller's to skip (a search passes 5xx back too: skip5xx).
   const get = async (url: string, what: string, accept = 'application/fhir+json', skip5xx = false): Promise<Response> => {
     const u = new URL(url, `${base}/`).href;
     if (!inside(u)) throw new GaError(`${what}: URL outside the FHIR base`);
@@ -78,11 +78,12 @@ export async function fetchAll(
     for (let url: string | undefined = first; url && !seen.has(url); ) {
       seen.add(url);
       if (!inside(new URL(url, `${base}/`).href)) throw new GaError(`${what}: next link outside the FHIR base`);
-      // A server error on the first page skips this list only (Oracle's sandbox times out on some); sync.ts fails the sync when a
-      // list the currency rule reads is skipped that way.
-      const r = await get(url, what, undefined, seen.size === 1);
+      // A server error on any page skips this whole list, earlier pages dropped (Oracle's sandbox times out on some); sync.ts fails
+      // the sync when a list the currency rule reads is skipped that way. The next sync retries.
+      const r = await get(url, what, undefined, true);
       if (!r.ok) {
         await r.body?.cancel();
+        if (r.status >= 500) return `HTTP ${r.status}`;
         // Only a refused first page means the type isn't offered; a later page or a rate limit would cut the list short.
         if (r.status === 429 || seen.size > 1) throw new GaError(`${what}: HTTP ${r.status}`);
         return `HTTP ${r.status}`;

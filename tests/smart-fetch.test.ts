@@ -109,8 +109,27 @@ describe('fetchAll', () => {
     }
   });
 
+  it('a server error on a later page skips the whole list, dropping its earlier pages (never a list cut short)', async () => {
+    const m2 = await startMock({ clientId: 'synthetic-client', jwks: { keys: [] } });
+    serveFixtures(m2);
+    m2.route('/fhir/Encounter', (_q, res, url) => {
+      if (url.searchParams.get('p') === '2') return void res.writeHead(504).end();
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ resourceType: 'Bundle', type: 'searchset', link: [{ relation: 'next', url: `${m2.fhirBase}/Encounter?p=2` }],
+        entry: [{ resource: { resourceType: 'Encounter', id: 'e-page1', status: 'finished', class: { code: 'AMB' }, subject: { reference: `Patient/${P}` } } }] }));
+    });
+    try {
+      const got = await fetchAll(m2.fhirBase, m2.grant(), P, ['Encounter', 'Observation']);
+      expect(got.skipped.Encounter).toBe('HTTP 504');
+      expect(got.resources.some((r) => r.resourceType === 'Encounter')).toBe(false);
+      expect(got.resources.some((r) => r.resourceType === 'Observation')).toBe(true);
+    } finally {
+      await m2.close();
+    }
+  });
+
   it('a failed later page or a 429 fails the fetch instead of dropping the type', async () => {
-    for (const [status, page] of [[404, 2], [429, 2], [429, 1], [503, 2]] as const) {
+    for (const [status, page] of [[404, 2], [429, 2], [429, 1]] as const) {
       const m2 = await startMock({ clientId: 'synthetic-client', jwks: { keys: [] } });
       serveFixtures(m2);
       m2.route('/fhir/Encounter', (_q, res, url) => {
