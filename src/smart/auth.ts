@@ -28,6 +28,14 @@ const READ_TYPES = ['AllergyIntolerance', 'Binary', 'CarePlan', 'CareTeam', 'Con
   'Practitioner', 'PractitionerRole', 'Procedure', 'Provenance', 'ServiceRequest'];
 export const SCOPE = ['offline_access', 'launch/patient', ...READ_TYPES.map((t) => `patient/${t}.read`)].join(' ');
 
+// GA's scope minus the patient scopes a server does not advertise: Oracle Health lists its patient scopes and lacks some of
+// GA's types. A server that lists none (Epic), or a patient/* wildcard, gets the full list.
+export function scopeFor(smart: { scopes_supported?: unknown }): string {
+  const offered = Array.isArray(smart.scopes_supported) ? (smart.scopes_supported as unknown[]).filter((s): s is string => typeof s === 'string') : [];
+  if (!offered.some((s) => s.startsWith('patient/')) || offered.some((s) => /^patient\/\*\./.test(s))) return SCOPE; // none listed, or a wildcard
+  return SCOPE.split(' ').filter((s) => !s.startsWith('patient/') || offered.includes(s)).join(' ');
+}
+
 export const sourceKey = (fhirBase: string): string => new URL(fhirBase).hostname.toLowerCase().replaceAll('.', '-');
 const trimmed = (fhirBase: string): string => {
   const u = new URL(fhirBase);
@@ -183,10 +191,10 @@ async function exchange(
   return warning ? { ...rec, warning } : rec;
 }
 
-const authUrl = async (config: oidc.Configuration, base: string, redirectUri: string, state: string, verifier: string): Promise<URL> =>
+const authUrl = async (config: oidc.Configuration, smart: oidc.ServerMetadata, base: string, redirectUri: string, state: string, verifier: string): Promise<URL> =>
   oidc.buildAuthorizationUrl(config, {
     redirect_uri: redirectUri,
-    scope: SCOPE,
+    scope: scopeFor(smart),
     state,
     code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
     code_challenge_method: 'S256',
@@ -209,7 +217,7 @@ export async function connect(
     // Through a relay the hospital redirects to the relay page, which forwards to the loopback address encoded in state.
     const redirectUri = opts.relay ?? local;
     const state = opts.relay ? encodeState(oidc.randomState(), `http://127.0.0.1:${cb.port}/callback`) : oidc.randomState();
-    await open((await authUrl(d.config, base, redirectUri, state, verifier)).href);
+    await open((await authUrl(d.config, d.smart, base, redirectUri, state, verifier)).href);
     return await exchange(dir, d, client, base, redirectUri, await cb.callback, verifier, state, opts.name);
   } finally {
     cb.close();
@@ -229,7 +237,7 @@ export async function startLogin(dir: string, fhirBase: string, client: Client, 
   const d = await discoverFor(dir, base, client);
   const verifier = oidc.randomPKCECodeVerifier();
   const state = destination ? encodeState(oidc.randomState(), destination) : oidc.randomState();
-  const url = (await authUrl(d.config, base, redirectUri, state, verifier)).href;
+  const url = (await authUrl(d.config, d.smart, base, redirectUri, state, verifier)).href;
   const p: Pending = { verifier, state, fhirBase: base, client, redirectUri, name, expires: Date.now() + LOGIN_TTL_MS };
   saveSecret(dir, pendingName(state), p);
   return { url, state };

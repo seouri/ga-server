@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { generateKeyPair, exportJWK } from 'jose';
 import { completeLogin } from '../src/smart/actions.ts';
-import { accessToken, connect, finishLogin, keyFor, pendingName, resultName, startLogin, SCOPE, sourceKey, waitForLogin } from '../src/smart/auth.ts';
+import { accessToken, connect, finishLogin, keyFor, pendingName, resultName, scopeFor, startLogin, SCOPE, sourceKey, waitForLogin } from '../src/smart/auth.ts';
 import { createHash } from 'node:crypto';
 import type { Tokens } from '../src/smart/auth.ts';
 import { ensureKeys, loadSecret, readSources, saveSecret, writeApp } from '../src/smart/store.ts';
@@ -454,5 +454,28 @@ describe('operator clients (public, dynamically registered)', () => {
     expect(toGa.origin + toGa.pathname).toBe(dest);
     const src = await finishLogin(dir, toGa.search);
     expect(src.registration).toMatchObject({ kind: 'dynamic', clientId: 'dyn-1' });
+  });
+});
+
+describe('scopeFor', () => {
+  it("drops patient scopes a server does not advertise, but only when it advertises any (Epic lists none)", () => {
+    expect(scopeFor({ scopes_supported: ['fhirUser', 'launch', 'openid'] })).toBe(SCOPE);
+    expect(scopeFor({})).toBe(SCOPE);
+    expect(scopeFor({ scopes_supported: ['patient/*.read'] })).toBe(SCOPE); // a wildcard offers every type
+    expect(scopeFor({ scopes_supported: ['patient/Observation.read', 'patient/Patient.read'] })).toBe('offline_access launch/patient patient/Observation.read patient/Patient.read');
+  });
+
+  it('a public client asks only for advertised types, and a refresh without patient keeps the first patient (Oracle Health)', async () => {
+    const advertised = SCOPE.split(' ').filter((s) => s !== 'patient/Location.read');
+    mock = await startMock({ clientId, jwks: { keys: [] }, publicClient: true, scopesSupported: advertised });
+    mock.opts.redirectUri = `${mock.origin}/relay`;
+    const op = { kind: 'operator' as const, clientId, operator: 'test', dynamicRegistration: false };
+    const src = await connect(dir, mock.fhirBase, op, browser, { name: 'Test Hospital', port: 0, relay: `${mock.origin}/relay` });
+    expect(mock.stats.scopes[0].split(' ')).not.toContain('patient/Location.read');
+    expect(mock.stats.scopes[0].split(' ')).toContain('patient/Observation.read');
+    expire(src.key);
+    expect(await accessToken(dir, src)).toMatch(/^at-/);
+    expect(mock.stats.refreshes).toBe(1);
+    expect(loadSecret<Tokens>(dir, src.key)!.patient).toBe('synthetic-patient-1'); // the mock's refresh reply has no patient
   });
 });

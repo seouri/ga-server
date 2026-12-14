@@ -28,6 +28,7 @@ export type MockOpts = {
   registrationPath?: string; // serve and advertise registration_endpoint here instead of the derived /oauth2/register
   rejectRegister?: boolean; // registration answers 400 invalid_request
   rejectJwtBearer?: boolean; // jwt-bearer answers 400 invalid_client
+  scopesSupported?: string[]; // advertised scopes_supported instead of the default list
 };
 
 export type MockSmart = {
@@ -138,7 +139,7 @@ export async function startMock(opts: MockOpts): Promise<MockSmart> {
       ...(opts.dcr && opts.registrationPath ? { registration_endpoint: `${origin}${opts.registrationPath}` } : {}),
       token_endpoint_auth_signing_alg_values_supported: ['RS384'],
       grant_types_supported: ['authorization_code', 'refresh_token'],
-      scopes_supported: ['openid', 'fhirUser', 'launch/patient', 'offline_access', 'patient/*.read'],
+      scopes_supported: opts.scopesSupported ?? ['openid', 'fhirUser', 'launch/patient', 'offline_access', 'patient/*.read'],
       response_types_supported: ['code'],
       code_challenge_methods_supported: ['S256'],
       ...(opts.idToken === 'advertised' ? { issuer } : {}),
