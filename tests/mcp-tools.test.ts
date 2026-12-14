@@ -40,6 +40,10 @@ test('portalWarning: none without stale sources; fix per status and transport', 
   // A list that fails every time: the way out is to stop syncing it.
   expect(partial).toContain('`ga sync --enable <the enabled types without Encounter,DocumentReference> <source>`');
   expect(portalWarning([s({ status: 'active', error: 'partial:Encounter' })], true)).toContain('hospital_enable with the enabled types without it');
+  // One failed category: the advice says stopping it stops the whole type.
+  const cat = portalWarning([s({ status: 'active', error: 'partial:Observation:imaging' })], false)!;
+  expect(cat).toContain('failed to send Observation (imaging)');
+  expect(cat).toContain('`ga sync --enable <the enabled types without Observation> <source>`, which also stops its other categories');
   // The hospital refused a list search: syncing again fails again; reconnect with the type selected or stop syncing it.
   const refused = portalWarning([s({ status: 'error', error: 'refused:MedicationRequest' })], false)!;
   expect(refused).toContain('refused MedicationRequest');

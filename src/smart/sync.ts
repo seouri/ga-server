@@ -219,9 +219,9 @@ async function runSync(client: MedplumClient, dir: string, src: SourceRec, patie
     if (!dryRun && Object.entries(fetched.skipped).some(([k, v]) => LISTS.has(k) && /^HTTP 5\d\d$/.test(v))) throw new GaError('fetch_error');
     const refused = [...new Set(Object.entries(fetched.skipped).filter(([k, v]) => LISTS.has(k) && (v !== 'HTTP 400' || !k.includes(':'))).map(([k]) => k.split(':')[0]))];
     if (!dryRun && refused.length) throw new GaError(`refused:${refused.join(',')}`);
-    // Other lists the hospital failed to send (5xx): the sync still succeeds, and the Endpoint names them (partial:<Type,...>),
+    // Other lists the hospital failed to send (5xx): the sync still succeeds, and the Endpoint names them (partial:<Type or Type:category,...>),
     // which reads stale until a sync gets them, so a list that keeps failing never goes quietly out of date.
-    const failed = [...new Set(Object.entries(fetched.skipped).filter(([, v]) => /^HTTP 5\d\d$/.test(v)).map(([k]) => k.split(':')[0]))];
+    const failed = [...new Set(Object.entries(fetched.skipped).filter(([, v]) => /^HTTP 5\d\d$/.test(v)).map(([k]) => k))]; // Type or Type:category
     const { resources, binaries } = mapForGa(fetched.resources, src, new Set(fetched.deferred));
     stage = 'import_error';
     const c = dryRun ? dryRunClient(client) : client;

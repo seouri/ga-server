@@ -209,13 +209,17 @@ export function portalWarning(sources: ReturnType<typeof endpointStatus>[], remo
   // refused:<Type,...>: the hospital refuses those list searches, so syncing again fails again.
   // Chat: hospital_enable replaces the enabled set, so it drops a refused type (hospital_sync takes no types).
   const them = (types: string) => (types.includes(',') ? 'them' : 'it');
-  const stop = (types: string) =>
-    `stop syncing ${them(types)} (${remote ? `hospital_enable with the enabled types without ${them(types)}` : `\`ga sync --enable <the enabled types without ${types}> <source>\``})`;
+  const stop = (types: string, note = '') =>
+    `stop syncing ${them(types)} (${remote ? `hospital_enable with the enabled types without ${them(types)}` : `\`ga sync --enable <the enabled types without ${types}> <source>\``}${note})`;
   const refused = (types: string) =>
     `the hospital refused ${types.replaceAll(',', ', ')}: reconnect with ${them(types)} selected (${remote ? 'hospital_connect' : '`ga connect <its FHIR address>`'}) or ${stop(types)}`;
   // A list the hospital fails on every time keeps this warning up until it is no longer synced.
-  const partial = (types: string) =>
-    `the hospital failed to send ${types.replaceAll(',', ', ')} (a server error); the other lists synced, and GA retries ${them(types)} on the next sync: ${remote ? 'hospital_sync' : '`ga sync`'}; if ${them(types) === 'it' ? 'it keeps failing' : 'they keep failing'}, ${stop(types)}`;
+  // A list may be one category of a type (Observation:imaging); only whole types can be stopped.
+  const partial = (lists: string) => {
+    const types = [...new Set(lists.split(',').map((l) => l.split(':')[0]))].join(',');
+    return `the hospital failed to send ${lists.split(',').map((l) => l.replace(/:(.+)/, ' ($1)')).join(', ')} (a server error); the other lists synced, and GA retries ${them(lists)} on the next sync: ${remote ? 'hospital_sync' : '`ga sync`'}; ` +
+      `if ${them(lists) === 'it' ? 'it keeps failing' : 'they keep failing'}, ${stop(types, lists.includes(':') ? ', which also stops its other categories' : '')}`;
+  };
   const fix = (s: (typeof stale)[number]) =>
     s.error === 'disconnected' ? 'the user disconnected it on purpose'
     : s.error?.startsWith('refused:') ? refused(s.error.slice('refused:'.length))
