@@ -37,3 +37,13 @@ Public client registered in Code Console (patient, offline, public, Millennium, 
 - **Reads:** Patient 200; Observation (laboratory) 200; Condition search 504 after several minutes (sandbox slowness; the sync's per-type error handling must cope).
 - **Consent screen:** "Unknown Application". Open item 3 is confirmed: the name needs a verified domain for the app's site.
 - Open items 1 and 2 are closed; 4 (a production tenant) and 5 (terms) remain.
+
+## End to end through GA (2026-12-14)
+
+A throwaway install (its own store and config, shipped operator) ran `ga connect https://fhir-myrecord.cerner.com/r4/ec2458f2-1e24-41c8-b71b-0e701af7583d`. GA found the vendor (shared host), picked the shipped `oracle/sandbox` registration, asked for the 17 advertised patient scopes, and the sign-in came back through the deployed relay (`registration.kind: "public"`).
+
+- **Oracle's sandbox answers 504 after about 55 s** for some lists (CareTeam, Condition by category, Immunization) and sometimes on a later page (DocumentReference). GA used to abort the whole sync on any 5xx. Now a 5xx on any page skips that list (earlier pages dropped, so a list is never cut short) and the next sync retries; a list the currency rule reads (medications, allergies, problem list) still fails the sync, as `fetch_error`, so its records never read as stopped.
+- **The access token lasts 570 s**, shorter than a slow sync: Encounter got 401 midway. GA now asks `accessToken` before each request (cached; refreshed within a minute of expiry).
+- **The shared sandbox test patient has thousands of documents** (other developers write to it daily), 10 per page by default; Oracle honours `_count=100`. A full dry run of that patient runs past 40 minutes. Not changed: adding `_count` to every search would change Epic's answers too.
+- `ga sync --enable AllergyIntolerance,Immunization,Device`: 177 created (176 allergies, 1 device), Immunization skipped (HTTP 504), status active. With the stored access token expired, a second sync refreshed once (HTTP 200, public client) and created nothing; status active.
+- The owner's live install was not touched. The throwaway install was deleted.
