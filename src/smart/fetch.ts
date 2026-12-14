@@ -43,7 +43,7 @@ type FhirBinary = { resourceType?: string; data?: string; contentType?: string }
 
 export async function fetchAll(
   fhirBase: string,
-  token: string,
+  token: string | (() => Promise<string>), // a getter: asked before each request, so a long sync outlives one access token
   patient: string,
   types?: string[],
   { deferrals = {}, now = new Date() }: { deferrals?: Record<string, Deferral | number>; now?: Date } = {},
@@ -65,7 +65,8 @@ export async function fetchAll(
   const get = async (url: string, what: string, accept = 'application/fhir+json', skip5xx = false): Promise<Response> => {
     const u = new URL(url, `${base}/`).href;
     if (!inside(u)) throw new GaError(`${what}: URL outside the FHIR base`);
-    const r = await fetch(u, { headers: { authorization: `Bearer ${token}`, accept }, signal: AbortSignal.timeout(60_000) });
+    const bearer = typeof token === 'string' ? token : await token();
+    const r = await fetch(u, { headers: { authorization: `Bearer ${bearer}`, accept }, signal: AbortSignal.timeout(60_000) });
     if (r.status === 401 || (r.status >= 500 && !skip5xx)) {
       await r.body?.cancel(); // release the socket
       throw new GaError(`${what}: HTTP ${r.status}`);

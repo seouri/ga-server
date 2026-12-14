@@ -199,7 +199,7 @@ async function runSync(client: MedplumClient, dir: string, src: SourceRec, patie
   const dryRun = !!opts.dryRun || pending;
   let stage = 'token_error';
   try {
-    const token = await accessToken(dir, src);
+    await accessToken(dir, src); // a token problem is token_error, before any fetch; fetchAll asks again per request
     const patient = src.patient ?? loadSecret<Tokens>(dir, src.key)?.patient;
     if (!patient) throw new GaError('no_patient');
     stage = 'fetch_error';
@@ -211,7 +211,7 @@ async function runSync(client: MedplumClient, dir: string, src: SourceRec, patie
     } catch {
       // unreadable: start counting again
     }
-    const fetched = await fetchAll(src.fhirBase, token, patient, dryRun ? undefined : src.enabledTypes, { deferrals, now: new Date(at) });
+    const fetched = await fetchAll(src.fhirBase, () => accessToken(dir, src), patient, dryRun ? undefined : src.enabledTypes, { deferrals, now: new Date(at) });
     // A list the currency rule reads, refused (e.g. 403: not selected at login): a success would make every record of it read
     // "may have been stopped". 400 is Epic's answer for a category it never supports (a category search, Type:category), never
     // for a whole list. Fail before importing anything.

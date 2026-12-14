@@ -128,6 +128,13 @@ describe('fetchAll', () => {
     }
   });
 
+  it('asks for the token before each request, so a sync longer than one token (Oracle: 570 s) keeps going', async () => {
+    let calls = 0;
+    const got = await fetchAll(m.fhirBase, async () => (calls++, m.grant()), P, ['Encounter', 'Observation']);
+    expect(got.resources.length).toBeGreaterThan(1);
+    expect(calls).toBeGreaterThan(2); // metadata, Patient and each search
+  });
+
   it('a failed later page or a 429 fails the fetch instead of dropping the type', async () => {
     for (const [status, page] of [[404, 2], [429, 2], [429, 1]] as const) {
       const m2 = await startMock({ clientId: 'synthetic-client', jwks: { keys: [] } });
