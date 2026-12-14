@@ -69,6 +69,17 @@ describe('syncSource', () => {
     expect(ext(writes[0], LAST_SUCCESS)?.valueDateTime).toBe(T0);
   });
 
+  it('a server error on a medication list fails the sync as fetch_error (retried next sync), not refused', async () => {
+    const { dir, src, client, writes } = setup();
+    medStatus = 504;
+    try {
+      expect(await syncSource(client, dir, src, 'p')).toMatchObject({ status: 'error', error: 'fetch_error' });
+    } finally {
+      medStatus = 403;
+    }
+    expect(ext(writes[0], LAST_SUCCESS)?.valueDateTime).toBe(T0);
+  });
+
   it('a dry run still reports the refused list as skipped', async () => {
     const { dir, src, client, writes } = setup();
     const r = await syncSource(client, dir, { ...src, enabledTypes: ['MedicationRequest'] }, 'p', { dryRun: true });

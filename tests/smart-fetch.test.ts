@@ -96,8 +96,21 @@ describe('fetchAll', () => {
     await m2.close();
   });
 
+  it('a server error on a list\'s first page skips that list; the other lists still arrive (Oracle\'s sandbox answers 504 for some)', async () => {
+    const m2 = await startMock({ clientId: 'synthetic-client', jwks: { keys: [] } });
+    serveFixtures(m2);
+    m2.route('/fhir/Encounter', (_q, res) => void res.writeHead(504).end());
+    try {
+      const got = await fetchAll(m2.fhirBase, m2.grant(), P, ['Encounter', 'Observation']);
+      expect(got.skipped.Encounter).toBe('HTTP 504');
+      expect(got.resources.some((r) => r.resourceType === 'Observation')).toBe(true);
+    } finally {
+      await m2.close();
+    }
+  });
+
   it('a failed later page or a 429 fails the fetch instead of dropping the type', async () => {
-    for (const [status, page] of [[404, 2], [429, 2], [429, 1]] as const) {
+    for (const [status, page] of [[404, 2], [429, 2], [429, 1], [503, 2]] as const) {
       const m2 = await startMock({ clientId: 'synthetic-client', jwks: { keys: [] } });
       serveFixtures(m2);
       m2.route('/fhir/Encounter', (_q, res, url) => {

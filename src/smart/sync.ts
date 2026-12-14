@@ -215,6 +215,8 @@ async function runSync(client: MedplumClient, dir: string, src: SourceRec, patie
     // A list the currency rule reads, refused (e.g. 403: not selected at login): a success would make every record of it read
     // "may have been stopped". 400 is Epic's answer for a category it never supports (a category search, Type:category), never
     // for a whole list. Fail before importing anything.
+    // A server error (5xx) on such a list is not a refusal: fail this sync as fetch_error, and the next one retries.
+    if (!dryRun && Object.entries(fetched.skipped).some(([k, v]) => LISTS.has(k) && /^HTTP 5\d\d$/.test(v))) throw new GaError('fetch_error');
     const refused = [...new Set(Object.entries(fetched.skipped).filter(([k, v]) => LISTS.has(k) && (v !== 'HTTP 400' || !k.includes(':'))).map(([k]) => k.split(':')[0]))];
     if (!dryRun && refused.length) throw new GaError(`refused:${refused.join(',')}`);
     const { resources, binaries } = mapForGa(fetched.resources, src, new Set(fetched.deferred));
