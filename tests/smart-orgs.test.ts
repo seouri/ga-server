@@ -85,6 +85,18 @@ describe('vendorOf, environmentOf', () => {
     expect(environmentOf('https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4')).toBe('sandbox');
     expect(environmentOf('https://h.example.org/api/FHIR/R4')).toBe('production');
   });
+  it('recognizes Oracle Health by its shared host without a request, else by /metadata publisher; its sandbox tenant is sandbox', async () => {
+    const { vendorOf, environmentOf } = await import('../src/smart/orgs.ts');
+    vi.stubGlobal('fetch', async () => { throw new Error('no network'); });
+    expect(await vendorOf('https://fhir-myrecord.cerner.com/r4/abc/')).toBe('oracle');
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ resourceType: 'CapabilityStatement', publisher: 'Oracle Health' })));
+    expect(await vendorOf('https://other.example/r4/t')).toBe('oracle');
+    vi.unstubAllGlobals();
+    const SANDBOX = 'https://fhir-myrecord.cerner.com/r4/ec2458f2-1e24-41c8-b71b-0e701af7583d';
+    expect(environmentOf(SANDBOX)).toBe('sandbox');
+    expect(environmentOf(`${SANDBOX}/`)).toBe('sandbox');
+    expect(environmentOf('https://fhir-myrecord.cerner.com/r4/abc')).toBe('production');
+  });
   it('every shipped directory entry names its vendor', () => {
     expect(loadOrgs().every((o) => o.vendor === 'epic')).toBe(true);
   });

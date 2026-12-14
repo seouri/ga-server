@@ -47,20 +47,26 @@ export function resolveFhirBase(arg: string, saved: { fhirBase: string }[], orgs
   );
 }
 
-// The directory entry's vendor, else what the server's /metadata says it is (unknown: undefined).
+const ORACLE_HOST = 'fhir-myrecord.cerner.com'; // every Oracle Health (Millennium) patient endpoint, tenant in the path
+const ORACLE_SANDBOX = 'https://fhir-myrecord.cerner.com/r4/ec2458f2-1e24-41c8-b71b-0e701af7583d';
+
+// The directory entry's vendor, else Oracle's shared host, else what the server's /metadata says it is (unknown: undefined).
 export async function vendorOf(fhirBase: string, org?: Org): Promise<Vendor | undefined> {
   const listed = org ?? loadOrgs().find((o) => sameBase(o.fhirBase, fhirBase));
   if (listed) return listed.vendor;
+  if (new URL(fhirBase).hostname.toLowerCase() === ORACLE_HOST) return 'oracle';
   try {
     const r = await fetch(`${fhirBase.replace(/\/+$/, '')}/metadata`, { headers: { accept: 'application/fhir+json' }, signal: AbortSignal.timeout(10_000) });
-    const name = ((await r.json()) as { software?: { name?: string } }).software?.name;
-    return /epic/i.test(name ?? '') ? 'epic' : undefined;
+    const m = (await r.json()) as { software?: { name?: string }; publisher?: string };
+    if (/epic/i.test(m.software?.name ?? '')) return 'epic';
+    return /oracle health|cerner/i.test(m.publisher ?? '') ? 'oracle' : undefined; // Oracle's CapabilityStatement has no software element
   } catch {
     return undefined;
   }
 }
 
-export const environmentOf = (fhirBase: string): Environment => (new URL(fhirBase).hostname.toLowerCase() === 'fhir.epic.com' ? 'sandbox' : 'production');
+export const environmentOf = (fhirBase: string): Environment =>
+  new URL(fhirBase).hostname.toLowerCase() === 'fhir.epic.com' || sameBase(fhirBase, ORACLE_SANDBOX) ? 'sandbox' : 'production';
 
 // The client to log in with when no --client-id is given: the person's own app, else the pinned (or shipped) operator's registration
 // for this hospital's vendor and environment. relay: the operator's relay page, the redirect URI its login uses.

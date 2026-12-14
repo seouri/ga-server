@@ -5,12 +5,12 @@ import { join } from 'node:path';
 import { GaError } from '../config.ts';
 import { readApp, readJson, writeAtomic } from './store.ts';
 
-export type Vendor = 'epic';
+export type Vendor = 'epic' | 'oracle';
 export type Environment = 'sandbox' | 'production';
 export type Registration = { vendor: Vendor; environment: Environment; clientId: string; dynamicRegistration?: boolean };
 export type Operator = { name: string; relay: string; registrations: Registration[]; from?: string };
 
-const VENDORS: string[] = ['epic'];
+const VENDORS: string[] = ['epic', 'oracle'];
 const ENVIRONMENTS: string[] = ['sandbox', 'production'];
 const bad = (field: string): never => {
   throw new GaError(`operator file: invalid ${field}`);

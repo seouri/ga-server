@@ -97,3 +97,8 @@ test('a corrupt pinned operator file is a GaError, for bad JSON and for a schema
   // a schema failure names the field, so the person knows what to fix
   expect(() => pinnedOperator(dir)).toThrow('pinned operator.json: operator file: invalid relay (needs https, and a folder URL ending in / or a page ending in .html); run ga operator use <path|url|default> to replace it');
 });
+
+test('an oracle registration parses; an unknown vendor does not', () => {
+  expect(parseOperator({ name: 'Op', relay: 'https://op.example/relay/', registrations: [reg({ vendor: 'oracle' })] }).registrations[0].vendor).toBe('oracle');
+  expect(() => parseOperator({ name: 'Op', relay: 'https://op.example/relay/', registrations: [reg({ vendor: 'cerner' })] })).toThrow(/vendor/);
+});
