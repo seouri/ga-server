@@ -33,7 +33,9 @@ export const SCOPE = ['offline_access', 'launch/patient', ...READ_TYPES.map((t) 
 export function scopeFor(smart: { scopes_supported?: unknown }): string {
   const offered = Array.isArray(smart.scopes_supported) ? (smart.scopes_supported as unknown[]).filter((s): s is string => typeof s === 'string') : [];
   if (!offered.some((s) => s.startsWith('patient/')) || offered.some((s) => /^patient\/\*\./.test(s))) return SCOPE; // none listed, or a wildcard
-  return SCOPE.split(' ').filter((s) => !s.startsWith('patient/') || offered.includes(s)).join(' ');
+  // Per type, the v1 form if listed, else SMART v2 read-and-search; never a write scope.
+  const pick = (s: string) => (s.startsWith('patient/') ? [s, s.replace(/\.read$/, '.rs')].find((f) => offered.includes(f)) : s);
+  return SCOPE.split(' ').map(pick).filter(Boolean).join(' ');
 }
 
 export const sourceKey = (fhirBase: string): string => new URL(fhirBase).hostname.toLowerCase().replaceAll('.', '-');

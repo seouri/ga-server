@@ -208,13 +208,18 @@ export function portalWarning(sources: ReturnType<typeof endpointStatus>[], remo
   if (!stale.length) return undefined;
   // refused:<Type,...>: the hospital refuses those list searches, so syncing again fails again.
   // Chat: hospital_enable replaces the enabled set, so it drops a refused type (hospital_sync takes no types).
+  const them = (types: string) => (types.includes(',') ? 'them' : 'it');
+  const stop = (types: string) =>
+    `stop syncing ${them(types)} (${remote ? `hospital_enable with the enabled types without ${them(types)}` : `\`ga sync --enable <the enabled types without ${types}> <source>\``})`;
   const refused = (types: string) =>
-    `the hospital refused ${types.replaceAll(',', ', ')}: reconnect with ${types.includes(',') ? 'them' : 'it'} selected (${remote ? 'hospital_connect' : '`ga connect <its FHIR address>`'}) ` +
-    `or stop syncing ${types.includes(',') ? 'them' : 'it'} (${remote ? `hospital_enable with the enabled types without ${types.includes(',') ? 'them' : 'it'}` : `\`ga sync --enable <the enabled types without ${types}> <source>\``})`;
+    `the hospital refused ${types.replaceAll(',', ', ')}: reconnect with ${them(types)} selected (${remote ? 'hospital_connect' : '`ga connect <its FHIR address>`'}) or ${stop(types)}`;
+  // A list the hospital fails on every time keeps this warning up until it is no longer synced.
+  const partial = (types: string) =>
+    `the hospital failed to send ${types.replaceAll(',', ', ')} (a server error); the other lists synced, and GA retries ${them(types)} on the next sync: ${remote ? 'hospital_sync' : '`ga sync`'}; if ${them(types) === 'it' ? 'it keeps failing' : 'they keep failing'}, ${stop(types)}`;
   const fix = (s: (typeof stale)[number]) =>
     s.error === 'disconnected' ? 'the user disconnected it on purpose'
     : s.error?.startsWith('refused:') ? refused(s.error.slice('refused:'.length))
-    : s.error?.startsWith('partial:') ? `the hospital failed to send ${s.error.slice('partial:'.length).replaceAll(',', ', ')} (a server error); the other lists synced, and GA retries ${s.error.includes(',') ? 'them' : 'it'} on the next sync: ${remote ? 'hospital_sync' : '`ga sync`'}`
+    : s.error?.startsWith('partial:') ? partial(s.error.slice('partial:'.length))
     : s.error === 'not_enabled' ? `no record types enabled yet, so GA holds nothing from it: ${remote ? 'hospital_enable (its preview shows the counts)' : '`ga sync --enable <Type,...> <source>` after checking the dry-run counts'}`
     : s.status === 'off' ? `reconnect: ${remote ? 'hospital_connect' : '`ga connect <its FHIR address>` (`ga status` lists it)'}`
     : `sync: ${remote ? 'hospital_sync' : '`ga sync`'}`;
@@ -228,7 +233,7 @@ const STDIO_INSTRUCTIONS =
         "For any question about the user's own health, look here first and cite the records you use. " +
         'Hospital portal sync status: read tool results carry portalWarning when a connected source is stale; if one does, start the answer with one line from it. ' +
         'Reading Endpoints directly instead: fhir_search Endpoint with identifier urn:ga-server:id:smart-source| (system only). A source is stale if its ' +
-        'status is off or error, its urn:ga-server:ext:smart-last-error starts with partial: (lists the hospital failed to send; the rest synced), or its extension urn:ga-server:ext:smart-last-success is missing or older than 48 hours. If any is stale, start the ' +
+        'status is off or error, its urn:ga-server:ext:smart-last-error starts with partial: (lists the hospital failed to send; the rest synced; fix `ga sync`, or `ga sync --enable <the enabled types without them> <source>` if they keep failing), or its extension urn:ga-server:ext:smart-last-success is missing or older than 48 hours. If any is stale, start the ' +
         'answer with one line naming it, its last success and the fix: `ga connect <its address>` when off (error disconnected: the user disconnected it on purpose, say so; error not_enabled: no types enabled yet, nothing synced from it, fix `ga sync --enable <Type,...> <source>`; error refused:<Type,...>: the hospital refuses those types, fix `ga connect <its address>` with them selected or `ga sync --enable <the enabled types without them> <source>`), else `ga sync`. ' +
         'Medications (and problems, allergies) from a portal: current only if active and its urn:ga-server:ext:last-seen is at or after the smart-last-success ' +
         'of the Endpoint whose identifier value is the <key> in its urn:ga-server:id:smart:<key> identifier (if several: the newest last success among them; one with no Endpoint, no last success or without that record type in its smart-enabled-types has no say, none at all: unconfirmed); otherwise unconfirmed (may have stopped). ' +

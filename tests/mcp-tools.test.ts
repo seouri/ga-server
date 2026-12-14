@@ -37,6 +37,9 @@ test('portalWarning: none without stale sources; fix per status and transport', 
   const partial = portalWarning([s({ status: 'active', error: 'partial:Encounter,DocumentReference' })], false)!;
   expect(partial).toContain('the hospital failed to send Encounter, DocumentReference');
   expect(partial).toContain('`ga sync`');
+  // A list that fails every time: the way out is to stop syncing it.
+  expect(partial).toContain('`ga sync --enable <the enabled types without Encounter,DocumentReference> <source>`');
+  expect(portalWarning([s({ status: 'active', error: 'partial:Encounter' })], true)).toContain('hospital_enable with the enabled types without it');
   // The hospital refused a list search: syncing again fails again; reconnect with the type selected or stop syncing it.
   const refused = portalWarning([s({ status: 'error', error: 'refused:MedicationRequest' })], false)!;
   expect(refused).toContain('refused MedicationRequest');

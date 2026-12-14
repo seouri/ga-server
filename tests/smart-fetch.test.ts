@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DiagnosticReport, DocumentReference, Encounter, MedicationRequest, Observation, Patient, Resource } from '@medplum/fhirtypes';
 import { fetchAll, mapForGa } from '../src/smart/fetch.ts';
 import { sourceKey } from '../src/smart/auth.ts';
+import { GaError } from '../src/config.ts';
 import { walkReferences } from '../src/patient.ts';
 import { serveFixtures, startMock } from './smart/mock-server.ts';
 import type { MockSmart } from './smart/mock-server.ts';
@@ -133,6 +134,23 @@ describe('fetchAll', () => {
     const got = await fetchAll(m.fhirBase, async () => (calls++, m.grant()), P, ['Encounter', 'Observation']);
     expect(got.resources.length).toBeGreaterThan(1);
     expect(calls).toBeGreaterThan(2); // metadata, Patient and each search
+  });
+
+  // Token refreshes now happen mid-fetch: a refused refresh (the person revoked access) is not a body download hiccup.
+  it('a token refresh refused while bodies download fails the fetch instead of deferring the record', async () => {
+    const m2 = await startMock({ clientId: 'synthetic-client', jwks: { keys: [] } });
+    serveFixtures(m2);
+    m2.route('/fhir/metadata', (_q, res) =>
+      void res.end(JSON.stringify({ resourceType: 'CapabilityStatement', rest: [{ resource: [{ type: 'DiagnosticReport', interaction: [{ code: 'search-type' }], searchParam: [{ name: 'patient' }] }] }] })),
+    );
+    m2.route('/fhir/DiagnosticReport', (_q, res) => void res.end(JSON.stringify({ resourceType: 'Bundle', type: 'searchset', entry: [{ resource: { resourceType: 'DiagnosticReport', id: 'dr1', status: 'final', code: { text: 'X-ray' }, subject: { reference: `Patient/${P}` }, presentedForm: [{ contentType: 'text/html', url: 'Binary/n1' }] } }] })));
+    let calls = 0; // metadata, Patient, the search, then the Binary
+    const token = async () => { if (++calls > 3) throw new GaError('invalid_grant'); return m2.grant(); };
+    try {
+      await expect(fetchAll(m2.fhirBase, token, P, ['DiagnosticReport'])).rejects.toThrow('invalid_grant');
+    } finally {
+      await m2.close();
+    }
   });
 
   it('a failed later page or a 429 fails the fetch instead of dropping the type', async () => {

@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { calculateJwkThumbprint, exportJWK, exportSPKI, generateKeyPair, importJWK } from 'jose';
 import type { JWK } from 'jose';
 import { GaError, defaultConfigPath } from '../config.ts';
+import type { Vendor } from './operator.ts';
 
 export const smartDir = (cfgPath: string = defaultConfigPath()): string => join(dirname(cfgPath), 'smart');
 
@@ -117,7 +118,7 @@ export function writeSources(dir: string, s: SourceRec[]): void {
 
 // Registered client id and redirect URI: not secret.
 // vendor: whose app this is; absent means Epic (every own registration before Oracle support was an Epic app).
-type App = { clientId?: string; redirectUri?: string; vendor?: 'epic' | 'oracle' };
+type App = { clientId?: string; redirectUri?: string; vendor?: Vendor };
 export const readApp = (dir: string): App => readJson(dir, 'app.json', {});
 
 export function writeApp(dir: string, app: App): void {

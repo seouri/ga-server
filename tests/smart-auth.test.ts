@@ -469,6 +469,8 @@ describe('scopeFor', () => {
     expect(scopeFor({})).toBe(SCOPE);
     expect(scopeFor({ scopes_supported: ['patient/*.read'] })).toBe(SCOPE); // a wildcard offers every type
     expect(scopeFor({ scopes_supported: ['patient/Observation.read', 'patient/Patient.read'] })).toBe('offline_access launch/patient patient/Observation.read patient/Patient.read');
+    // A server listing only SMART v2 forms is asked in them (read and search only); v1 wins when both are listed.
+    expect(scopeFor({ scopes_supported: ['patient/Observation.rs', 'patient/Patient.read', 'patient/Patient.rs', 'patient/Condition.cruds'] })).toBe('offline_access launch/patient patient/Observation.rs patient/Patient.read');
   });
 
   it('a public client asks only for advertised types, and a refresh without patient keeps the first patient (Oracle Health)', async () => {

@@ -188,7 +188,8 @@ export async function fetchAll(
         if (fhir && fhir.resourceType !== 'Binary') throw new GaError('Binary: not a Binary');
         if (fhir ? !fhir.data : !buf.length) throw new GaError('Binary: empty');
       } catch (e) {
-        if (e instanceof GaError && e.message === 'Binary: HTTP 401') throw e;
+        // A refused token (401) or a failed refresh (invalid_grant...) is not this body's problem.
+        if (e instanceof GaError && (e.message === 'Binary: HTTP 401' || !e.message.startsWith('Binary'))) throw e;
         streak++;
         lastReason = e instanceof GaError ? e.message.replace(/^Binary: /, '') : (e as Error).name === 'TimeoutError' ? 'timeout' : 'download error';
         defer = tried = true;
