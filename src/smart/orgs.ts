@@ -83,5 +83,7 @@ export async function clientFor(dir: string, fhirBase: string): Promise<{ client
     return { client: { kind: 'operator', clientId: r.clientId, operator: op.name, dynamicRegistration: !!r.dynamicRegistration }, relay: op.relay };
   }
   const name = (pinnedOperator(dir) ?? loadDefaultOperator()).name;
+  // --client-id would replace an Epic app in app.json (its sources refresh with it): another vendor's own app goes in an operator file.
+  if (vendor && vendor !== 'epic') throw new GaError(`${name} has no registration for ${vendor} (${env}) yet: register your own app with ${vendor} and pin it as an operator file (docs/operators.md)`);
   throw new GaError(`${name} has no registration for ${vendor ?? 'this hospital'} (${env}): register your own app (docs/epic-setup.md) and run ga connect ${fhirBase} --client-id <id>`);
 }

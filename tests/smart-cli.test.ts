@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { readApp, readSources, writeSources } from '../src/smart/store.ts';
+import { readApp, readSources, writeApp, writeSources } from '../src/smart/store.ts';
 
 let dir: string;
 const cli = (...args: string[]) =>
@@ -80,4 +80,21 @@ test('keys prints the public JWKS and PEM, and keeps the key on a second run', (
   expect(existsSync(join(smart(), 'private.jwk.json'))).toBe(true);
   const b = cli('keys');
   expect(b.stdout.match(/"n": "[^"]+"/)?.[0]).toBe(a.stdout.match(/"n": "[^"]+"/)?.[0]);
+});
+
+test("--client-id for another vendor's hospital never replaces the Epic app in app.json (its Epic sources refresh with it)", () => {
+  writeApp(smart(), { clientId: 'own-epic' });
+  const r = cli('connect', 'https://fhir-myrecord.cerner.com/r4/tenant-x', '--client-id', 'own-oracle');
+  expect(r.status).toBe(1);
+  expect(r.stderr).toMatch(/app\.json holds your epic app/);
+  expect(readApp(smart())).toEqual({ clientId: 'own-epic' });
+});
+
+test('an Oracle hospital the operator has no registration for: no --client-id advice (it would replace the Epic app)', () => {
+  writeApp(smart(), { clientId: 'own-epic' });
+  const r = cli('connect', 'https://fhir-myrecord.cerner.com/r4/tenant-x');
+  expect(r.status).toBe(1);
+  expect(r.stderr).toMatch(/has no registration for oracle \(production\)/);
+  expect(r.stderr).not.toMatch(/--client-id/);
+  expect(r.stderr).toMatch(/docs\/operators\.md/);
 });

@@ -8,7 +8,7 @@ import { disconnectSource, enableTypes } from './actions.ts';
 import { connect, startLogin, waitForLogin } from './auth.ts';
 import type { Client } from './auth.ts';
 import { operatorChanges, pinnedOperator, pin, readOperatorSource, useOperator } from './operator.ts';
-import { clientFor, resolveFhirBase } from './orgs.ts';
+import { clientFor, resolveFhirBase, vendorOf } from './orgs.ts';
 import { ensureKeys, readApp, readSources, smartDir, writeApp } from './store.ts';
 import type { SourceRec } from './store.ts';
 import { readStatus, syncAll, syncSource } from './sync.ts';
@@ -175,7 +175,14 @@ export async function smartCommand(argv: string[]): Promise<boolean> {
       const clientId = id || readApp(dir).clientId;
       if (!clientId) throw new GaError('first connect needs --client-id <id> (the client ID from your app registration)');
       if (redirect && !/^https:\/\/[^/?#]+\/[^?#]*$/.test(redirect)) throw new GaError('--redirect-uri must be an https URL, e.g. https://<machine>.<tailnet>.ts.net/callback');
-      writeApp(dir, { ...readApp(dir), ...(id && { clientId: id }), ...(redirect && { redirectUri: redirect }) });
+      // app.json holds one own app, and the sources connected with it refresh with its client ID: another vendor's ID must not replace it.
+      const app = readApp(dir);
+      const vendor = id ? await vendorOf(org.fhirBase) : undefined;
+      const mine = app.vendor ?? 'epic';
+      if (id && app.clientId && id !== app.clientId && vendor && vendor !== mine) {
+        throw new GaError(`app.json holds your ${mine} app, which your ${mine} hospitals refresh with, so it is not replaced: for a ${vendor} hospital use the shipped operator, or publish your own ${vendor} app as an operator file (docs/operators.md)`);
+      }
+      writeApp(dir, { ...app, ...(id && { clientId: id }), ...(id && !app.clientId && vendor && vendor !== 'epic' && { vendor }), ...(redirect && { redirectUri: redirect }) });
       client = { kind: 'own', clientId };
       redirectUri = redirect ?? readApp(dir).redirectUri;
     } else {
