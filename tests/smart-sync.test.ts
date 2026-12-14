@@ -9,7 +9,7 @@ import { takeLock } from '../src/lock.ts';
 import { disconnectSource } from '../src/smart/actions.ts';
 import { loadSecret, saveSecret, writeApp, writeSources } from '../src/smart/store.ts';
 import type { SourceRec } from '../src/smart/store.ts';
-import { ENABLED_TYPES, LAST_SUCCESS, readStatus, SOURCE_ID, syncSource } from '../src/smart/sync.ts';
+import { ENABLED_TYPES, endpointStatus, LAST_SUCCESS, readStatus, SOURCE_ID, syncSource } from '../src/smart/sync.ts';
 import { serveFixtures, startMock } from './smart/mock-server.ts';
 import type { MockSmart } from './smart/mock-server.ts';
 
@@ -17,9 +17,15 @@ const P = 'synthetic-patient-1';
 const T0 = '2026-01-01T09:00:00.000Z';
 let m: MockSmart;
 let medStatus = 403;
+let encounterDown = false;
 beforeAll(async () => {
   m = await startMock({ clientId: 'synthetic-client', jwks: { keys: [] } });
   serveFixtures(m);
+  m.route('/fhir/Encounter', (_q, res, url) => {
+    if (encounterDown) return void res.writeHead(504).end();
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ resourceType: 'Bundle', type: 'searchset', entry: [] }));
+  });
   m.route('/fhir/MedicationRequest', (_q, res) => void res.writeHead(medStatus).end()); // 403: not selected at login
 });
 afterAll(() => m.close());
@@ -78,6 +84,20 @@ describe('syncSource', () => {
       medStatus = 403;
     }
     expect(ext(writes[0], LAST_SUCCESS)?.valueDateTime).toBe(T0);
+  });
+
+  it('a list skipped for a server error: the sync succeeds, but the Endpoint names the list (partial:) and reads stale until a sync gets it', async () => {
+    const { dir, src, client, writes } = setup();
+    encounterDown = true;
+    try {
+      expect(await syncSource(client, dir, { ...src, enabledTypes: ['Encounter'] }, 'p')).toMatchObject({ status: 'active' });
+    } finally {
+      encounterDown = false;
+    }
+    const ep = writes.find((w) => w.resourceType === 'Endpoint') as Endpoint;
+    expect(ep.status).toBe('active');
+    expect(ext(ep, 'urn:ga-server:ext:smart-last-error')?.valueCode).toBe('partial:Encounter');
+    expect(endpointStatus(ep)).toMatchObject({ error: 'partial:Encounter', stale: true });
   });
 
   it('a dry run still reports the refused list as skipped', async () => {

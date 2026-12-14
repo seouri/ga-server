@@ -219,6 +219,9 @@ async function runSync(client: MedplumClient, dir: string, src: SourceRec, patie
     if (!dryRun && Object.entries(fetched.skipped).some(([k, v]) => LISTS.has(k) && /^HTTP 5\d\d$/.test(v))) throw new GaError('fetch_error');
     const refused = [...new Set(Object.entries(fetched.skipped).filter(([k, v]) => LISTS.has(k) && (v !== 'HTTP 400' || !k.includes(':'))).map(([k]) => k.split(':')[0]))];
     if (!dryRun && refused.length) throw new GaError(`refused:${refused.join(',')}`);
+    // Other lists the hospital failed to send (5xx): the sync still succeeds, and the Endpoint names them (partial:<Type,...>),
+    // which reads stale until a sync gets them, so a list that keeps failing never goes quietly out of date.
+    const failed = [...new Set(Object.entries(fetched.skipped).filter(([, v]) => /^HTTP 5\d\d$/.test(v)).map(([k]) => k.split(':')[0]))];
     const { resources, binaries } = mapForGa(fetched.resources, src, new Set(fetched.deferred));
     stage = 'import_error';
     const c = dryRun ? dryRunClient(client) : client;
@@ -253,7 +256,7 @@ async function runSync(client: MedplumClient, dir: string, src: SourceRec, patie
     let error: string | undefined;
     try {
       // Never enabled: a status-only Endpoint, so agents see the source (off, not_enabled: stale) without any patient data.
-      await writeEndpoint(client, dir, src, patientId, pending ? 'off' : 'active', at, pending ? 'not_enabled' : undefined);
+      await writeEndpoint(client, dir, src, patientId, pending ? 'off' : 'active', at, pending ? 'not_enabled' : failed.length ? `partial:${failed.join(',')}` : undefined);
     } catch {
       console.error(`smart sync ${src.key}: status_write_error`);
       error = 'status_write_error'; // the import itself succeeded
@@ -301,7 +304,7 @@ export function endpointStatus(e: Endpoint) {
     status: e.status as string,
     ...(lastSuccess && { lastSuccess }),
     ...(error && { error }),
-    stale: isStale(e.status, lastSuccess, new Date()),
+    stale: isStale(e.status, lastSuccess, new Date()) || !!error?.startsWith('partial:'),
     enabledTypes: types ? types.split(',') : [],
   };
 }

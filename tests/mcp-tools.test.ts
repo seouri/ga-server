@@ -33,6 +33,10 @@ test('portalWarning: none without stale sources; fix per status and transport', 
   expect(portalWarning([s({ status: 'error', lastSuccess: '2026-11-01T00:00:00Z' })], true)).toMatch(/last success 2026-11-01T00:00:00Z: sync: hospital_sync$/);
   expect(portalWarning([s({ status: 'off', error: 'disconnected' })], false)).toContain('disconnected it on purpose');
   expect(portalWarning([s({ status: 'error', error: 'not_enabled' })], false)).toContain('ga sync --enable');
+  // A list the hospital failed to send (server error): the rest synced; GA retries it on the next sync.
+  const partial = portalWarning([s({ status: 'active', error: 'partial:Encounter,DocumentReference' })], false)!;
+  expect(partial).toContain('the hospital failed to send Encounter, DocumentReference');
+  expect(partial).toContain('`ga sync`');
   // The hospital refused a list search: syncing again fails again; reconnect with the type selected or stop syncing it.
   const refused = portalWarning([s({ status: 'error', error: 'refused:MedicationRequest' })], false)!;
   expect(refused).toContain('refused MedicationRequest');
