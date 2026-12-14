@@ -47,3 +47,20 @@ A throwaway install (its own store and config, shipped operator) ran `ga connect
 - **The shared sandbox test patient has thousands of documents** (other developers write to it daily), 10 per page by default; Oracle honours `_count=100`. A full dry run of that patient runs past 40 minutes. Not changed: adding `_count` to every search would change Epic's answers too.
 - `ga sync --enable AllergyIntolerance,Immunization,Device`: 177 created (176 allergies, 1 device), Immunization skipped (HTTP 504), status active. With the stored access token expired, a second sync refreshed once (HTTP 200, public client) and created nothing; status active.
 - The owner's live install was not touched. The throwaway install was deleted.
+
+## Page size (2026-12-14)
+
+Sync asks Oracle for `_count=100` (default page sizes vary by list: 10 for documents and encounters, 25 or 50 for others). Measured on the sandbox test patient, fetching the same records with and without it:
+
+| List | `_count=100` | default |
+|---|---|---|
+| DocumentReference, 300 records | 3 pages, 21 s | 30 pages, 147 s |
+| Observation laboratory, 300 | 3 pages, 54 s | failed on page 4 (network error) after 150 records |
+| Observation vital signs, 300 | 3 pages, 30 s | 6 pages, 51 s |
+| Encounter, 300 | 12 pages, 40 s | 30 pages, 69 s |
+| DiagnosticReport, 16 | 1 page, 5 s | 2 pages, 10 s |
+| Procedure, 611 | 1 page, 45 s; once 504 | 1 page, 23 to 50 s; once 504 |
+
+- No list refuses `_count=100` (each list's first page was checked with and without it). Provenance answers 400 either way.
+- Encounter caps a page at 25 and its next link drops `_count`; later pages still come 25 at a time.
+- Procedure and AllergyIntolerance ignore paging and send everything in one page; Procedure sits near Oracle's 55 s gateway limit with or without `_count`. CareTeam, Condition (problem list, encounter diagnosis) and Immunization answer 504 after 55 s either way.
