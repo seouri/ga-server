@@ -3,6 +3,7 @@
   "relay": "https://seouri.github.io/ga-server/relay/",
   "registrations": [
     { "vendor": "epic", "environment": "production", "clientId": "96fb4f93-709b-4b43-89f0-e0945ad26fc8", "dynamicRegistration": true },
-    { "vendor": "epic", "environment": "sandbox", "clientId": "b816b017-8d16-4e48-981c-f25ab00dc94d", "dynamicRegistration": true }
+    { "vendor": "epic", "environment": "sandbox", "clientId": "b816b017-8d16-4e48-981c-f25ab00dc94d", "dynamicRegistration": true },
+    { "vendor": "oracle", "environment": "sandbox", "clientId": "1d773079-e620-4250-adba-93df4ba99bbb" }
   ]
 }

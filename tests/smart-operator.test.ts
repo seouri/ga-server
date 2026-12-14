@@ -23,7 +23,7 @@ test('parseOperator rejects bad files and accepts the shipped one', () => {
   // the page loads relay.js and allow.json relative to its own address: a folder URL needs its trailing slash
   expect(() => parseOperator(op({ relay: 'https://a.example/relay' }))).toThrow(/relay/);
   expect(parseOperator(op({ relay: 'https://a.example/relay/index.html' })).relay).toBe('https://a.example/relay/index.html');
-  expect(loadDefaultOperator().registrations).toHaveLength(2);
+  expect(loadDefaultOperator().registrations).toHaveLength(3);
 });
 
 test('chosenRegistration: pinned operator, else own app, else shipped default', () => {
@@ -109,4 +109,8 @@ test("a person's own app.json is an Epic registration unless it names its vendor
   writeApp(dir, { clientId: 'own-oracle', vendor: 'oracle' });
   expect(chosenRegistration(dir, 'oracle', 'sandbox')).toEqual({ kind: 'own', clientId: 'own-oracle' });
   expect(chosenRegistration(dir, 'epic', 'production')).toMatchObject({ kind: 'operator' });
+});
+
+test('the shipped operator has the Oracle Health sandbox registration (public, refresh token)', () => {
+  expect(loadDefaultOperator().registrations.find((r) => r.vendor === 'oracle' && r.environment === 'sandbox')).toEqual({ vendor: 'oracle', environment: 'sandbox', clientId: '1d773079-e620-4250-adba-93df4ba99bbb' });
 });

@@ -122,7 +122,7 @@ Production Epic accepts only `https` redirects, so GA receives the login callbac
    If you earlier added a separate `/callback` route to port 8765, turn it off, e.g. `tailscale funnel --set-path /callback off`.
 
 3. In the Epic app, **Add Another URI**: `https` + `<machine>.<tailnet>.ts.net/callback`. Keep the `http://localhost:8765/callback` one for the sandbox.
-4. Connect with it once; GA remembers it (in `.ga/smart/app.json`) for later `ga connect` runs:
+4. Connect with it once; GA remembers it (in `.ga/smart/app.json`) for later `ga connect` runs. It is used for Epic hospitals only; other vendors use the operator (an app registered with another vendor names it in `app.json`, e.g. `"vendor": "oracle"`):
 
    ```sh
    ga connect <hospital FHIR base URL> --client-id <Client ID> --redirect-uri https://<machine>.<tailnet>.ts.net/callback

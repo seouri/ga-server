@@ -125,6 +125,11 @@ describe('clientFor', () => {
       expect((await clientFor(dir, listed)).client).toEqual({ kind: 'own', clientId: 'mine' });
       expect((await clientFor(dir, 'https://unlisted.example/R4')).client).toEqual({ kind: 'own', clientId: 'mine' }); // vendor unknown: own as before
       expect(f.mock.calls.map((c) => String(c[0]))).toEqual(['https://unlisted.example/R4/metadata']);
+      // an Epic app.json never stands in for Oracle: the shipped operator's Oracle registration does
+      expect(await clientFor(dir, 'https://fhir-myrecord.cerner.com/r4/ec2458f2-1e24-41c8-b71b-0e701af7583d')).toEqual({
+        client: { kind: 'operator', clientId: '1d773079-e620-4250-adba-93df4ba99bbb', operator: 'GA', dynamicRegistration: false },
+        relay: 'https://seouri.github.io/ga-server/relay/',
+      });
       writeApp(dir, { clientId: 'mine-oracle', vendor: 'oracle' });
       expect((await clientFor(dir, 'https://fhir-myrecord.cerner.com/r4/ec2458f2-1e24-41c8-b71b-0e701af7583d')).client).toEqual({ kind: 'own', clientId: 'mine-oracle' });
     } finally {
