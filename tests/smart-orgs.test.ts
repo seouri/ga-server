@@ -11,6 +11,10 @@ const ORGS: Org[] = [
 ];
 
 describe('findOrgs', () => {
+  it('finds an Oracle Health organization by name, with its vendor', () => {
+    const both: Org[] = [...ORGS, { name: 'Prairie Regional Medical Center', state: 'KS', vendor: 'oracle', fhirBase: 'https://fhir-myrecord.cerner.com/r4/t-prairie' }];
+    expect(findOrgs('prairie regional', both)).toEqual([both.at(-1)]);
+  });
   it('matches every word, ignoring case, accents, apostrophes and punctuation', () => {
     expect(findOrgs('st agnes childrens', ORGS).map((o) => o.state)).toEqual(['TX']);
     expect(findOrgs('LAKE AND RIVER', ORGS).map((o) => o.state)).toEqual(['MN']);
@@ -44,29 +48,32 @@ describe('resolveFhirBase', () => {
     expect(resolveFhirBase('agnes', [{ fhirBase: 'https://fhir.sa.example/other/api/FHIR/R4' }], ORGS).name).toBe("St. Agnès Children's Hospital");
   });
   it('several addresses: lists them and asks for a narrower name or the address', () => {
-    expect(() => resolveFhirBase('river', [], ORGS)).toThrow(/2 Epic organizations match "river".*Lake & River Medical \(MN\): https:\/\/fhir\.lr\.example.*River Medical Group \(WI\)/s);
+    expect(() => resolveFhirBase('river', [], ORGS)).toThrow(/2 organizations match "river".*Lake & River Medical \(MN\): https:\/\/fhir\.lr\.example.*River Medical Group \(WI\)/s);
   });
   it('an empty or punctuation-only name is refused, not matched to every organization', () => {
     expect(() => resolveFhirBase('  ', [], ORGS)).toThrow(/organization name or FHIR address/);
     expect(() => resolveFhirBase('--', [], ORGS)).toThrow(/organization name or FHIR address/);
   });
   it('no match says where the address can be found', () => {
-    expect(() => resolveFhirBase('nowhere', [], ORGS)).toThrow(/no Epic organization matches "nowhere".*open\.epic\.com/s);
+    expect(() => resolveFhirBase('nowhere', [], ORGS)).toThrow(/no organization matches "nowhere": try another part of its name, or give its FHIR address/);
   });
 });
 
-it('the shipped list has Epic organizations with R4 https addresses', () => {
+it('the shipped list has Epic and Oracle Health organizations with R4 https addresses', () => {
   const orgs = loadOrgs();
-  expect(orgs.length).toBeGreaterThan(1000);
-  expect(orgs.every((o) => o.name && /^https:\/\/.+\/R4$/i.test(o.fhirBase))).toBe(true);
+  expect(orgs.filter((o) => o.vendor === 'epic').length).toBeGreaterThan(500);
+  expect(orgs.filter((o) => o.vendor === 'oracle').length).toBeGreaterThan(500);
+  expect(orgs.filter((o) => o.vendor === 'epic').every((o) => o.name && /^https:\/\/.+\/R4$/i.test(o.fhirBase))).toBe(true);
+  expect(orgs.filter((o) => o.vendor === 'oracle').every((o) => o.name && /^https:\/\/fhir-myrecord\.cerner\.com\/r4\/[^/]+$/.test(o.fhirBase))).toBe(true);
   // one spelling per address: an address Epic lists in two letter cases is one portal, so it is written one way
   const spellings = new Map<string, Set<string>>();
   for (const o of orgs) spellings.set(o.fhirBase.toLowerCase(), (spellings.get(o.fhirBase.toLowerCase()) ?? new Set()).add(o.fhirBase));
   expect([...spellings.values()].filter((s) => s.size > 1)).toEqual([]);
-  // every organization can be connected by typing its name, except names (as the search reads them) Epic gives to several portals
+  // every organization can be connected by typing its name, except names (as the search reads them) given to several portals:
+  // an organization on both Epic and Oracle Health, or on several Oracle tenants
   const same = (a: string, b: string) => norm(a) === norm(b);
   const shared = new Set(orgs.filter((o) => orgs.some((x) => same(x.name, o.name) && x.fhirBase !== o.fhirBase)).map((o) => o.name));
-  expect(shared.size).toBeLessThan(30);
+  expect(shared.size).toBeLessThan(150);
   expect(orgs.filter((o) => !shared.has(o.name) && resolveFhirBase(o.name, [], orgs).fhirBase !== o.fhirBase)).toEqual([]);
 });
 
@@ -98,7 +105,7 @@ describe('vendorOf, environmentOf', () => {
     expect(environmentOf('https://fhir-myrecord.cerner.com/r4/abc')).toBe('production');
   });
   it('every shipped directory entry names its vendor', () => {
-    expect(loadOrgs().every((o) => o.vendor === 'epic')).toBe(true);
+    expect(loadOrgs().every((o) => o.vendor === 'epic' || o.vendor === 'oracle')).toBe(true);
   });
 });
 

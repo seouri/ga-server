@@ -61,6 +61,12 @@ describe('keyFor', () => {
     const hash = createHash('sha256').update('https://fhir.shared.example/B/api/FHIR/R4').digest('hex').slice(0, 8);
     expect(keyFor('https://fhir.shared.example/B/api/FHIR/R4/', [a])).toBe(`fhir-shared-example-${hash}`);
   });
+  it('two Oracle Health hospitals, one shared host: two keys', () => {
+    const first = { key: 'fhir-myrecord-cerner-com', name: 'A', fhirBase: 'https://fhir-myrecord.cerner.com/r4/tenant-a' };
+    const second = keyFor('https://fhir-myrecord.cerner.com/r4/tenant-b', [first]);
+    expect(second).not.toBe(first.key);
+    expect(second).toMatch(/^fhir-myrecord-cerner-com-[0-9a-f]{8}$/);
+  });
 });
 
 describe('connect', () => {

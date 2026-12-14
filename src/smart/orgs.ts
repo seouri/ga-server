@@ -1,4 +1,4 @@
-// Find an Epic organization's FHIR base by name, in Epic's public list (config/endpoints.json; rebuild: node scripts/epic-endpoints.ts).
+// Find an organization's FHIR base by name, in the vendors' public lists (config/endpoints.json: Epic and Oracle Health; rebuild: node scripts/endpoints.ts).
 // The search runs here: the name typed never leaves the computer.
 import { readFileSync } from 'node:fs';
 import { GaError } from '../config.ts';
@@ -26,7 +26,7 @@ export function findOrgs(query: string, orgs: Org[] = loadOrgs()): Org[] {
 }
 
 // An https address passes through; otherwise the FHIR base of the organization the name leads to: an exact name, else every
-// organization holding the words, on one address. Epic's name labels a new source only: a source already saved keeps its name.
+// organization holding the words, on one address. The list's name labels a new source only: a source already saved keeps its name.
 export function resolveFhirBase(arg: string, saved: { fhirBase: string }[], orgs?: Org[]): { fhirBase: string; name?: string } {
   if (/^https?:\/\//i.test(arg)) return { fhirBase: arg };
   if (!norm(arg)) throw new GaError('give an organization name or FHIR address');
@@ -39,11 +39,11 @@ export function resolveFhirBase(arg: string, saved: { fhirBase: string }[], orgs
     return { fhirBase, ...(name && { name }) };
   }
   if (!hits.length) {
-    throw new GaError(`no Epic organization matches "${arg}": try another part of its name, or give its FHIR address (open.epic.com/MyApps/Endpoints, R4)`);
+    throw new GaError(`no organization matches "${arg}": try another part of its name, or give its FHIR address`);
   }
   const list = hits.slice(0, SHOWN).map((o) => `  ${o.name}${o.state ? ` (${o.state})` : ''}: ${o.fhirBase}`);
   throw new GaError(
-    `${hits.length} Epic organizations match "${arg}"; give more of the name, or its address:\n${list.join('\n')}${hits.length > SHOWN ? `\n  ... and ${hits.length - SHOWN} more` : ''}`,
+    `${hits.length} organizations match "${arg}"; give more of the name, or its address:\n${list.join('\n')}${hits.length > SHOWN ? `\n  ... and ${hits.length - SHOWN} more` : ''}`,
   );
 }
 

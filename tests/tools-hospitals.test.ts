@@ -80,7 +80,7 @@ describe('hospital tools', () => {
   });
   it('connect finds the address by organization name, and lists several matches for the user to choose', async () => {
     const orgs = loadOrgs();
-    const one = orgs.find((o) => orgs.filter((x) => x.name === o.name).length === 1 && findOrgs(o.name, orgs)[0] === o)!;
+    const one = orgs.find((o) => o.vendor === 'epic' && orgs.filter((x) => x.name === o.name).length === 1 && findOrgs(o.name, orgs)[0] === o)!; // the test's app.json is an Epic app
     const started: string[] = [];
     const names: (string | undefined)[] = [];
     const t = await setup({ clientId: 'c', redirectUri: 'https://x.example/callback' }, async (_d: string, base: string, _c: string, _r: string, name?: string) => {
@@ -97,7 +97,7 @@ describe('hospital tools', () => {
     expect(names).toEqual([one.name, 'Mine', undefined]);
     const many = await t.call('hospital_connect', { organization: 'health' });
     expect(many.isError).toBe(true);
-    expect(many.msg).toMatch(/Epic organizations match "health"/);
+    expect(many.msg).toMatch(/organizations match "health"/);
     expect((await t.call('hospital_connect', {})).isError).toBe(true);
     expect(started).toHaveLength(3);
   });
