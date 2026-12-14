@@ -10,6 +10,7 @@ import { binaryId, importResources, type ImportReport } from '../engine.ts';
 import { IMPORT_BUSY, takeLock, withImportLock } from '../lock.ts';
 import { accessToken, type Tokens } from './auth.ts';
 import { attachmentsOf, type Deferral, fetchAll, mapForGa, type PendingBinary } from './fetch.ts';
+import { oracleHosted } from './orgs.ts';
 import { loadSecret, readJson, readSources, type SourceRec, writeAtomic } from './store.ts';
 
 export type SyncResult = {
@@ -211,7 +212,11 @@ async function runSync(client: MedplumClient, dir: string, src: SourceRec, patie
     } catch {
       // unreadable: start counting again
     }
-    const fetched = await fetchAll(src.fhirBase, () => accessToken(dir, src), patient, dryRun ? undefined : src.enabledTypes, { deferrals, now: new Date(at) });
+    const fetched = await fetchAll(src.fhirBase, () => accessToken(dir, src), patient, dryRun ? undefined : src.enabledTypes, {
+      deferrals,
+      now: new Date(at),
+      pageSize: oracleHosted(src.fhirBase) ? 100 : undefined, // Oracle pages 10 by default; it honours 100
+    });
     // A list the currency rule reads, refused (e.g. 403: not selected at login): a success would make every record of it read
     // "may have been stopped". 400 is Epic's answer for a category it never supports (a category search, Type:category), never
     // for a whole list. Fail before importing anything.

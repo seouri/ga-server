@@ -129,6 +129,20 @@ describe('fetchAll', () => {
     }
   });
 
+  // Oracle pages 10 records by default; a first sync of thousands of notes took over 40 minutes in its sandbox.
+  it('pageSize asks every list search for that many per page', async () => {
+    const m2 = await startMock({ clientId: 'synthetic-client', jwks: { keys: [] } });
+    const { requests } = serveFixtures(m2);
+    try {
+      await fetchAll(m2.fhirBase, m2.grant(), P, ['Encounter', 'Observation'], { pageSize: 100 });
+      const searches = requests.filter((u) => /\/fhir\/(Encounter|Observation)\?/.test(u));
+      expect(searches.length).toBeGreaterThan(1);
+      for (const u of searches) expect(new URL(u, m2.fhirBase).searchParams.get('_count')).toBe('100');
+    } finally {
+      await m2.close();
+    }
+  });
+
   it('asks for the token before each request, so a sync longer than one token (Oracle: 570 s) keeps going', async () => {
     let calls = 0;
     const got = await fetchAll(m.fhirBase, async () => (calls++, m.grant()), P, ['Encounter', 'Observation']);

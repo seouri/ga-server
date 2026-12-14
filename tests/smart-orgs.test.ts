@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { findOrgs, loadOrgs, norm, resolveFhirBase } from '../src/smart/orgs.ts';
+import { findOrgs, loadOrgs, norm, resolveFhirBase, oracleHosted } from '../src/smart/orgs.ts';
 import type { Org } from '../src/smart/orgs.ts';
 
 const ORGS: Org[] = [
@@ -137,4 +137,10 @@ describe('clientFor', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+it('oracleHosted: every Oracle Health patient endpoint shares one host (sync asks it for 100 records a page)', () => {
+  expect(oracleHosted('https://fhir-myrecord.cerner.com/r4/ec2458f2-1e24-41c8-b71b-0e701af7583d')).toBe(true);
+  expect(oracleHosted('https://FHIR-MYRECORD.cerner.com/r4/x/')).toBe(true);
+  expect(oracleHosted('https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4')).toBe(false);
 });

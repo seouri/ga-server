@@ -46,7 +46,8 @@ export async function fetchAll(
   token: string | (() => Promise<string>), // a getter: asked before each request, so a long sync outlives one access token
   patient: string,
   types?: string[],
-  { deferrals = {}, now = new Date() }: { deferrals?: Record<string, Deferral | number>; now?: Date } = {},
+  // pageSize: _count on each list search (next links are followed as the server gives them).
+  { deferrals = {}, now = new Date(), pageSize }: { deferrals?: Record<string, Deferral | number>; now?: Date; pageSize?: number } = {},
 ): Promise<{ resources: Resource[]; byType: Record<string, number>; skipped: Record<string, string>; deferred: string[]; deferrals: Record<string, Deferral> }> {
   const base = normBase(fhirBase);
   const skipped: Record<string, string> = {};
@@ -111,7 +112,7 @@ export async function fetchAll(
   add(await parse<Resource>(pr, 'Patient'));
 
   for (const type of new Set(offered)) {
-    const q = `${base}/${type}?patient=${encodeURIComponent(patient)}`;
+    const q = `${base}/${type}?patient=${encodeURIComponent(patient)}${pageSize ? `&_count=${pageSize}` : ''}`;
     for (const cat of CATEGORIES[type] ?? [undefined]) {
       const what = cat ? `${type}:${cat}` : type;
       const res = await search(cat ? `${q}&category=${cat}` : q, what);
