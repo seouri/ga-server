@@ -244,6 +244,34 @@ export function sameValue(a: Observation, b: Observation): boolean {
   return numeric(a) && numeric(b) && sameNumbers(a, b);
 }
 
+// The automatic merge rule (docs/superpowers/specs/2026-12-15-merge-duplicates-design.md): one lab result sent by two hospital feeds,
+// one with the collection time, the other with the result time. Only numbers merge; the caller requires exactly one such candidate.
+const lab = (r: Resource) => r.resourceType === 'Observation' && !!(r as Observation).category?.some((c) => c.coding?.some((x) => x.code === 'laboratory'));
+const hospitalFeeds = (r: R) => new Set(idList(r).map((i) => i.system ?? '').filter((s) => /^urn:ga-server:id:(smart|ehi):/.test(s) || s === 'urn:ga-server:id:ccda'));
+const sourceCodes = (o: Observation) => (stripConcept(o).code?.coding ?? []).filter((c) => c.code).map((c) => `${c.system ?? ''}|${c.code}`);
+const sameNumber = (a: Observation, b: Observation) => typeof a.valueQuantity?.value === 'number' && a.valueQuantity.value === b.valueQuantity?.value && a.valueQuantity.unit === b.valueQuantity.unit;
+const labDay = (a: Observation, b: Observation) => {
+  const [x, y] = [effective(a), effective(b)];
+  return !!x && !!y && sameDay(x, y) && sameDay(y, x); // read in either record's offset
+};
+export function sameLabResult(a: Resource, b: Resource): boolean {
+  if (!lab(a) || !lab(b)) return false;
+  const [oa, ob] = [a as Observation, b as Observation];
+  const fa = hospitalFeeds(a as R);
+  const fb = hospitalFeeds(b as R);
+  const appleReading = (r: R) => isApple(r) && !idList(r).some((i) => i.system?.startsWith('urn:ga-server:id:smart:'));
+  return [a, b].every((r) => !shielded(r) && !hasTag(r, 'writer-agent') && !appleReading(r as R)) &&
+    fa.size > 0 && fb.size > 0 && ![...fa].some((s) => fb.has(s)) &&
+    sourceCodes(oa).some((c) => sourceCodes(ob).includes(c)) && sameNumber(oa, ob) && labDay(oa, ob);
+}
+// A merged lab result keeps its earlier (collection) time on every later import of either source, so the shown time never flips.
+export function keepEarlierTime<T extends Resource>(stored: Resource, next: T): T {
+  const [s, n] = [stored as Observation, next as unknown as Observation];
+  const timed = (v?: string) => !!v && v.length > 10;
+  if (!lab(stored) || !lab(next) || !timed(s.effectiveDateTime) || !timed(n.effectiveDateTime) || !sameNumber(s, n) || !labDay(s, n)) return next;
+  return Date.parse(n.effectiveDateTime!) > Date.parse(s.effectiveDateTime!) ? { ...next, effectiveDateTime: s.effectiveDateTime } : next;
+}
+
 // Copies of one record from the in-process converter: a visit (one Encounter per visit id), or an id-less record keyed by its
 // content (references aside, so a second copy may link elsewhere: a collection procedure reporting in two panels). The stored
 // record and the incoming copy merge field by field, whatever their dates: a field only one holds is kept, arrays are unioned (equal elements once), and where both hold a
@@ -612,7 +640,7 @@ export async function importResources(
         // Another source's visit keeps its values only while that source wrote it last: a C-CDA body on an EHI visit (src-ccda tag)
         // takes the new document's values.
         const theirs = idList(existing as R).some((i) => i.system?.startsWith('urn:ga-server:id:') && i.system !== 'urn:ga-server:id:ccda') && !hasTag(existing as R, 'src-ccda');
-        const merged = mergeCopies(existing as R, coded, theirs);
+        const merged = keepEarlierTime(existing as R, mergeCopies(existing as R, coded, theirs));
         const body = (x: R) => JSON.stringify({ ...x, id: undefined, meta: undefined, extension: undefined, identifier: undefined }, sorted);
         const have = new Set(idList(existing as R).map(idKey));
         const ids = idList(incoming).some((i) => !have.has(idKey(i)));
@@ -626,7 +654,7 @@ export async function importResources(
         }
       } else if (existing) {
         target = existing;
-        const filled = fillFrom(existing, coded, source);
+        const filled = keepEarlierTime(existing, fillFrom(existing, coded, source));
         const d = decide(existing, filled);
         // A FHIR export copy that decides skip (same or older source date) but carries notes the record lacks (the annotation
         // copy): only the notes are added; the stored body, extensions and source date stay.
@@ -670,21 +698,26 @@ export async function importResources(
         // Spec §5: only an exact effective time merges; a day-only match is a possible duplicate.
         // Instants when both carry a time (offsets may differ); a date-only value matches only the same date-only value.
         const exact = (a = '', b = '') => (a.length > 10 && b.length > 10 ? Date.parse(a) === Date.parse(b) : a === b); // NaN never equals
-        const same = contentMatches.find((m) => sameValue(m, incoming as Observation) && exact(effective(m), effective(incoming as Observation))) as R | undefined;
+        // Else one lab result from another hospital feed, same number and day: linked, never when two qualify.
+        const labs = contentMatches.filter((m) => sameLabResult(m, coded));
+        const same = (contentMatches.find((m) => sameValue(m, incoming as Observation) && exact(effective(m), effective(incoming as Observation))) ??
+          (labs.length === 1 ? labs[0] : undefined)) as R | undefined;
         if (same) {
           target = same;
-          const filled = fillFrom(same, coded, source);
+          const filled = keepEarlierTime(same, fillFrom(same, coded, source));
+          // The stored body, where it stays, takes the incoming earlier time.
+          const earlier = keepEarlierTime(coded, same);
           const d = decide(same, filled);
           // conflict: equal value already recorded by the agent; don't attach an importer identifier (it would conflict on every re-import).
           // A stored Apple clinical copy (hospital identifier or another src- tag) is another source's record, though it carries the APPLE id too.
           const appleOntoOther = fromApple && (!isApple(same) || idList(same).some((i) => i.system?.startsWith('urn:ga-server:id:smart:')) || srcTags(same).some((c) => c !== 'src-apple-health'));
           const otherOntoApple = !fromApple && isApple(same) && (!hasNonApple(same) || hospitalOntoApple(same)) && !agentOrShielded(same); // hospital body beats an Apple one
           if (d === 'conflict') report.skipped++;
-          else if (fillOnly(same)) await fillOnto(same);
+          else if (fillOnly(same)) await fillOnto(earlier);
           else {
             // Different writers (hospital record vs PDF extraction): keep the existing body, only record the second source.
             if (otherOntoApple || (d === 'update' && !appleOntoOther && hasTag(same, 'writer-agent') === hasTag(incoming, 'writer-agent'))) target = await unionUpdate(client, same, filled);
-            else await keep({ ...same, identifier: [...(same.identifier ?? []), ident] }, true);
+            else await keep({ ...earlier, identifier: [...(same.identifier ?? []), ident] }, true);
             report.merged++;
           }
         } else if (matches.length) {

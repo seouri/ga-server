@@ -2,8 +2,8 @@ import { expect, test, vi } from 'vitest';
 import type { MedicationStatement, Observation, Resource } from '@medplum/fhirtypes';
 import { MedplumClient } from '@medplum/core';
 import { badRequest, OperationOutcomeError, serverError, validationError } from '@medplum/core';
-import { decide, fillFrom, importResources, sameValue } from '../src/engine.ts';
-import { ARRIVED, stableIdentifier, stamp, type SourceInfo } from '../src/identity.ts';
+import { decide, fillFrom, importResources, sameLabResult, sameValue } from '../src/engine.ts';
+import { APPLE, ARRIVED, stableIdentifier, stamp, type SourceInfo } from '../src/identity.ts';
 import { onStore } from './temp-store.ts';
 
 const src = (date: string, writer: SourceInfo['writer'] = 'importer'): SourceInfo => ({ kind: 'ccda', file: 'a.xml', date, writer });
@@ -305,6 +305,81 @@ test('same-day checks compare instants: one draw written in two offsets merges; 
   expect((await run(lab('srv-3', '2024-03-02T15:00:00Z'))).report).toMatchObject({ created: 1, possibleDuplicates: 0 }); // next local day
   // A date-only value is a day, not midnight UTC: a possible duplicate, never an exact merge.
   expect((await run(lab('srv-4', '2024-03-01T00:00:00Z'), lab('o2', '2024-03-01'))).report).toMatchObject({ merged: 0, possibleDuplicates: 1 });
+});
+
+// Two hospital feeds of one lab result: one gives the collection time, the other the result time, hours later.
+const PORTAL = { system: 'urn:ga-server:id:smart:h1', value: 'Observation/x' };
+const EHI_LAB = { system: 'urn:ga-server:id:ehi:h1', value: 'ORDER_RESULTS|1' };
+const CCDA_LAB = (value: string) => ({ system: 'urn:ga-server:id:ccda', value });
+const labObs = (id: string | undefined, at: string, value: number | string, ids: { system: string; value: string }[], tags: string[] = ['writer-importer'], date = '2026-11-04T00:00:00Z') => ({
+  resourceType: 'Observation', id, status: 'final', subject: { reference: 'Patient/p' }, identifier: ids,
+  category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'laboratory' }] }],
+  code: { coding: [{ system: 'http://loinc.org', code: '2093-3' }] }, effectiveDateTime: at,
+  ...(typeof value === 'number' ? { valueQuantity: { value, unit: 'mg/dL' } } : { valueString: value }),
+  meta: { tag: tags.map((code) => ({ system: 'urn:ga-server:tag', code })) },
+  extension: [{ url: 'urn:ga-server:ext:source-date', valueDateTime: date }],
+}) as Resource;
+const portal = (date = '2026-11-05T00:00:00Z'): SourceInfo => ({ kind: 'smart', file: 'https://h1.example/fhir', date, writer: 'importer' });
+const runLab = async (stored: Resource[], incoming: Resource, source: SourceInfo, byStable?: Resource) => {
+  const writes: Resource[] = [];
+  const client = {
+    searchResourcePages: async function* () {},
+    readResource: async () => ({ resourceType: 'Patient', id: 'p', identifier: [] }),
+    searchOne: async () => byStable,
+    searchResources: async (type: string) => (type === 'Observation' ? stored : []),
+    updateResource: async (r: Resource) => (writes.push(r), r),
+    createResource: async (r: Resource) => (writes.push(r), { ...r, id: 'new' }),
+  } as unknown as MedplumClient;
+  return { report: await importResources(client, [incoming], source, 'p', 'h'), writes };
+};
+
+test('a lab from another hospital feed with the same number on the same day links, keeping the earlier time', async () => {
+  // Portal newer (update), older (link only), and a fill-only portal copy onto the EHI record.
+  for (const [date, fillOnly] of [['2026-11-05T00:00:00Z', false], ['2026-11-03T00:00:00Z', false], ['2026-11-05T00:00:00Z', true]] as const) {
+    const source = { ...portal(date), ...(fillOnly && { fillOnly: () => true }) };
+    const { report, writes } = await runLab([labObs('srv-1', '2026-11-03T17:05:03Z', 268, [EHI_LAB])], labObs(undefined, '2026-11-03T13:58:00Z', 268, [PORTAL], []), source);
+    expect(report, date).toMatchObject({ merged: 1, created: 0, possibleDuplicates: 0 });
+    const w = writes.at(-1) as Observation;
+    expect(w.id, date).toBe('srv-1');
+    expect(w.effectiveDateTime, date).toBe('2026-11-03T13:58:00Z');
+    expect(w.identifier?.map((i) => i.system).sort(), date).toEqual([EHI_LAB.system, PORTAL.system].sort());
+  }
+});
+
+test('same feed, a text result, an agent copy or an Apple reading still flag', async () => {
+  const ccda = src('2026-11-05');
+  // An Apple reading is never a day-level duplicate of a hospital record: created beside it, as before, never merged.
+  expect((await runLab([labObs('srv-1', '2026-11-03T17:05:03Z', 268, [{ system: APPLE, value: 'a1' }])], labObs(undefined, '2026-11-03T13:58:00Z', 268, [PORTAL], []), portal())).report)
+    .toMatchObject({ created: 1, merged: 0 });
+  for (const [what, stored, incoming, source] of [
+    ['same feed', labObs('srv-1', '2026-11-03T17:05:03Z', 268, [CCDA_LAB('a')]), labObs(undefined, '2026-11-03T13:58:00Z', 268, []), ccda],
+    ['text', labObs('srv-1', '2026-11-03T17:05:03Z', 'Negative', [EHI_LAB]), labObs(undefined, '2026-11-03T13:58:00Z', 'Negative', [PORTAL], []), portal()],
+    ['agent', labObs('srv-1', '2026-11-03T17:05:03Z', 268, [{ system: 'urn:ga-server:id:pdf', value: 'p1' }], ['writer-agent']), labObs(undefined, '2026-11-03T13:58:00Z', 268, [PORTAL], []), portal()],
+  ] as const) {
+    expect((await runLab([stored], incoming, source)).report, what).toMatchObject({ possibleDuplicates: 1, merged: 0 });
+  }
+});
+
+test('two candidates still flag', async () => {
+  const stored = [labObs('srv-1', '2026-11-03T17:05:03Z', 268, [EHI_LAB]), labObs('srv-2', '2026-11-03T18:00:00Z', 268, [CCDA_LAB('a')])];
+  expect((await runLab(stored, labObs(undefined, '2026-11-03T13:58:00Z', 268, [PORTAL], []), portal())).report).toMatchObject({ possibleDuplicates: 1, merged: 0 });
+});
+
+test('a later sync keeps the earlier time', async () => {
+  const merged = labObs('srv-1', '2026-11-03T13:58:00Z', 268, [EHI_LAB, PORTAL], ['writer-importer'], '2026-11-04T00:00:00Z');
+  const ehi: SourceInfo = { kind: 'ehi', file: 'ehi', date: '2026-11-10T00:00:00Z', writer: 'importer' };
+  const { report, writes } = await runLab([merged], labObs(undefined, '2026-11-03T17:05:03Z', 268, [EHI_LAB], []), ehi, merged);
+  expect(report).toMatchObject({ skipped: 1, updated: 0 });
+  expect(writes.filter((w) => w.resourceType === 'Observation' && (w as Observation).effectiveDateTime !== '2026-11-03T13:58:00Z')).toEqual([]);
+});
+
+test('sameLabResult', () => {
+  const a = labObs('srv-1', '2026-11-03T17:05:03Z', 268, [EHI_LAB]);
+  const b = labObs(undefined, '2026-11-03T13:58:00Z', 268, [PORTAL]);
+  expect(sameLabResult(a, b)).toBe(true);
+  expect(sameLabResult(a, { ...b, valueQuantity: { value: 268, unit: 'mmol/L' } } as Resource)).toBe(false);
+  expect(sameLabResult(a, { ...b, effectiveDateTime: '2026-11-04T13:58:00Z' } as Resource)).toBe(false);
+  expect(sameLabResult(a, { ...b, category: [{ coding: [{ code: 'vital-signs' }] }] } as Resource)).toBe(false);
 });
 
 test('only a C-CDA import also looks for a patientless record by its stable identifier', async () => {

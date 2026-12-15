@@ -395,3 +395,12 @@ After importing, compare the two servers: record counts by type, `health_summary
 - **What to do**: verify with a word that occurs only in the new record and confirm the returned row is that record (its date and kind), not merely that rows came back.
 - **Status**: worked around (procedure). Open in code: an unknown parameter could be refused.
 
+
+### 27. One lab result twice from two feeds of one hospital, hours apart
+
+- **Provenance**: EHI export vs portal sync of one hospital (the same holds between any two hospital feeds: portal or FHIR export, EHI, C-CDA, Apple's clinical copies).
+- **Data type**: lab Observation with a numeric value.
+- **Symptom**: the same test and value twice on one day, hours apart, both flagged `possible-duplicate`; `lab_results` shows two rows.
+- **Cause**: the portal gives the collection time, the export the result time; the two copies carry different identifiers, and GA merged only on an exact time.
+- **What to do**: nothing at import: GA now links such a result to the stored one (`sameLabResult`, `src/engine.ts`: lab category, same code, same number and unit, same day, different hospital feeds, no agent-written, protected or Apple record, exactly one candidate) and keeps the earlier, collection time on every later import of either source. Pairs stored before this: `ga duplicates merge`. Text results ("Negative") and same-feed pairs stay flagged.
+- **Status**: fixed in code.
