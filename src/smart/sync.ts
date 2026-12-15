@@ -34,6 +34,10 @@ export const ENABLED_TYPES = `${X}enabled-types`;
 const PATIENT = `${X}patient`;
 const PENDING = 'urn:ga-server:pending-binary:';
 const STALE_MS = 48 * 3_600_000;
+// Whether a sign-in's granted scopes cover this type; unknown (no scope saved) counts as granted.
+const granted = (scope: string | undefined, type: string): boolean =>
+  !scope || scope.split(' ').some((s) => s.startsWith(`patient/${type}.`) || s.startsWith('patient/*.'));
+
 // The list searches the currency rule reads (current.ts, lists.ts), as fetchAll names them in skipped.
 const LISTS = new Set(['MedicationRequest', 'MedicationStatement', 'AllergyIntolerance', 'Condition:problem-list-item']);
 
@@ -248,13 +252,15 @@ async function runSync(client: MedplumClient, dir: string, src: SourceRec, patie
         // best effort: the import is done; losing the counts only restarts them
       }
     }
+    const scope = loadSecret<Tokens>(dir, src.key)?.scope;
     const ok: SyncResult = {
       source: src.key,
       status: pending ? 'pending' : 'active',
       report,
       perType: report.byType,
       fetched: fetched.byType,
-      skipped: fetched.skipped,
+      // A 403 on a type the sign-in was never granted is expected (Epic answers so for every type outside its scopes): left out.
+      skipped: Object.fromEntries(Object.entries(fetched.skipped).filter(([k, v]) => v !== 'HTTP 403' || granted(scope, k.split(':')[0]))),
       ...(dryRun && { dryRun: true }),
     };
     if (opts.dryRun) return ok; // an explicit --dry-run writes nothing at all

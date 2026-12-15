@@ -108,6 +108,17 @@ describe('syncSource', () => {
     expect(writes).toEqual([]);
   });
 
+  it('a dry run leaves out a refusal of a type the sign-in was never granted, and keeps one it was', async () => {
+    const { dir, src, client } = setup();
+    const save = (scope: string) => saveSecret(dir, src.key, { ...loadSecret<object>(dir, src.key)!, scope });
+    save('launch/patient patient/Observation.read'); // Epic answers 403 for a type outside the granted scopes: expected, not news
+    const hidden = await syncSource(client, dir, { ...src, enabledTypes: ['MedicationRequest'] }, 'p', { dryRun: true });
+    expect(hidden.skipped).not.toHaveProperty('MedicationRequest');
+    save('launch/patient patient/Observation.read patient/MedicationRequest.read');
+    const shown = await syncSource(client, dir, { ...src, enabledTypes: ['MedicationRequest'] }, 'p', { dryRun: true });
+    expect(shown.skipped).toMatchObject({ MedicationRequest: 'HTTP 403' });
+  });
+
   it('a failed sync keeps the enabled types of the last success', async () => {
     const { dir, src, client, writes } = setup({} as { clientId: string }); // no client id: fails before any fetch
     expect(await syncSource(client, dir, src, 'p')).toMatchObject({ status: 'error', error: 'no_client_id' });
