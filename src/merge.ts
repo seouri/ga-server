@@ -4,8 +4,8 @@
 import { getStatus, type MedplumClient, OperationOutcomeError } from '@medplum/core';
 import type { CodeableConcept, Extension, Identifier, Provenance, Resource } from '@medplum/fhirtypes';
 import { GaError } from './config.ts';
-import { DUP_OF, keepEarlierTime } from './engine.ts';
-import { ARRIVED, LAST_SEEN, SINGULAR_ID, SRC_DATE, TAG } from './identity.ts';
+import { agentOrShielded, DUP_OF, keepEarlierTime, mergeCopies } from './engine.ts';
+import { ARRIVED, LAST_SEEN, SINGULAR_ID, sorted, TAG } from './identity.ts';
 import { withImportLock } from './lock.ts';
 import { walkReferences } from './patient.ts';
 import { GA_STORE_TYPES } from './store-serve.ts';
@@ -14,13 +14,14 @@ export type MergeResult = { kept: string; dropped: string; repointed: string[] }
 type R = Resource & { identifier?: Identifier[]; extension?: Extension[] };
 
 const MERGED_RECORD = 'urn:ga-server:ext:merged-record';
+const KEPT_BEFORE = 'urn:ga-server:ext:merged-kept-before'; // the kept record as it was, when the merge changed it
 const MERGE = 'urn:ga-server:merge';
 // GA's own bookkeeping, the person, and records with a single identifier (they cannot hold both sources' ids).
 const NEVER = new Set(['Basic', 'Provenance', 'AuditEvent', 'Endpoint', 'ConceptMap', 'Binary', 'Patient', ...SINGULAR_ID]);
 
 const refOf = (r: Resource) => `${r.resourceType}/${r.id}`;
 const ext = (r: R, url: string) => r.extension?.find((e) => e.url === url);
-const when = (e?: Extension) => (e?.valueDateTime ? Date.parse(e.valueDateTime) : undefined);
+const when = (e?: Extension) => Date.parse(e?.valueDateTime ?? '');
 
 async function read(client: MedplumClient, ref: string): Promise<R> {
   const m = /^([A-Z][A-Za-z]+)\/([A-Za-z0-9.-]{1,64})$/.exec(ref);
@@ -45,25 +46,23 @@ export async function planMerge(client: MedplumClient, keep: string, drop: strin
   if (k.resourceType !== d.resourceType) throw new GaError(`two kinds of record cannot be merged: ${keep} and ${drop}`);
   if (k.id === d.id) throw new GaError(`the same record twice: ${keep}`);
   if (NEVER.has(k.resourceType)) throw new GaError(`${k.resourceType} records are never merged`);
-  // The newer source gives the body (ties: keep); top-level fields it lacks come from the other.
-  const dropNewer = !!when(ext(d, SRC_DATE)) && (!when(ext(k, SRC_DATE)) || when(ext(d, SRC_DATE))! > when(ext(k, SRC_DATE))!);
-  const [newer, other] = dropNewer ? [d, k] : [k, d];
+  // The engine's merge of two copies: field by field, arrays unioned, the newer source winning a leaf; a protected record
+  // (agent-written, person-edited, source-conflict) gives the values instead, as at import.
+  const body = (agentOrShielded(k) ? mergeCopies(k, d, true) : agentOrShielded(d) ? mergeCopies(d, k, true) : mergeCopies(k, d)) as R;
   const ids = new Map([...(k.identifier ?? []), ...(d.identifier ?? [])].map((i) => [`${i.system}|${i.value}`, i]));
-  // Extensions by url, the newer winning; GA's bookkeeping: newer source date, latest last-seen, keep's arrival, possible-duplicate links unioned.
-  const book = new Set([SRC_DATE, LAST_SEEN, ARRIVED, DUP_OF]);
-  const byUrl = new Map((other.extension ?? []).concat(newer.extension ?? []).filter((e) => !book.has(e.url)).map((e) => [e.url, e]));
-  const seen = [ext(k, LAST_SEEN), ext(d, LAST_SEEN)].filter((e) => e).sort((a, b) => when(b)! - when(a)!)[0];
+  // GA's bookkeeping over it: the latest last-seen, keep's arrival, possible-duplicate links unioned, tags unioned on keep's meta.
+  const seen = [ext(k, LAST_SEEN), ext(d, LAST_SEEN)].filter((e) => e).sort((a, b) => when(b) - when(a))[0];
   const dups = new Map([...(k.extension ?? []), ...(d.extension ?? [])].filter((e) => e.url === DUP_OF).map((e) => [e.valueReference?.reference, e]));
   const tags = new Map([...(k.meta?.tag ?? []), ...(d.meta?.tag ?? [])].map((t) => [`${t.system}|${t.code}`, t]));
   const merged = structuredClone({
-    ...other, ...newer, id: k.id,
+    ...body, id: k.id,
     identifier: [...ids.values()],
-    extension: [...byUrl.values(), ext(newer, SRC_DATE), seen, ext(k, ARRIVED), ...dups.values()].filter((e): e is Extension => !!e),
+    extension: [...(body.extension ?? []).filter((e) => e.url !== LAST_SEEN), seen, ext(k, ARRIVED), ...dups.values()].filter((e): e is Extension => !!e),
     meta: { ...k.meta, tag: [...tags.values()] },
   }) as R;
   unflag(merged, new Set([keep, drop]));
   walkReferences(merged, (r) => (r === drop ? keep : undefined));
-  return { keep: k, drop: d, merged: keepEarlierTime(other, merged) };
+  return { keep: k, drop: d, merged: keepEarlierTime(d, keepEarlierTime(k, merged)) };
 }
 
 // Every other stored record referring to `drop`, rewritten to `keep` (a possible-duplicate pointer to it is removed instead).
@@ -98,7 +97,8 @@ const logged = (p: Provenance) => {
 // Nothing is deleted until the kept record, every repointed record and the log are written.
 export async function mergeRecords(client: MedplumClient, keep: string, drop: string, by: string, opts: { lockDir?: string } = {}): Promise<MergeResult> {
   return withImportLock(async () => {
-    const { drop: d, merged } = await planMerge(client, keep, drop);
+    const { keep: k, drop: d, merged } = await planMerge(client, keep, drop);
+    const changed = JSON.stringify({ ...merged, meta: undefined }, sorted) !== JSON.stringify({ ...k, meta: undefined }, sorted);
     await client.updateResource(merged);
     const others = await repointed(client, keep, drop);
     for (const r of others) await client.updateResource(r);
@@ -108,7 +108,10 @@ export async function mergeRecords(client: MedplumClient, keep: string, drop: st
       await client.createResource<Provenance>({
         resourceType: 'Provenance', target: [{ reference: keep }], recorded: new Date().toISOString(),
         activity: { coding: [{ system: MERGE, code: 'merge' }] }, agent: [{ who: { display: by } }],
-        extension: [{ url: MERGED_RECORD, valueString: JSON.stringify(d) }],
+        extension: [
+          { url: MERGED_RECORD, valueString: JSON.stringify(d) },
+          ...(changed ? [{ url: KEPT_BEFORE, valueString: JSON.stringify(k) }] : []),
+        ],
       });
     }
     await client.deleteResource(d.resourceType, d.id as string);

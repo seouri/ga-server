@@ -75,10 +75,12 @@ test('writes a Provenance holding the deleted record, listed by mergeLog', async
   await onStore(async ({ client }) => {
     const { keep, drop } = await pair(client);
     const before = await read(client, ref(drop));
+    const keptBefore = await read(client, ref(keep));
     await mergeRecords(client, ref(keep), ref(drop), 'Claude', { lockDir: lockDir() });
     const [p, ...more] = await client.searchResources('Provenance', { target: ref(keep) }, { cache: 'no-cache' });
     expect(more).toEqual([]);
     expect(JSON.parse((p as Provenance).extension?.find((e) => e.url === 'urn:ga-server:ext:merged-record')?.valueString as string)).toEqual(before);
+    expect(JSON.parse((p as Provenance).extension?.find((e) => e.url === 'urn:ga-server:ext:merged-kept-before')?.valueString as string)).toEqual(keptBefore);
     expect(p.target).toEqual([{ reference: ref(keep) }]);
     const log = await mergeLog(client);
     expect(log).toEqual([{ date: p.recorded, kept: ref(keep), dropped: ref(drop), name: 'Cholesterol', by: 'Claude' }]);
@@ -129,4 +131,32 @@ test('a run stopped before the delete completes on the next run', async () => {
     expect(k.identifier?.map((i) => `${i.system}|${i.value}`).sort()).toEqual([`${EHI.system}|${EHI.value}`, `${PORTAL.system}|${PORTAL.value}`].sort());
     expect(await mergeLog(client)).toHaveLength(1);
   });
+});
+
+test('arrays of both copies are kept (notes)', async () => {
+  await onStore(async ({ client }) => {
+    const { keep, drop } = await pair(client);
+    await client.updateResource({ ...keep, note: [{ text: 'note one' }] } as Observation);
+    await client.updateResource({ ...drop, note: [{ text: 'note two' }] } as Observation);
+    await mergeRecords(client, ref(keep), ref(drop), 'ga-server-cli', { lockDir: lockDir() });
+    expect(((await read(client, ref(keep))) as Observation).note).toEqual([{ text: 'note one' }, { text: 'note two' }]);
+  });
+});
+
+test('a protected record gives the values, whichever side it is on', async () => {
+  for (const side of ['keep', 'drop'] as const) {
+    await onStore(async ({ client }) => {
+      const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+      // The agent's copy (a PDF value of 200) is the older one; the portal copy says 199.
+      const agent = { ...lab(pid, '2026-11-03T13:58:00Z', [{ system: 'urn:ga-server:id:pdf', value: 'p1' }], 'src-pdf', '2026-11-01T00:00:00Z'), valueQuantity: { value: 200, unit: 'mg/dL' } };
+      agent.meta = { tag: tag('writer-agent', 'src-pdf') };
+      const a = await client.createResource<Observation>(agent);
+      const h = await client.createResource(lab(pid, '2026-11-03T17:05:03Z', [PORTAL], 'src-smart', '2026-11-05T00:00:00Z'));
+      const [keep, drop] = side === 'keep' ? [a, h] : [h, a];
+      await mergeRecords(client, ref(keep), ref(drop), 'ga-server-cli', { lockDir: lockDir() });
+      const k = (await read(client, ref(keep))) as Observation;
+      expect(k.valueQuantity?.value, side).toBe(200);
+      expect(k.identifier?.length, side).toBe(2);
+    });
+  }
 });

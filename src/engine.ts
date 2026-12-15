@@ -64,6 +64,8 @@ const isValidationFailure = (e: unknown): e is OperationOutcomeError => {
 
 // Sticky protection: source-conflict (a newer source differed), or person-edited (set in the Medplum era on a record a person had edited; no longer set).
 const shielded = (r: Resource) => hasTag(r, 'source-conflict') || hasTag(r, 'person-edited');
+// The agent wrote this record (or it is protected): smart fill-only writes and merges leave its values alone (last-seen still advances).
+export const agentOrShielded = (r: Resource): boolean => shielded(r) || hasTag(r, 'writer-agent');
 const srcDate = (r: R) => r.extension?.find((e) => e.url === SRC_DATE)?.valueDateTime;
 const idKey = (i: Identifier) => `${i.system}|${i.value}`;
 const idList = (r: R): Identifier[] => [r.identifier ?? []].flat(); // singular on SINGULAR_ID types
@@ -402,8 +404,6 @@ export async function importResources(
   // Stamped at each create, not once per import: a whats_new markSeen during a long import must not hide its later records.
   const arrived = (): Extension => ({ url: ARRIVED, valueInstant: new Date().toISOString() });
   const { ordered, patientIdentifiers, keyOf, colliding } = batchKeys(resources, source, fileHash, patientId); // throws before any write
-  // The agent wrote this record (or it is protected): smart fill-only writes leave it alone (last-seen still advances).
-  const agentOrShielded = (r: Resource): boolean => shielded(r) || hasTag(r, 'writer-agent');
   // Writes a kept record when it changed or its last-seen is behind this import's seenAt (that extension only).
   const keep = async (r: R, changed: boolean): Promise<void> => {
     const { extension: ext = [], ...rest } = r;
