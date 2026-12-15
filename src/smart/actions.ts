@@ -22,7 +22,10 @@ const source = (dir: string, key: string): SourceRec => {
 export function checkTypes(types: string[] | 'all'): string[] {
   const all = Object.keys(COMPARTMENT);
   if (types === 'all') return all;
-  const list = types.map((t) => t.trim()).filter(Boolean);
+  const asked = types.map((t) => t.trim()).filter(Boolean);
+  // Medication is no list of its own (sync reads it from the prescriptions that reference it) but the sync summary counts it.
+  const list = asked.filter((t) => t !== 'Medication');
+  if (asked.length && !list.length) throw new GaError('Medication comes with MedicationRequest: enable MedicationRequest');
   const bad = list.filter((t) => !all.includes(t));
   if (bad.length || !list.length) throw new GaError(`unknown type: ${bad.join(',') || '(none)'}; known: ${all.join(',')}`);
   return list;
