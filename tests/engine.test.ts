@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import type { MedicationStatement, Observation, Resource } from '@medplum/fhirtypes';
+import type { MedicationStatement, Observation, Patient, Resource } from '@medplum/fhirtypes';
 import { MedplumClient } from '@medplum/core';
 import { badRequest, OperationOutcomeError, serverError, validationError } from '@medplum/core';
 import { decide, fillFrom, importResources, sameLabResult, sameValue } from '../src/engine.ts';
@@ -507,4 +507,20 @@ test('mergeCopies: a CodeableConcept is one value (the newer wins whole); a less
   }
   // A different day is not contained: the newer wins as before.
   expect((mergeCopies(a as never, { ...b, period: { start: '2022-01-02' } } as never) as unknown as { period: object }).period).toEqual({ start: '2022-01-02', end: '2022-01-01T10:00:00Z' });
+});
+
+test('a source name that differs only in format is no conflict; a different spelling is', async () => {
+  await onStore(async ({ client }) => {
+    const p = await client.createResource({ resourceType: 'Patient', name: [{ use: 'usual', family: 'Synthetic', given: ['Testa'] }, { use: 'nickname', family: 'Synthetic', given: ['Tess'] }] });
+    const sp = (name: Patient['name']): Resource => ({ resourceType: 'Patient', id: 'src-demo', name });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await importResources(client, [sp([{ use: 'official', text: 'Testa Synthetic', family: 'SYNTHETIC', given: ['Testa'] }])], src('2024-01-01'), p.id as string, 'h');
+      expect(err).not.toHaveBeenCalledWith('patient demographic conflict: name');
+      await importResources(client, [sp([{ use: 'official', family: 'Synthetic', given: ['Tessa'] }])], src('2024-01-01'), p.id as string, 'h');
+      expect(err).toHaveBeenCalledWith('patient demographic conflict: name');
+    } finally {
+      err.mockRestore();
+    }
+  });
 });

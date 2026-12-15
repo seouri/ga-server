@@ -1,5 +1,5 @@
 import { getStatus, type MedplumClient, OperationOutcomeError } from '@medplum/core';
-import type { Attachment, DiagnosticReport, DocumentReference, Extension, Identifier, Observation, Patient, Resource } from '@medplum/fhirtypes';
+import type { Attachment, DiagnosticReport, DocumentReference, Extension, HumanName, Identifier, Observation, Patient, Resource } from '@medplum/fhirtypes';
 import { addUnmapped, carryConcept, codeRecord, countUnmapped, gaCodings, learnable, onSource, sameConcept, stripConcept, type Unmapped } from './concept-apply.ts';
 import { loadMaps, type MapEntry, type Maps, upsertEntries } from './conceptmap.ts';
 import { GaError } from './config.ts';
@@ -66,6 +66,7 @@ const isValidationFailure = (e: unknown): e is OperationOutcomeError => {
 const shielded = (r: Resource) => hasTag(r, 'source-conflict') || hasTag(r, 'person-edited');
 // The agent wrote this record (or it is protected): smart fill-only writes and merges leave its values alone (last-seen still advances).
 export const agentOrShielded = (r: Resource): boolean => shielded(r) || hasTag(r, 'writer-agent');
+const nameKey = (n: HumanName) => ([...(n.given ?? []), n.family].filter(Boolean).join(' ') || n.text || '').toLowerCase().replace(/\s+/g, ' ').trim();
 const srcDate = (r: R) => r.extension?.find((e) => e.url === SRC_DATE)?.valueDateTime;
 const idKey = (i: Identifier) => `${i.system}|${i.value}`;
 const idList = (r: R): Identifier[] => [r.identifier ?? []].flat(); // singular on SINGULAR_ID types
@@ -427,14 +428,15 @@ export async function importResources(
     have.add(idKey(i));
     missing.push(i);
   }
-  // Demographics fill only what the GA Patient lacks; a differing source value is logged (field name only), never applied.
+  // Demographics fill only what the GA Patient lacks; a differing source value is logged (field name only), never applied. A name
+  // differs when the source has one GA lacks by given and family name: labels (official, usual), text and letter case are format.
   const next: Patient = { ...patient };
   for (const sp of resources.filter((r): r is Patient => r.resourceType === 'Patient')) {
     for (const f of ['birthDate', 'gender', 'name'] as const) {
       const v = sp[f];
       if (v === undefined || (Array.isArray(v) && !v.length)) continue;
       if (next[f] === undefined || (Array.isArray(next[f]) && !(next[f] as unknown[]).length)) Object.assign(next, { [f]: v });
-      else if (JSON.stringify(next[f]) !== JSON.stringify(v)) console.error(`patient demographic conflict: ${f}`);
+      else if (f === 'name' ? !(v as HumanName[]).every((n) => (next.name as HumanName[]).some((h) => nameKey(h) === nameKey(n))) : JSON.stringify(next[f]) !== JSON.stringify(v)) console.error(`patient demographic conflict: ${f}`);
     }
   }
   const filled = (['birthDate', 'gender', 'name'] as const).some((f) => next[f] !== patient[f]);
