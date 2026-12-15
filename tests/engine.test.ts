@@ -517,6 +517,9 @@ test('a source name that differs only in format is no conflict; a different spel
     try {
       await importResources(client, [sp([{ use: 'official', text: 'Testa Synthetic', family: 'SYNTHETIC', given: ['Testa'] }])], src('2024-01-01'), p.id as string, 'h');
       expect(err).not.toHaveBeenCalledWith('patient demographic conflict: name');
+      // A former name (marked old, or its period ended) and an empty entry are not compared.
+      await importResources(client, [sp([{ use: 'official', family: 'Synthetic', given: ['Testa'] }, { use: 'old', family: 'Formerly', given: ['Testa'] }, { family: 'Before', given: ['Testa'], period: { end: '2001-01-01' } }, {}])], src('2024-01-01'), p.id as string, 'h');
+      expect(err).not.toHaveBeenCalledWith('patient demographic conflict: name');
       await importResources(client, [sp([{ use: 'official', family: 'Synthetic', given: ['Tessa'] }])], src('2024-01-01'), p.id as string, 'h');
       expect(err).toHaveBeenCalledWith('patient demographic conflict: name');
     } finally {
