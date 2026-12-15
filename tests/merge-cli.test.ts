@@ -48,6 +48,7 @@ test('duplicates merge lists safe pairs without --yes and merges them with it', 
     expect(await run(client, ['duplicates', 'merge', '--yes'])).toEqual(['merged 1 pairs']);
     const left = (await client.searchResources('Observation', {}, { cache: 'no-cache' })).map(ref).sort();
     expect(left).toEqual([ref(a), ref(c), ref(d)].sort());
+    for (const r of [c, d]) expect((await client.readResource('Observation', r.id as string, { cache: 'no-cache' })).meta?.tag?.map((t) => t.code)).toContain('possible-duplicate');
     expect(await run(client, ['duplicates', 'merge'])).toEqual(['no pairs to merge']);
   });
 });
@@ -81,5 +82,35 @@ test('refuses unknown arguments with the usage line', async () => {
       await expect(run(client, argv)).rejects.toThrow(GaError);
     }
     await expect(run(client, ['merge'])).rejects.toThrow(/^usage: ga duplicates merge/);
+  });
+});
+
+test('a record without an arrival time is the one kept, whichever order they were stored in', async () => {
+  for (const withFirst of [true, false]) {
+    await onStore(async ({ client }) => {
+      const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+      const bare = lab(pid, '2026-11-03T17:05:03Z', EHI, 'src-ehi');
+      const dated = lab(pid, '2026-11-03T13:58:00Z', SMART, 'src-smart', '2026-11-05T00:00:00Z');
+      const [x, y] = await flagged(client, pid, withFirst ? bare : dated, withFirst ? dated : bare);
+      const [b, d] = withFirst ? [x, y] : [y, x];
+      expect((await run(client, ['duplicates', 'merge']))[0]).toContain(`keep ${ref(b)}  drop ${ref(d)}`);
+    });
+  }
+});
+
+test('a record with two matching partners is not merged', async () => {
+  await onStore(async ({ client }) => {
+    const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+    const [a, b, c] = [await client.createResource(lab(pid, '2026-11-03T17:05:03Z', EHI, 'src-ehi')), await client.createResource(lab(pid, '2026-11-03T13:58:00Z', SMART, 'src-smart')), await client.createResource(lab(pid, '2026-11-03T14:00:00Z', 'urn:ga-server:id:smart:h2', 'src-smart'))];
+    const link = (r: Observation, others: Observation[]) => client.updateResource<Observation>({
+      ...r, meta: { ...r.meta, tag: [...(r.meta?.tag ?? []), ...tag('possible-duplicate')] },
+      extension: [...(r.extension ?? []), ...others.map((o) => ({ url: DUP_OF, valueReference: { reference: ref(o) } }))],
+    });
+    await link(a, [b, c]);
+    await link(b, [a]);
+    await link(c, [a]);
+    expect(await run(client, ['duplicates', 'merge'])).toEqual(['no pairs to merge']);
+    expect(await run(client, ['duplicates', 'merge', '--yes'])).toEqual(['merged 0 pairs']);
+    expect(await client.searchResources('Observation', {}, { cache: 'no-cache' })).toHaveLength(3);
   });
 });

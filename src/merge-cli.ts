@@ -16,6 +16,7 @@ const date = (r: Resource) => (o(r).effectiveDateTime ?? '').slice(0, 10);
 const name = (r: Resource) => o(r).code?.text ?? o(r).code?.coding?.find((c) => c.display)?.display ?? '';
 const value = (r: Resource) => o(r).valueQuantity ? [o(r).valueQuantity?.value, o(r).valueQuantity?.unit].filter((x) => x !== undefined).join(' ') : (o(r).valueString ?? '');
 const source = (r: Resource) => (r.meta?.tag ?? []).filter((t) => t.code?.startsWith('src-')).map((t) => t.code).join(', ') || 'unknown source';
+const arrived = (r: Resource) => Date.parse(arrivedAt(r) ?? '') || 0;
 const partners = (r: Resource) => ((r as Resource & { extension?: Extension[] }).extension ?? []).filter((e) => e.url === DUP_OF).map((e) => e.valueReference?.reference ?? '');
 
 // Flagged pairs the automatic rule would merge: each once, only when each record's flagged partners hold no other match.
@@ -30,7 +31,7 @@ export async function safePairs(client: MedplumClient): Promise<Pair[]> {
     if (!p || more.length || matches(p).length !== 1 || seen.has(refOf(p))) continue;
     seen.add(refOf(r));
     // No arrival extension: stored before arrival tracking, so earliest.
-    const [keep, drop] = Date.parse(arrivedAt(p) ?? '') < Date.parse(arrivedAt(r) ?? '') ? [p, r] : [r, p];
+    const [keep, drop] = arrived(p) < arrived(r) ? [p, r] : [r, p];
     out.push({ keep: refOf(keep), drop: refOf(drop), date: date(keep), name: name(keep), value: value(keep) });
   }
   return out;
