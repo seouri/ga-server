@@ -4,7 +4,7 @@ import type { Extension, Identifier, Resource } from '@medplum/fhirtypes';
 import { GaError } from './config.ts';
 import { DUP_OF, sameLabResult } from './engine.ts';
 import { arrivedAt } from './identity.ts';
-import { date, mergeLog, mergeRecords, name, planMerge, source, value } from './merge.ts';
+import { date, mergeLog, mergePairs, mergeRecords, name, planMerge, source, value } from './merge.ts';
 
 const BY = 'ga-server-cli';
 const USAGE = 'usage: ga duplicates merge [--yes] | ga merge <Type/id> <Type/id> [--yes] | ga merge --log';
@@ -65,14 +65,8 @@ export async function mergeCommand(client: MedplumClient, argv: string[], out: (
       if (manual) out(`${manual} flagged pairs need a manual merge (ga merge)`);
       return;
     }
-    for (const [i, p] of pairs.entries()) {
-      try {
-        await mergeRecords(client, p.keep, p.drop, BY, opts);
-      } catch (e) {
-        out(`merged ${i} of ${pairs.length}; finish with: ga merge ${p.keep} ${p.drop} --yes`);
-        throw e;
-      }
-    }
+    const failed = (i: number) => out(`merged ${i} of ${pairs.length}; finish with: ga merge ${pairs[i].keep} ${pairs[i].drop} --yes`);
+    await mergePairs(client, pairs, BY, { ...opts, failed });
     out(`merged ${pairs.length} pairs`);
   } else if (args.length === 3 && args[0] === 'merge' && !args[1].startsWith('-') && !args[2].startsWith('-')) {
     const [, a, b] = args;

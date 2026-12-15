@@ -130,3 +130,17 @@ test('a bulk run stopped before a delete says how to finish, and the next run fi
     expect((await client.searchResources('Observation', {}, { cache: 'no-cache' })).map(ref)).toEqual([ref(a)]);
   });
 });
+
+test('a bulk run reads the store once for all pairs, and repoints every pair\'s references', async () => {
+  await onStore(async ({ client }) => {
+    const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+    const [a, b] = await flagged(client, pid, lab(pid, '2026-11-03T17:05:03Z', EHI, 'src-ehi', '2026-11-04T00:00:00Z'), lab(pid, '2026-11-03T13:58:00Z', SMART, 'src-smart', '2026-11-05T00:00:00Z'));
+    const [c, d] = await flagged(client, pid, lab(pid, '2026-10-03T17:00:00Z', EHI, 'src-ehi', '2026-11-04T00:00:00Z'), lab(pid, '2026-10-03T12:00:00Z', SMART, 'src-smart', '2026-11-05T00:00:00Z'));
+    const report = await client.createResource({ resourceType: 'DiagnosticReport', status: 'final', code: { text: 'Lipid panel' }, subject: { reference: `Patient/${pid}` }, result: [{ reference: ref(b) }, { reference: ref(d) }] });
+    const scans = vi.spyOn(client, 'searchResourcePages');
+    expect(await run(client, ['duplicates', 'merge', '--yes'])).toEqual(['merged 2 pairs']);
+    expect(scans.mock.calls.filter(([type]) => type === 'DiagnosticReport')).toHaveLength(1);
+    const after = await client.readResource('DiagnosticReport', report.id as string, { cache: 'no-cache' });
+    expect(after.result?.map((r) => r.reference)).toEqual([ref(a), ref(c)]);
+  });
+});

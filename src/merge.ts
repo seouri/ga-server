@@ -4,8 +4,8 @@
 import { getStatus, type MedplumClient, OperationOutcomeError } from '@medplum/core';
 import type { CodeableConcept, Extension, Identifier, Provenance, Resource } from '@medplum/fhirtypes';
 import { GaError } from './config.ts';
-import { agentOrShielded, DUP_OF, keepEarlierTime, mergeCopies } from './engine.ts';
-import { ARRIVED, LAST_SEEN, SINGULAR_ID, sorted, SRC_DATE, TAG } from './identity.ts';
+import { agentOrShielded, DUP_OF, incomingNewer, keepEarlierTime, mergeCopies } from './engine.ts';
+import { ARRIVED, LAST_SEEN, SINGULAR_ID, sorted, TAG } from './identity.ts';
 import { withImportLock } from './lock.ts';
 import { walkReferences } from './patient.ts';
 import { GA_STORE_TYPES } from './store-serve.ts';
@@ -66,11 +66,9 @@ export async function planMerge(client: MedplumClient, keep: string, drop: strin
   // The engine's merge of two copies: field by field, arrays unioned, the newer source winning a leaf; a protected record
   // (agent-written, person-edited, source-conflict) gives the values instead, as at import.
   const body = (agentOrShielded(k) ? mergeCopies(k, d, true) : agentOrShielded(d) ? mergeCopies(d, k, true) : mergeCopies(k, d)) as R;
-  // Which copy gives the values, as mergeCopies decides it (the incoming copy wins unless both have source dates and it is not newer).
-  const [sk, sd] = [Date.parse(ext(k, SRC_DATE)?.valueDateTime ?? ''), Date.parse(ext(d, SRC_DATE)?.valueDateTime ?? '')];
   const values: MergeValues = agentOrShielded(k) || agentOrShielded(d)
     ? { from: agentOrShielded(k) ? keep : drop, why: 'protected (written by you or the assistant)' }
-    : { from: Number.isNaN(sk) || Number.isNaN(sd) || sd > sk ? drop : keep, why: 'newer source' };
+    : { from: incomingNewer(k, d) ? drop : keep, why: 'newer source' };
   const ids = new Map([...(k.identifier ?? []), ...(d.identifier ?? [])].map((i) => [`${i.system}|${i.value}`, i]));
   // GA's bookkeeping over it: the latest last-seen, keep's arrival, possible-duplicate links unioned, tags unioned on keep's meta.
   const seen = [ext(k, LAST_SEEN), ext(d, LAST_SEEN)].filter((e) => e).sort((a, b) => when(b) - when(a))[0];
@@ -88,24 +86,34 @@ export async function planMerge(client: MedplumClient, keep: string, drop: strin
   return { keep: k, drop: d, merged: keepEarlierTime(d, keepEarlierTime(k, merged)), values };
 }
 
-// Every other stored record referring to `drop`, rewritten to `keep` (a possible-duplicate link too, so a third record stays
-// flagged against the kept copy). The access log (AuditEvent) stays as recorded.
-// shortcut: reads every record of every type once per merge; index references if bulk merges of large records get slow.
-async function repointed(client: MedplumClient, keep: string, drop: string): Promise<R[]> {
-  const needle = JSON.stringify(drop);
-  const out: R[] = [];
+// The stored records referring to each of `drops` (a possible-duplicate link too, so a third record stays flagged against the
+// kept copy), as refs, from one read of the store. The access log (AuditEvent) stays as recorded.
+// shortcut: reads every record of every type once per call (once per bulk run); index references if that gets slow.
+async function referrers(client: MedplumClient, drops: Set<string>): Promise<Map<string, Set<string>>> {
+  const out = new Map([...drops].map((d) => [d, new Set<string>()]));
   for (const type of GA_STORE_TYPES) {
     if (type === 'Binary' || type === 'AuditEvent') continue; // bytes, no references; the access log is not rewritten
     for await (const page of client.searchResourcePages(type as 'Observation', { _count: '1000' }, { cache: 'no-cache' })) {
       for (const r of page as R[]) {
-        const before = JSON.stringify(r);
-        if (!before.includes(needle) || refOf(r) === keep || refOf(r) === drop) continue;
-        const next = structuredClone(r);
-        walkReferences(next, (x) => (x === drop ? keep : undefined));
-        dedupe(next, keep);
-        if (JSON.stringify(next) !== before) out.push(next);
+        const json = JSON.stringify(r);
+        for (const d of drops) if (refOf(r) !== d && json.includes(JSON.stringify(d))) out.get(d)!.add(refOf(r));
       }
     }
+  }
+  return out;
+}
+
+// Those records, read fresh and rewritten to `keep` (references listed twice become one); a record gone since is skipped.
+async function repointed(client: MedplumClient, keep: string, drop: string, refs: Set<string>): Promise<R[]> {
+  const out: R[] = [];
+  for (const ref of refs) {
+    if (ref === keep || ref === drop) continue;
+    const r = await read(client, ref).catch((e) => (e instanceof GaError ? undefined : Promise.reject(e)));
+    if (!r) continue;
+    const next = structuredClone(r);
+    walkReferences(next, (x) => (x === drop ? keep : undefined));
+    dedupe(next, keep);
+    if (JSON.stringify(next) !== JSON.stringify(r)) out.push(next);
   }
   return out;
 }
@@ -118,41 +126,61 @@ const logged = (p: Provenance) => {
   return { date: p.recorded, kept: p.target[0]?.reference ?? '', dropped: refOf(d), ...(name && { name }), by: p.agent[0]?.who?.display ?? '' };
 };
 
-// Nothing is deleted until the log, the kept record and every repointed record are written.
-export async function mergeRecords(client: MedplumClient, keep: string, drop: string, by: string, opts: { lockDir?: string } = {}): Promise<MergeResult> {
+// Nothing is deleted until the log, the kept record and every repointed record are written. `refs`: the records referring to
+// `drop`, when a bulk run has read them already.
+async function mergeHeld(client: MedplumClient, keep: string, drop: string, by: string, refs?: Set<string>): Promise<MergeResult> {
+  const { keep: k, drop: d, merged } = await planMerge(client, keep, drop);
+  const changed = JSON.stringify({ ...merged, meta: undefined }, sorted) !== JSON.stringify({ ...k, meta: undefined }, sorted);
+  // The log comes first, holding keep as it was; a rerun after a stop finds it written and writes no second one.
+  const prior = await client.searchResources('Provenance', { target: keep, _count: '1000' }, { cache: 'no-cache' });
+  if (!prior.some((p) => logged(p)?.dropped === drop)) {
+    await client.createResource<Provenance>({
+      resourceType: 'Provenance', target: [{ reference: keep }], recorded: new Date().toISOString(),
+      activity: { coding: [{ system: MERGE, code: 'merge' }] }, agent: [{ who: { display: by } }],
+      extension: [
+        { url: MERGED_RECORD, valueString: JSON.stringify(d) },
+        ...(changed ? [{ url: KEPT_BEFORE, valueString: JSON.stringify(k) }] : []),
+      ],
+    });
+  }
+  await client.updateResource(merged);
+  const others = await repointed(client, keep, drop, refs ?? (await referrers(client, new Set([drop]))).get(drop)!);
+  for (const r of others) await client.updateResource(r);
+  await client.deleteResource(d.resourceType, d.id as string);
+  return { kept: keep, dropped: drop, repointed: others.map(refOf) };
+}
+
+export function mergeRecords(client: MedplumClient, keep: string, drop: string, by: string, opts: { lockDir?: string } = {}): Promise<MergeResult> {
+  return withImportLock(() => mergeHeld(client, keep, drop, by), { dir: opts.lockDir });
+}
+
+// Several pairs under one hold of the import lock and one read of the store. `failed(i)`: pair i stopped the run (rethrown).
+export function mergePairs(client: MedplumClient, pairs: { keep: string; drop: string }[], by: string, opts: { lockDir?: string; failed?: (i: number) => void } = {}): Promise<void> {
   return withImportLock(async () => {
-    const { keep: k, drop: d, merged } = await planMerge(client, keep, drop);
-    const changed = JSON.stringify({ ...merged, meta: undefined }, sorted) !== JSON.stringify({ ...k, meta: undefined }, sorted);
-    // The log comes first, holding keep as it was; a rerun after a stop finds it written and writes no second one.
-    const prior = await client.searchResources('Provenance', { target: keep, _count: '1000' }, { cache: 'no-cache' });
-    if (!prior.some((p) => logged(p)?.dropped === drop)) {
-      await client.createResource<Provenance>({
-        resourceType: 'Provenance', target: [{ reference: keep }], recorded: new Date().toISOString(),
-        activity: { coding: [{ system: MERGE, code: 'merge' }] }, agent: [{ who: { display: by } }],
-        extension: [
-          { url: MERGED_RECORD, valueString: JSON.stringify(d) },
-          ...(changed ? [{ url: KEPT_BEFORE, valueString: JSON.stringify(k) }] : []),
-        ],
-      });
+    const refs = await referrers(client, new Set(pairs.map((p) => p.drop)));
+    for (const [i, p] of pairs.entries()) {
+      try {
+        await mergeHeld(client, p.keep, p.drop, by, refs.get(p.drop));
+      } catch (e) {
+        opts.failed?.(i);
+        throw e;
+      }
+      // A record that referred to this drop now refers to its keep: a later pair's list follows it there.
+      for (const s of refs.values()) if (s.delete(p.drop)) s.add(p.keep);
     }
-    await client.updateResource(merged);
-    const others = await repointed(client, keep, drop);
-    for (const r of others) await client.updateResource(r);
-    await client.deleteResource(d.resourceType, d.id as string);
-    return { kept: keep, dropped: drop, repointed: others.map(refOf) };
   }, { dir: opts.lockDir });
 }
 
 // Past merges, newest first.
-export async function mergeLog(client: MedplumClient): Promise<{ date: string; kept: string; dropped: string; name?: string; by: string }[]> {
-  const out = [];
+export async function mergeLog(client: MedplumClient) {
+  const out: NonNullable<ReturnType<typeof logged>>[] = [];
   for await (const page of client.searchResourcePages('Provenance', { _count: '1000' }, { cache: 'no-cache' })) {
     for (const p of page) {
       const e = logged(p);
       if (e) out.push(e);
     }
   }
-  return out.sort((a, b) => Date.parse(b.date) - Date.parse(a.date)) as { date: string; kept: string; dropped: string; name?: string; by: string }[];
+  return out.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 
 // What the person reads in a merge preview, for any record type: a field the type lacks is empty.

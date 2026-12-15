@@ -274,6 +274,10 @@ export function keepEarlierTime<T extends Resource>(stored: Resource, next: T): 
   return Date.parse(n.effectiveDateTime!) > Date.parse(s.effectiveDateTime!) ? { ...next, effectiveDateTime: s.effectiveDateTime } : next;
 }
 
+// The incoming copy's values win unless both copies have source dates and it is not the newer one.
+export const incomingNewer = (existing: R, incoming: R): boolean =>
+  !srcDate(existing) || !srcDate(incoming) || Date.parse(srcDate(incoming) as string) > Date.parse(srcDate(existing) as string);
+
 // Copies of one record from the in-process converter: a visit (one Encounter per visit id), or an id-less record keyed by its
 // content (references aside, so a second copy may link elsewhere: a collection procedure reporting in two panels). The stored
 // record and the incoming copy merge field by field, whatever their dates: a field only one holds is kept, arrays are unioned (equal elements once), and where both hold a
@@ -281,7 +285,7 @@ export function keepEarlierTime<T extends Resource>(stored: Resource, next: T): 
 // unionUpdate's; meta and GA's bookkeeping extensions are picked below.
 // keepExisting: the stored record is another source's (EHI, portal) that a C-CDA copy links to: its values win every leaf.
 export function mergeCopies(existing: R, incoming: R, keepExisting = false): R {
-  const newer = !keepExisting && (!srcDate(existing) || !srcDate(incoming) || Date.parse(srcDate(incoming) as string) > Date.parse(srcDate(existing) as string));
+  const newer = !keepExisting && incomingNewer(existing, incoming);
   const out = mergeValue(existing, incoming, newer, '') as O;
   // Extensions by url: a source's own extensions are unioned (the newer wins one url); GA's bookkeeping follows its rules: the
   // newer copy's source date and last-seen, and the stored arrival and possible-duplicate links (unionUpdate re-adds them).
