@@ -98,7 +98,7 @@ Pull the records back and group them. Three questions, per data type:
   - one question with several answers at one instant.
 - **Recorded twice by the source, not flagged**: look for one real event with two records of different kinds. Known for Epic: a day procedure as a hospital encounter plus a surgery log; an endoscopy as an order-based Procedure plus a surgical Procedure.
 
-GA has no delete or merge tool. Report what was found; presentation layers (the chronology page) pair such records themselves.
+Merging a flagged pair by hand (`merge_records`, `ga merge A B`): merge only when both records are one event: same test or measure, same value and unit, same day, and the times differ only as a collection time and a result time (hours). Never merge separate panels, repeated readings, text results that merely match, or a PDF-extracted value against a hospital record unless the person says it is the same result. Keep the record from the fuller source; the merge keeps both sources' identifiers either way. A person-edited or agent-written record may be dropped only after the person confirms, and its content goes to the log (`ga merge --log`); there is no undo. Report what was found for pairs you do not merge; presentation layers (the chronology page) pair such records themselves.
 
 ## 6. Checking categories
 
@@ -398,7 +398,7 @@ After importing, compare the two servers: record counts by type, `health_summary
 
 ### 27. One lab result twice from two feeds of one hospital, hours apart
 
-- **Provenance**: EHI export vs portal sync of one hospital (the same holds between any two hospital feeds: portal or FHIR export, EHI, C-CDA, Apple's clinical copies).
+- **Provenance**: EHI export vs portal sync of one hospital (the same holds between any two feeds with different identifier systems: EHI, C-CDA and a portal-style source; portal sync, FHIR export and Apple clinical copies of one hospital share the `urn:ga-server:id:smart:<host>` system, count as one feed and never merge with each other automatically).
 - **Data type**: lab Observation with a numeric value.
 - **Symptom**: the same test and value twice on one day, hours apart, both flagged `possible-duplicate`; `lab_results` shows two rows.
 - **Cause**: the portal gives the collection time, the export the result time; the two copies carry different identifiers, and GA merged only on an exact time.

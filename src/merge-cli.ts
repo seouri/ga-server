@@ -12,10 +12,10 @@ type Pair = { keep: string; drop: string; date: string; name: string; value: str
 
 const refOf = (r: Resource) => `${r.resourceType}/${r.id}`;
 const o = (r: Resource) => r as Observation;
-const date = (r: Resource) => (o(r).effectiveDateTime ?? '').slice(0, 10);
-const name = (r: Resource) => o(r).code?.text ?? o(r).code?.coding?.find((c) => c.display)?.display ?? '';
-const value = (r: Resource) => o(r).valueQuantity ? [o(r).valueQuantity?.value, o(r).valueQuantity?.unit].filter((x) => x !== undefined).join(' ') : (o(r).valueString ?? '');
-const source = (r: Resource) => (r.meta?.tag ?? []).filter((t) => t.code?.startsWith('src-')).map((t) => t.code).join(', ') || 'unknown source';
+export const date = (r: Resource) => (o(r).effectiveDateTime ?? '').slice(0, 10);
+export const name = (r: Resource) => o(r).code?.text ?? o(r).code?.coding?.find((c) => c.display)?.display ?? '';
+export const value = (r: Resource) => o(r).valueQuantity ? [o(r).valueQuantity?.value, o(r).valueQuantity?.unit].filter((x) => x !== undefined).join(' ') : (o(r).valueString ?? '');
+export const source = (r: Resource) => (r.meta?.tag ?? []).filter((t) => t.code?.startsWith('src-')).map((t) => t.code).join(', ') || 'unknown source';
 const arrived = (r: Resource) => Date.parse(arrivedAt(r) ?? '') || 0;
 const partners = (r: Resource) => ((r as Resource & { extension?: Extension[] }).extension ?? []).filter((e) => e.url === DUP_OF).map((e) => e.valueReference?.reference ?? '');
 

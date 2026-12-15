@@ -5,7 +5,7 @@ import { GaError } from './config.ts';
 // Over a chat app the preview is a link to the gateway's owner-only /confirm/<code> page, which runs the action itself; the code never works in a tool call,
 // so an instruction hidden in a document cannot make the agent confirm on its own.
 // shortcut: in memory, lost on restart (the agent just asks for a new preview).
-type Kind = 'share' | 'enable' | 'followup';
+type Kind = 'share' | 'enable' | 'followup' | 'merge';
 export type Done = { done: string; link?: string; qr?: string };
 export type Page = { title: string; view: Record<string, unknown>; run: () => Promise<Done> };
 const TTL_MS = 15 * 60_000;

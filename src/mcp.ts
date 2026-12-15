@@ -30,6 +30,7 @@ import { registerImportTools } from './tools/imports.ts';
 import { registerShareTools } from './tools/shares.ts';
 import { registerConceptTools } from './tools/concepts.ts';
 import { registerMaintenanceTools } from './tools/maintenance.ts';
+import { registerMergeTools } from './tools/merge.ts';
 import { healthMaintenance } from './maintenance.ts';
 
 // Allow-list of types; the patient element is always set (and overridden) so an agent can't write to another patient.
@@ -198,6 +199,7 @@ export type ToolDeps = {
   cfg: GaConfig;
   patientId: string;
   fetch?: typeof fetch; // code validation (NLM); tests inject one
+  lockDir?: string; // merge_records: tests give a temp import-lock directory
   // dir: the gateway's state directory (uploads); default gatewayDir().
   remote?: { publicUrl: string; clientName: string; dir?: string; disconnect?: (clientId: string) => Promise<void>; log: (tool: string) => Promise<void> };
 };
@@ -540,6 +542,7 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
     read(({ asOf, months }) => healthMaintenance(client, patientId, asOf, months)),
   );
   registerMaintenanceTools(server, deps);
+  registerMergeTools(server, deps);
   registerConceptTools(server, deps);
   // Remote ga_import (by fileId) is in tools/imports.ts.
   if (!remote) server.registerTool(
