@@ -1,0 +1,85 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import type { MedplumClient } from '@medplum/core';
+import type { Observation, Resource } from '@medplum/fhirtypes';
+import { GaError } from '../src/config.ts';
+import { DUP_OF } from '../src/engine.ts';
+import { mergeCommand } from '../src/merge-cli.ts';
+import { onStore } from './temp-store.ts';
+
+// Synthetic: one cholesterol result per record, flagged as possible duplicates of each other.
+const tag = (...codes: string[]) => codes.map((code) => ({ system: 'urn:ga-server:tag', code }));
+const ref = (r: Resource) => `${r.resourceType}/${r.id}`;
+const lockDir = () => mkdtempSync(join(tmpdir(), 'ga-merge-cli-lock-'));
+const lab = (pid: string, at: string, sys: string, src: string, arrived?: string): Observation => ({
+  resourceType: 'Observation', status: 'final', subject: { reference: `Patient/${pid}` },
+  identifier: [{ system: sys, value: `v-${src}-${at}` }],
+  category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'laboratory' }] }],
+  code: { text: 'Cholesterol', coding: [{ system: 'http://loinc.org', code: '2093-3' }] }, effectiveDateTime: at,
+  valueQuantity: { value: 199, unit: 'mg/dL' }, meta: { tag: tag('writer-importer', src) },
+  extension: [{ url: 'urn:ga-server:ext:source-date', valueDateTime: '2026-11-05T00:00:00Z' }, ...(arrived ? [{ url: 'urn:ga-server:ext:arrived', valueInstant: arrived }] : [])],
+});
+async function flagged(client: MedplumClient, pid: string, a: Observation, b: Observation) {
+  const [x, y] = [await client.createResource(a), await client.createResource(b)];
+  const flag = (r: Observation, o: Observation) => client.updateResource<Observation>({
+    ...r, meta: { ...r.meta, tag: [...(r.meta?.tag ?? []), ...tag('possible-duplicate')] },
+    extension: [...(r.extension ?? []), { url: DUP_OF, valueReference: { reference: ref(o) } }],
+  });
+  return [await flag(x, y), await flag(y, x)] as const;
+}
+const run = async (client: MedplumClient, argv: string[], dir = lockDir()) => {
+  const lines: string[] = [];
+  await mergeCommand(client, argv, (l) => lines.push(l), { lockDir: dir });
+  return lines;
+};
+const EHI = 'urn:ga-server:id:ehi:h1';
+const SMART = 'urn:ga-server:id:smart:h1';
+
+test('duplicates merge lists safe pairs without --yes and merges them with it', async () => {
+  await onStore(async ({ client }) => {
+    const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+    const [a, b] = await flagged(client, pid, lab(pid, '2026-11-03T17:05:03Z', EHI, 'src-ehi', '2026-11-04T00:00:00Z'), lab(pid, '2026-11-03T13:58:00Z', SMART, 'src-smart', '2026-11-05T00:00:00Z'));
+    const [c, d] = await flagged(client, pid, lab(pid, '2026-10-03T10:00:00Z', SMART, 'src-smart'), lab(pid, '2026-10-03T11:00:00Z', SMART, 'src-smart'));
+    const lines = await run(client, ['duplicates', 'merge']);
+    expect(lines).toEqual([`2026-11-03  Cholesterol  199 mg/dL  keep ${ref(a)}  drop ${ref(b)}`, '1 pairs to merge; run with --yes to merge them']);
+    expect(await client.searchResources('Observation', {}, { cache: 'no-cache' })).toHaveLength(4);
+    expect(await run(client, ['duplicates', 'merge', '--yes'])).toEqual(['merged 1 pairs']);
+    const left = (await client.searchResources('Observation', {}, { cache: 'no-cache' })).map(ref).sort();
+    expect(left).toEqual([ref(a), ref(c), ref(d)].sort());
+    expect(await run(client, ['duplicates', 'merge'])).toEqual(['no pairs to merge']);
+  });
+});
+
+test('keeps the earlier-arrived record', async () => {
+  await onStore(async ({ client }) => {
+    const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+    const [a, b] = await flagged(client, pid, lab(pid, '2026-11-03T17:05:03Z', EHI, 'src-ehi', '2026-11-06T00:00:00Z'), lab(pid, '2026-11-03T13:58:00Z', SMART, 'src-smart', '2026-11-05T00:00:00Z'));
+    expect((await run(client, ['duplicates', 'merge']))[0]).toContain(`keep ${ref(b)}  drop ${ref(a)}`);
+  });
+});
+
+test('merge A B previews, then merges with --yes; --log lists it', async () => {
+  await onStore(async ({ client }) => {
+    const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+    const [a, b] = await flagged(client, pid, lab(pid, '2026-11-03T17:05:03Z', EHI, 'src-ehi'), lab(pid, '2026-11-03T13:58:00Z', SMART, 'src-smart'));
+    expect(await run(client, ['merge', ref(a), ref(b)])).toEqual([
+      `keep ${ref(a)}: 2026-11-03 Cholesterol 199 mg/dL (src-ehi)`, `drop ${ref(b)}: 2026-11-03 Cholesterol 199 mg/dL (src-smart)`,
+      'result: 2026-11-03 199 mg/dL', 'run with --yes to merge',
+    ]);
+    expect(await run(client, ['merge', ref(a), ref(b), '--yes'])).toEqual([`merged ${ref(b)} into ${ref(a)}`]);
+    const [line, ...more] = await run(client, ['merge', '--log']);
+    expect(more).toEqual([]);
+    expect(line).toMatch(new RegExp(`^\\d{4}-\\d{2}-\\d{2}T\\S+  Cholesterol  kept ${ref(a)}  dropped ${ref(b)}  by ga-server-cli$`));
+  });
+});
+
+test('refuses unknown arguments with the usage line', async () => {
+  await onStore(async ({ client }) => {
+    for (const argv of [['merge'], ['merge', 'Observation/1'], ['duplicates'], ['duplicates', 'merge', '--now'], ['merge', '--log', '--yes']]) {
+      await expect(run(client, argv)).rejects.toThrow(GaError);
+    }
+    await expect(run(client, ['merge'])).rejects.toThrow(/^usage: ga duplicates merge/);
+  });
+});
