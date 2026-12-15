@@ -1,0 +1,132 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test, vi } from 'vitest';
+import type { MedplumClient } from '@medplum/core';
+import type { Basic, DiagnosticReport, Observation, Provenance, Resource } from '@medplum/fhirtypes';
+import { GaError } from '../src/config.ts';
+import { DUP_OF, importResources } from '../src/engine.ts';
+import { mergeLog, mergeRecords, planMerge } from '../src/merge.ts';
+import { onStore } from './temp-store.ts';
+
+// Synthetic: one cholesterol result from two hospital feeds, collection time vs result time.
+const EHI = { system: 'urn:ga-server:id:ehi:h1', value: 'ORDER_RESULTS|1' };
+const PORTAL = { system: 'urn:ga-server:id:smart:h1', value: 'Observation/x' };
+const tag = (...codes: string[]) => codes.map((code) => ({ system: 'urn:ga-server:tag', code }));
+const lab = (pid: string, at: string, ids: { system: string; value: string }[], src: string, date: string): Observation => ({
+  resourceType: 'Observation', status: 'final', subject: { reference: `Patient/${pid}` }, identifier: ids,
+  category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'laboratory' }] }],
+  code: { text: 'Cholesterol', coding: [{ system: 'http://loinc.org', code: '2093-3' }] }, effectiveDateTime: at,
+  valueQuantity: { value: 199, unit: 'mg/dL' },
+  meta: { tag: tag('writer-importer', src) },
+  extension: [{ url: 'urn:ga-server:ext:source-date', valueDateTime: date }],
+});
+const ref = (r: Resource) => `${r.resourceType}/${r.id}`;
+const lockDir = () => mkdtempSync(join(tmpdir(), 'ga-merge-lock-'));
+const read = (client: MedplumClient, r: string) => client.readReference({ reference: r }, { cache: 'no-cache' }) as Promise<Resource>;
+
+// keep: the EHI copy (result time); drop: the newer portal copy (collection time); flagged as possible duplicates of each other.
+async function pair(client: MedplumClient) {
+  const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+  let keep = await client.createResource(lab(pid, '2026-11-03T17:05:03Z', [EHI], 'src-ehi', '2026-11-04T00:00:00Z'));
+  let drop = await client.createResource(lab(pid, '2026-11-03T13:58:00Z', [PORTAL], 'src-smart', '2026-11-05T00:00:00Z'));
+  const flag = (r: Observation, other: Observation) => client.updateResource<Observation>({
+    ...r, meta: { ...r.meta, tag: [...(r.meta?.tag ?? []), ...tag('possible-duplicate')] },
+    extension: [...(r.extension ?? []), { url: DUP_OF, valueReference: { reference: ref(other) } }],
+  });
+  [keep, drop] = [await flag(keep, drop), await flag(drop, keep)];
+  return { pid, keep, drop };
+}
+
+test('merges two lab copies into one: both identifiers, the earlier time, no flag, the drop deleted', async () => {
+  await onStore(async ({ client }) => {
+    const { keep, drop } = await pair(client);
+    const r = await mergeRecords(client, ref(keep), ref(drop), 'ga-server-cli', { lockDir: lockDir() });
+    expect(r).toMatchObject({ kept: ref(keep), dropped: ref(drop) });
+    const k = (await read(client, ref(keep))) as Observation;
+    expect(k.identifier?.map((i) => i.system).sort()).toEqual([EHI.system, PORTAL.system].sort());
+    expect(k.effectiveDateTime).toBe('2026-11-03T13:58:00Z');
+    expect(k.meta?.tag?.map((t) => t.code)).not.toContain('possible-duplicate');
+    expect(k.meta?.tag?.map((t) => t.code)).toEqual(expect.arrayContaining(['src-ehi', 'src-smart']));
+    expect(k.extension?.filter((e) => e.url === DUP_OF)).toEqual([]);
+    expect(k.extension?.find((e) => e.url === 'urn:ga-server:ext:source-date')?.valueDateTime).toBe('2026-11-05T00:00:00Z');
+    await expect(read(client, ref(drop))).rejects.toThrow();
+  });
+});
+
+test('repoints references held in fields and in extensions', async () => {
+  await onStore(async ({ client }) => {
+    const { pid, keep, drop } = await pair(client);
+    const report = await client.createResource<DiagnosticReport>({
+      resourceType: 'DiagnosticReport', status: 'final', code: { text: 'Lipid panel' }, subject: { reference: `Patient/${pid}` }, result: [{ reference: ref(drop) }],
+    });
+    const basic = await client.createResource<Basic>({
+      resourceType: 'Basic', code: { coding: [{ system: 'urn:ga-server:reminder', code: 'followup' }] },
+      extension: [{ url: 'urn:ga-server:ext:document-ref', valueReference: { reference: ref(drop) } }],
+    });
+    const r = await mergeRecords(client, ref(keep), ref(drop), 'ga-server-cli', { lockDir: lockDir() });
+    expect(r.repointed.sort()).toEqual([ref(report), ref(basic)].sort());
+    expect(((await read(client, ref(report))) as DiagnosticReport).result).toEqual([{ reference: ref(keep) }]);
+    expect(((await read(client, ref(basic))) as Basic).extension?.[0].valueReference).toEqual({ reference: ref(keep) });
+  });
+});
+
+test('writes a Provenance holding the deleted record, listed by mergeLog', async () => {
+  await onStore(async ({ client }) => {
+    const { keep, drop } = await pair(client);
+    const before = await read(client, ref(drop));
+    await mergeRecords(client, ref(keep), ref(drop), 'Claude', { lockDir: lockDir() });
+    const [p, ...more] = await client.searchResources('Provenance', { target: ref(keep) }, { cache: 'no-cache' });
+    expect(more).toEqual([]);
+    expect(JSON.parse((p as Provenance).extension?.find((e) => e.url === 'urn:ga-server:ext:merged-record')?.valueString as string)).toEqual(before);
+    expect(p.target).toEqual([{ reference: ref(keep) }]);
+    const log = await mergeLog(client);
+    expect(log).toEqual([{ date: p.recorded, kept: ref(keep), dropped: ref(drop), name: 'Cholesterol', by: 'Claude' }]);
+  });
+});
+
+test('refuses a missing record, the same record twice, two types, and a Provenance', async () => {
+  await onStore(async ({ client }) => {
+    const { pid, keep, drop } = await pair(client);
+    const prov = await client.createResource<Provenance>({ resourceType: 'Provenance', target: [{ reference: ref(keep) }], recorded: '2026-11-05T00:00:00Z', agent: [{ who: { display: 'x' } }] });
+    const prov2 = await client.createResource<Provenance>({ resourceType: 'Provenance', target: [{ reference: ref(drop) }], recorded: '2026-11-05T00:00:00Z', agent: [{ who: { display: 'x' } }] });
+    const all = [ref(keep), ref(drop), `Patient/${pid}`, ref(prov), ref(prov2)];
+    const versions = async () => Promise.all(all.map(async (r) => (await read(client, r)).meta?.versionId));
+    const v0 = await versions();
+    for (const [k, d] of [[ref(keep), 'Observation/nope'], [ref(keep), ref(keep)], [ref(keep), `Patient/${pid}`], [ref(prov), ref(prov2)], ['nonsense', ref(drop)]]) {
+      await expect(planMerge(client, k, d), `${k} ${d}`).rejects.toBeInstanceOf(GaError);
+      await expect(mergeRecords(client, k, d, 'ga-server-cli', { lockDir: lockDir() }), `${k} ${d}`).rejects.toBeInstanceOf(GaError);
+    }
+    expect(await versions()).toEqual(v0);
+  });
+});
+
+test('re-importing the dropped copy links to the kept record instead of creating it again', async () => {
+  await onStore(async ({ client }) => {
+    const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+    // keep: the portal copy; drop: the EHI copy, re-imported from its export afterwards.
+    const keep = await client.createResource(lab(pid, '2026-11-03T13:58:00Z', [PORTAL], 'src-smart', '2026-11-05T00:00:00Z'));
+    const drop = await client.createResource(lab(pid, '2026-11-03T17:05:03Z', [EHI], 'src-ehi', '2026-11-04T00:00:00Z'));
+    await mergeRecords(client, ref(keep), ref(drop), 'ga-server-cli', { lockDir: lockDir() });
+    const { id: _id, meta: _meta, ...body } = drop;
+    const report = await importResources(client, [body as Resource], { kind: 'ehi', file: 'ehi', date: '2026-11-04T00:00:00Z', writer: 'importer' }, pid, 'h');
+    expect(report.created).toBe(0);
+    const obs = await client.searchResources('Observation', { code: 'http://loinc.org|2093-3', subject: `Patient/${pid}` }, { cache: 'no-cache' });
+    expect(obs.map((o) => o.id)).toEqual([keep.id]);
+  });
+});
+
+test('a run stopped before the delete completes on the next run', async () => {
+  await onStore(async ({ client }) => {
+    const { keep, drop } = await pair(client);
+    const dir = lockDir();
+    vi.spyOn(client, 'deleteResource').mockRejectedValueOnce(new Error('stopped'));
+    await expect(mergeRecords(client, ref(keep), ref(drop), 'ga-server-cli', { lockDir: dir })).rejects.toThrow('stopped');
+    expect((await read(client, ref(drop))).id).toBe(drop.id); // still there: readers see two copies, as before
+    await mergeRecords(client, ref(keep), ref(drop), 'ga-server-cli', { lockDir: dir });
+    await expect(read(client, ref(drop))).rejects.toThrow();
+    const k = (await read(client, ref(keep))) as Observation;
+    expect(k.identifier?.map((i) => `${i.system}|${i.value}`).sort()).toEqual([`${EHI.system}|${EHI.value}`, `${PORTAL.system}|${PORTAL.value}`].sort());
+    expect(await mergeLog(client)).toHaveLength(1);
+  });
+});
