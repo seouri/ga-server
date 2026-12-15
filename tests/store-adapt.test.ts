@@ -17,7 +17,7 @@ const lab = (name: string, day: string): Observation => ({
 
 const listed = (order: Observation[]) => onStore(async ({ client }) => {
   for (const o of order) await client.createResource(o);
-  return (await reviewList(client, 'p', 'unmapped')).map((t) => [t.key, t.name, t.count]);
+  return (await reviewList(client, 'p', 'unmapped', undefined, { lookup: false })).map((t) => [t.key, t.name, t.count]);
 });
 
 test('two runs on reshuffled storage return the same rows (ties by source, type and term; name by most frequent, then smallest spelling)', async () => {
@@ -52,7 +52,7 @@ test('concepts review reads a C-CDA custodian from the stored file through its B
     await storeDocument(client, file, 'p', 'application/xml');
     const o = lab('Glucose', '2024-01-01');
     await client.createResource({ ...o, meta: { source: file, tag: [{ system: 'urn:ga-server:tag', code: 'src-ccda' }, { system: 'urn:ga-server:tag', code: 'concept-unmapped' }] } });
-    expect((await reviewList(client, 'p', 'unmapped')).map((t) => t.source)).toEqual(['ccda:synthetic clinic']);
+    expect((await reviewList(client, 'p', 'unmapped', undefined, { lookup: false })).map((t) => t.source)).toEqual(['ccda:synthetic clinic']);
   });
 });
 
@@ -73,7 +73,7 @@ test('two stored C-CDA files of one name (a later export unpacked to the same pa
     writeFileSync(file, cda('Second Clinic')); // on disk now: the second export
     await storeDocument(client, file, 'p', 'application/xml');
     await record('Sodium');
-    const rows = (await reviewList(client, 'p', 'unmapped')).map((t) => [t.name, t.source]).sort();
+    const rows = (await reviewList(client, 'p', 'unmapped', undefined, { lookup: false })).map((t) => [t.name, t.source]).sort();
     expect(rows).toEqual([['Glucose', 'ccda:first clinic'], ['Sodium', 'ccda:second clinic']]);
   });
 });

@@ -71,6 +71,7 @@ describe('hospital tools', () => {
   });
 
   it('connect refuses without an https redirect, returns a url with one', async () => {
+    vi.stubGlobal('fetch', async () => new Response('{}')); // a server GA cannot name: the person's own app
     const no = await setup({ clientId: 'c', redirectUri: 'http://localhost:8765/callback' });
     const r = await no.call('hospital_connect', { fhirBase: src.fhirBase });
     expect(r.isError).toBe(true);

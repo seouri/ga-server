@@ -532,7 +532,7 @@ test('an uncoded observation with a value is stored, reviewed and read without a
     const [o] = (await client.searchResources('Observation', { subject: `Patient/${pid}` })).filter((x) => x.valueString === 'Lives alone');
     expect(o.code.extension?.[0].valueCode).toBe('unknown');
     expect(labRow(o).value).toBe('Lives alone');
-    expect((await reviewList(client, pid, 'unmapped')).every((u) => !!u.name)).toBe(true);
+    expect((await reviewList(client, pid, 'unmapped', undefined, { lookup: false })).every((u) => !!u.name)).toBe(true);
     const news = await whatsNew(client, pid, Promise.resolve([]), { dir: mkdtempSync(join(tmpdir(), 'ga-wn-')), fetch: async () => new Response('{}', { status: 404 }) });
     expect(news).toBeDefined();
   });
