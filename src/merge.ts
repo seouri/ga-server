@@ -154,7 +154,7 @@ export function mergeRecords(client: MedplumClient, keep: string, drop: string, 
   return withImportLock(() => mergeHeld(client, keep, drop, by), { dir: opts.lockDir });
 }
 
-// Several pairs under one hold of the import lock and one read of the store. `failed(i)`: pair i stopped the run (rethrown).
+// Several pairs under one hold of the import lock and one read of the store; a record is in at most one pair (safePairs). `failed(i)`: pair i stopped the run (rethrown).
 export function mergePairs(client: MedplumClient, pairs: { keep: string; drop: string }[], by: string, opts: { lockDir?: string; failed?: (i: number) => void } = {}): Promise<void> {
   return withImportLock(async () => {
     const refs = await referrers(client, new Set(pairs.map((p) => p.drop)));
