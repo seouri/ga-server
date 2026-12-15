@@ -81,3 +81,19 @@ test('a missing record is an error result, nothing written', async () => {
 test('texts cannot call merge_records', () => {
   expect(ALLOWED).not.toContain('merge_records');
 });
+
+test('a Condition preview shows its name and date', async () => {
+  await onStore(async ({ client }) => {
+    const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+    const cond = (sys: string, src: string) => client.createResource({
+      resourceType: 'Condition', subject: { reference: `Patient/${pid}` }, identifier: [{ system: sys, value: 'c' }], code: { text: 'Hypertension' },
+      onsetDateTime: '2020-05-06', clinicalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-clinical', code: 'active' }] },
+      meta: { tag: [tag('writer-importer'), tag(src)] },
+    });
+    const k = await cond('urn:ga-server:id:ehi:h1', 'src-ehi');
+    const d = await cond('urn:ga-server:id:smart:h1', 'src-smart');
+    const p = await (await setup(client, pid, false))({ keep: `Condition/${k.id}`, drop: `Condition/${d.id}` });
+    expect(p.json.keep).toMatchObject({ name: 'Hypertension', date: '2020-05-06' });
+    expect(p.json.drop).toMatchObject({ name: 'Hypertension', date: '2020-05-06' });
+  });
+});

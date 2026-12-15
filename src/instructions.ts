@@ -33,5 +33,5 @@ export function chatInstructions(): string {
     })
     .join('\n')
     .trim();
-  return `${steps}\n\nImporting a document:\n${extract}\n\nCreating a share, enabling hospital record types or recording a follow-up (\`record_followup\`) returns a preview and a \`confirmUrl\`: show both to the user. They review it and press Confirm on that page (signed in with their passkey); you cannot confirm it yourself, and never ask them to confirm something they did not ask for. Afterwards check the result: \`share_list\`, \`hospital_status\` or \`health_maintenance\`.`;
+  return `${steps}\n\nImporting a document:\n${extract}\n\nCreating a share, enabling hospital record types, recording a follow-up (\`record_followup\`) or merging two copies of one record (\`merge_records\`) returns a preview and a \`confirmUrl\`: show both to the user. They review it and press Confirm on that page (signed in with their passkey); you cannot confirm it yourself, and never ask them to confirm something they did not ask for. Afterwards check the result: \`share_list\`, \`hospital_status\` or \`health_maintenance\`. GA merges same-number lab results from two hospital feeds itself; a \`possible-duplicate\` pair that is one event can be merged with \`merge_records\`, only after the user agrees to the preview.`;
 }

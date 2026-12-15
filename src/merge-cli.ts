@@ -4,7 +4,7 @@ import type { Extension, Observation, Resource } from '@medplum/fhirtypes';
 import { GaError } from './config.ts';
 import { DUP_OF, sameLabResult } from './engine.ts';
 import { arrivedAt } from './identity.ts';
-import { mergeLog, mergeRecords, planMerge } from './merge.ts';
+import { date, mergeLog, mergeRecords, name, planMerge, source, value } from './merge.ts';
 
 const BY = 'ga-server-cli';
 const USAGE = 'usage: ga duplicates merge [--yes] | ga merge <Type/id> <Type/id> [--yes] | ga merge --log';
@@ -12,10 +12,6 @@ type Pair = { keep: string; drop: string; date: string; name: string; value: str
 
 const refOf = (r: Resource) => `${r.resourceType}/${r.id}`;
 const o = (r: Resource) => r as Observation;
-export const date = (r: Resource) => (o(r).effectiveDateTime ?? '').slice(0, 10);
-export const name = (r: Resource) => o(r).code?.text ?? o(r).code?.coding?.find((c) => c.display)?.display ?? '';
-export const value = (r: Resource) => o(r).valueQuantity ? [o(r).valueQuantity?.value, o(r).valueQuantity?.unit].filter((x) => x !== undefined).join(' ') : (o(r).valueString ?? '');
-export const source = (r: Resource) => (r.meta?.tag ?? []).filter((t) => t.code?.startsWith('src-')).map((t) => t.code).join(', ') || 'unknown source';
 const arrived = (r: Resource) => Date.parse(arrivedAt(r) ?? '') || 0;
 const partners = (r: Resource) => ((r as Resource & { extension?: Extension[] }).extension ?? []).filter((e) => e.url === DUP_OF).map((e) => e.valueReference?.reference ?? '');
 

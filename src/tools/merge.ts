@@ -4,8 +4,7 @@ import type { Resource } from '@medplum/fhirtypes';
 import { z } from 'zod';
 import { GaError } from '../config.ts';
 import { CONFIRM_ON_PAGE, preview, previewLink, takeConfirmed } from '../confirm.ts';
-import { mergeRecords, planMerge } from '../merge.ts';
-import { date, name, source, value } from '../merge-cli.ts';
+import { date, mergeRecords, name, planMerge, source, value } from '../merge.ts';
 import { fail, text, type ToolDeps } from '../mcp.ts';
 
 const REF = z.string().regex(/^[A-Z][A-Za-z]+\/[\w.-]+$/);

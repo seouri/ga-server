@@ -130,3 +130,21 @@ export async function mergeLog(client: MedplumClient): Promise<{ date: string; k
   }
   return out.sort((a, b) => Date.parse(b.date) - Date.parse(a.date)) as { date: string; kept: string; dropped: string; name?: string; by: string }[];
 }
+
+// What the person reads in a merge preview, for any record type: a field the type lacks is empty.
+type Any = Record<string, any>; // shortcut: untyped field reads across resource types, tighten if a type needs more
+const a = (r: Resource) => r as Any;
+export const date = (r: Resource): string => {
+  const x = a(r);
+  return String(x.effectiveDateTime ?? x.effectivePeriod?.start ?? x.onsetDateTime ?? x.recordedDate ?? x.authoredOn ?? x.occurrenceDateTime ?? x.date ?? x.period?.start ?? '').slice(0, 10);
+};
+export const name = (r: Resource): string => {
+  const x = a(r);
+  const cc = [x.code, x.medicationCodeableConcept, x.vaccineCode, x.type].flat().find(Boolean) as CodeableConcept | undefined;
+  return cc?.text ?? cc?.coding?.find((c) => c.display)?.display ?? '';
+};
+export const value = (r: Resource): string => {
+  const x = a(r);
+  return x.valueQuantity ? [x.valueQuantity.value, x.valueQuantity.unit].filter((v) => v !== undefined).join(' ') : (x.valueString ?? x.valueCodeableConcept?.text ?? '');
+};
+export const source = (r: Resource) => (r.meta?.tag ?? []).filter((t) => t.code?.startsWith('src-')).map((t) => t.code).join(', ') || 'unknown source';
