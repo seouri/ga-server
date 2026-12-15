@@ -36,8 +36,8 @@ export function registerMergeTools(server: McpServer, deps: ToolDeps): void {
           await run();
           return text({ merged: a.drop, into: a.keep });
         }
-        const { keep, drop, merged } = await planMerge(client, a.keep, a.drop);
-        const view = { keep: side(a.keep, keep), drop: side(a.drop, drop), result: { date: date(merged), value: value(merged) } };
+        const { keep, drop, merged, values } = await planMerge(client, a.keep, a.drop);
+        const view = { keep: side(a.keep, keep), drop: side(a.drop, drop), result: { date: date(merged), value: value(merged) }, values };
         if (!remote) return text({ ...view, ...preview('merge', a) });
         const page = async () => (await run(), { done: `Merged ${a.drop} into ${a.keep}.` });
         return text({ ...view, ...previewLink(remote.publicUrl, { title: 'Merge two copies of one record', view, run: page }) });

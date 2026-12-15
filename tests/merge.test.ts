@@ -160,3 +160,94 @@ test('a protected record gives the values, whichever side it is on', async () =>
     });
   }
 });
+
+test('a report listing both copies lists the kept one once; so does a Provenance target', async () => {
+  await onStore(async ({ client }) => {
+    const { pid, keep, drop } = await pair(client);
+    const report = await client.createResource<DiagnosticReport>({
+      resourceType: 'DiagnosticReport', status: 'final', code: { text: 'Lipid panel' }, subject: { reference: `Patient/${pid}` }, result: [{ reference: ref(keep) }, { reference: ref(drop) }],
+    });
+    const prov = await client.createResource<Provenance>({ resourceType: 'Provenance', target: [{ reference: ref(drop) }, { reference: ref(keep) }], recorded: '2026-11-05T00:00:00Z', agent: [{ who: { display: 'x' } }] });
+    await mergeRecords(client, ref(keep), ref(drop), 'ga-server-cli', { lockDir: lockDir() });
+    expect(((await read(client, ref(report))) as DiagnosticReport).result).toEqual([{ reference: ref(keep) }]);
+    expect(((await read(client, ref(prov))) as Provenance).target).toEqual([{ reference: ref(keep) }]);
+  });
+});
+
+test('a third record flagged against the dropped copy stays flagged, linked to the kept one both ways', async () => {
+  await onStore(async ({ client }) => {
+    const { pid, keep, drop } = await pair(client);
+    const links = (r: Resource) => ((r as Observation).extension ?? []).filter((e) => e.url === DUP_OF).map((e) => e.valueReference?.reference);
+    const x0 = await client.createResource(lab(pid, '2026-11-03T13:58:00Z', [{ system: 'urn:ga-server:id:ccda', value: 'c1' }], 'src-ccda', '2026-11-06T00:00:00Z'));
+    const x = await client.updateResource<Observation>({ ...x0, meta: { ...x0.meta, tag: [...(x0.meta?.tag ?? []), ...tag('possible-duplicate')] }, extension: [...(x0.extension ?? []), { url: DUP_OF, valueReference: { reference: ref(drop) } }] });
+    const d = (await read(client, ref(drop))) as Observation;
+    await client.updateResource<Observation>({ ...d, extension: [...(d.extension ?? []), { url: DUP_OF, valueReference: { reference: ref(x) } }] });
+    await mergeRecords(client, ref(keep), ref(drop), 'ga-server-cli', { lockDir: lockDir() });
+    const [k, X] = [await read(client, ref(keep)), await read(client, ref(x))];
+    expect(links(X)).toEqual([ref(keep)]);
+    expect(X.meta?.tag?.map((t) => t.code)).toContain('possible-duplicate');
+    expect(links(k)).toEqual([ref(x)]);
+    expect(k.meta?.tag?.map((t) => t.code)).toContain('possible-duplicate');
+  });
+});
+
+test('the log is written before the kept record changes; a rerun logs the kept record as it was', async () => {
+  await onStore(async ({ client }) => {
+    const { keep, drop } = await pair(client);
+    const dir = lockDir();
+    const keptBefore = await read(client, ref(keep));
+    const spy = vi.spyOn(client, 'updateResource').mockRejectedValueOnce(new Error('stopped'));
+    await expect(mergeRecords(client, ref(keep), ref(drop), 'ga-server-cli', { lockDir: dir })).rejects.toThrow('stopped');
+    spy.mockRestore();
+    expect((await read(client, ref(keep))).meta?.versionId).toBe(keptBefore.meta?.versionId);
+    expect(await mergeLog(client)).toHaveLength(1); // the log came first
+    // A stop at the log itself: nothing changed, and the rerun logs keep as it was, not as merged.
+    const other = await pair(client);
+    const otherBefore = await read(client, ref(other.keep));
+    vi.spyOn(client, 'createResource').mockRejectedValueOnce(new Error('stopped'));
+    await expect(mergeRecords(client, ref(other.keep), ref(other.drop), 'ga-server-cli', { lockDir: dir })).rejects.toThrow('stopped');
+    expect((await read(client, ref(other.keep))).meta?.versionId).toBe(otherBefore.meta?.versionId);
+    await mergeRecords(client, ref(other.keep), ref(other.drop), 'ga-server-cli', { lockDir: dir });
+    await mergeRecords(client, ref(keep), ref(drop), 'ga-server-cli', { lockDir: dir });
+    const logs = await client.searchResources('Provenance', {}, { cache: 'no-cache' });
+    expect(logs).toHaveLength(2);
+    for (const [k, before] of [[keep, keptBefore], [other.keep, otherBefore]] as const) {
+      const p = logs.find((l) => l.target[0].reference === ref(k)) as Provenance;
+      expect(JSON.parse(p.extension?.find((e) => e.url === 'urn:ga-server:ext:merged-kept-before')?.valueString as string)).toEqual(before);
+    }
+  });
+});
+
+test('refuses two records of different patients', async () => {
+  await onStore(async ({ client }) => {
+    const { keep } = await pair(client);
+    const other = (await client.createResource({ resourceType: 'Patient' })).id as string;
+    const theirs = await client.createResource(lab(other, '2026-11-03T13:58:00Z', [PORTAL], 'src-smart', '2026-11-05T00:00:00Z'));
+    await expect(planMerge(client, ref(keep), ref(theirs))).rejects.toThrow(/different patients/);
+    const med = (sys: string) => client.createResource({ resourceType: 'Medication', identifier: [{ system: sys, value: 'm' }], code: { text: 'Aspirin' } } as Resource);
+    await expect(planMerge(client, ref(await med(EHI.system)), ref(await med(PORTAL.system)))).resolves.toBeTruthy();
+  });
+});
+
+test('the access log is left as recorded', async () => {
+  await onStore(async ({ client }) => {
+    const { keep, drop } = await pair(client);
+    const audit = await client.createResource<Resource>({
+      resourceType: 'AuditEvent', type: { code: 'rest' }, recorded: '2026-11-05T00:00:00Z', agent: [{ requestor: false }], source: { observer: { display: 'ga' } },
+      entity: [{ what: { reference: ref(drop) } }],
+    } as Resource);
+    const r = await mergeRecords(client, ref(keep), ref(drop), 'ga-server-cli', { lockDir: lockDir() });
+    expect(r.repointed).not.toContain(ref(audit));
+    expect(((await read(client, ref(audit))) as unknown as { entity: { what: { reference: string } }[] }).entity[0].what.reference).toBe(ref(drop));
+  });
+});
+
+test('the plan says which record gives the values and why', async () => {
+  await onStore(async ({ client }) => {
+    const { keep, drop } = await pair(client); // drop has the newer source date
+    expect((await planMerge(client, ref(keep), ref(drop))).values).toEqual({ from: ref(drop), why: 'newer source' });
+    const k = (await read(client, ref(keep))) as Observation;
+    await client.updateResource<Observation>({ ...k, meta: { ...k.meta, tag: [...(k.meta?.tag ?? []), ...tag('writer-agent')] } });
+    expect((await planMerge(client, ref(keep), ref(drop))).values).toEqual({ from: ref(keep), why: 'protected (written by you or the assistant)' });
+  });
+});

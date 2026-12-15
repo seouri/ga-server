@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { MedplumClient } from '@medplum/core';
 import type { Observation, Resource } from '@medplum/fhirtypes';
 import { GaError } from '../src/config.ts';
@@ -43,13 +43,13 @@ test('duplicates merge lists safe pairs without --yes and merges them with it', 
     const [a, b] = await flagged(client, pid, lab(pid, '2026-11-03T17:05:03Z', EHI, 'src-ehi', '2026-11-04T00:00:00Z'), lab(pid, '2026-11-03T13:58:00Z', SMART, 'src-smart', '2026-11-05T00:00:00Z'));
     const [c, d] = await flagged(client, pid, lab(pid, '2026-10-03T10:00:00Z', SMART, 'src-smart'), lab(pid, '2026-10-03T11:00:00Z', SMART, 'src-smart'));
     const lines = await run(client, ['duplicates', 'merge']);
-    expect(lines).toEqual([`2026-11-03  Cholesterol  199 mg/dL  keep ${ref(a)}  drop ${ref(b)}`, '1 pairs to merge; run with --yes to merge them']);
+    expect(lines).toEqual([`2026-11-03  Cholesterol  199 mg/dL  keep ${ref(a)}  drop ${ref(b)}`, '1 pairs to merge; run with --yes to merge them', '1 flagged pairs need a manual merge (ga merge)']);
     expect(await client.searchResources('Observation', {}, { cache: 'no-cache' })).toHaveLength(4);
     expect(await run(client, ['duplicates', 'merge', '--yes'])).toEqual(['merged 1 pairs']);
     const left = (await client.searchResources('Observation', {}, { cache: 'no-cache' })).map(ref).sort();
     expect(left).toEqual([ref(a), ref(c), ref(d)].sort());
     for (const r of [c, d]) expect((await client.readResource('Observation', r.id as string, { cache: 'no-cache' })).meta?.tag?.map((t) => t.code)).toContain('possible-duplicate');
-    expect(await run(client, ['duplicates', 'merge'])).toEqual(['no pairs to merge']);
+    expect(await run(client, ['duplicates', 'merge'])).toEqual(['no pairs to merge', '1 flagged pairs need a manual merge (ga merge)']);
   });
 });
 
@@ -67,7 +67,7 @@ test('merge A B previews, then merges with --yes; --log lists it', async () => {
     const [a, b] = await flagged(client, pid, lab(pid, '2026-11-03T17:05:03Z', EHI, 'src-ehi'), lab(pid, '2026-11-03T13:58:00Z', SMART, 'src-smart'));
     expect(await run(client, ['merge', ref(a), ref(b)])).toEqual([
       `keep ${ref(a)}: 2026-11-03 Cholesterol 199 mg/dL (src-ehi)`, `drop ${ref(b)}: 2026-11-03 Cholesterol 199 mg/dL (src-smart)`,
-      'result: 2026-11-03 199 mg/dL', 'run with --yes to merge',
+      'result: 2026-11-03 199 mg/dL', `values from ${ref(a)}: newer source`, 'run with --yes to merge',
     ]);
     expect(await run(client, ['merge', ref(a), ref(b), '--yes'])).toEqual([`merged ${ref(b)} into ${ref(a)}`]);
     const [line, ...more] = await run(client, ['merge', '--log']);
@@ -109,8 +109,24 @@ test('a record with two matching partners is not merged', async () => {
     await link(a, [b, c]);
     await link(b, [a]);
     await link(c, [a]);
-    expect(await run(client, ['duplicates', 'merge'])).toEqual(['no pairs to merge']);
+    expect(await run(client, ['duplicates', 'merge'])).toEqual(['no pairs to merge', '2 flagged pairs need a manual merge (ga merge)']);
     expect(await run(client, ['duplicates', 'merge', '--yes'])).toEqual(['merged 0 pairs']);
     expect(await client.searchResources('Observation', {}, { cache: 'no-cache' })).toHaveLength(3);
+  });
+});
+
+test('a bulk run stopped before a delete says how to finish, and the next run finishes it', async () => {
+  await onStore(async ({ client }) => {
+    const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+    const [a, b] = await flagged(client, pid, lab(pid, '2026-11-03T17:05:03Z', EHI, 'src-ehi', '2026-11-04T00:00:00Z'), lab(pid, '2026-11-03T13:58:00Z', SMART, 'src-smart', '2026-11-05T00:00:00Z'));
+    const dir = lockDir();
+    vi.spyOn(client, 'deleteResource').mockRejectedValueOnce(new Error('stopped'));
+    const lines: string[] = [];
+    await expect(mergeCommand(client, ['duplicates', 'merge', '--yes'], (l) => lines.push(l), { lockDir: dir })).rejects.toThrow('stopped');
+    expect(lines).toEqual([`merged 0 of 1; finish with: ga merge ${ref(a)} ${ref(b)} --yes`]);
+    expect(await client.searchResources('Observation', {}, { cache: 'no-cache' })).toHaveLength(2);
+    expect(await run(client, ['duplicates', 'merge'], dir)).toEqual([`2026-11-03  Cholesterol  199 mg/dL  keep ${ref(a)}  drop ${ref(b)}`, '1 pairs to merge; run with --yes to merge them']);
+    expect(await run(client, ['duplicates', 'merge', '--yes'], dir)).toEqual(['merged 1 pairs']);
+    expect((await client.searchResources('Observation', {}, { cache: 'no-cache' })).map(ref)).toEqual([ref(a)]);
   });
 });

@@ -69,9 +69,9 @@ Order matters: nothing is deleted until everything else is written.
 
 1. Refuse if the types differ, either record is missing, `keep` and `drop` are one record, or the type is one that is never merged.
 2. Build the kept record: `keep`'s body, plus the fields it lacks from `drop` (the engine's `fillFrom`), plus every identifier of `drop` not already on it. When `drop` has the newer source date, its body wins instead, as at import (builder: reuse `decide` and `mergeCopies`, don't write a third merge rule).
-3. Remove pointers between the two from `possible-duplicate-of`; remove the `possible-duplicate` tag from `keep` when no pointers remain. Records that pointed at `drop` as a possible duplicate lose that pointer (and the tag when it was their last).
+3. Remove pointers between the two from `possible-duplicate-of`; remove the `possible-duplicate` tag from `keep` when no pointers remain. Records that pointed at `drop` as a possible duplicate point at `keep` instead (they stay flagged, `keep` links back to them, no link is listed twice, `keep` never links to itself).
 4. Repoint every stored reference to `drop` to `keep`: at least `DiagnosticReport.result`, `Observation.hasMember` and `derivedFrom`, `Basic` follow-ups (`documentRef`), `Provenance.target` and `entity`, `possible-duplicate-of`. Builder: find them with a reference search over the types GA stores, not a hand list that goes stale.
-5. Write the log (below).
+5. Write the log (below). It is written first, before the kept record is stored, so it holds `keep` as it was and a rerun finds it.
 6. Delete `drop`.
 
 A failure before step 6 leaves `drop` in place and `keep` already holding its identifiers. That is safe: readers see two copies, as before, and running the merge again completes it.

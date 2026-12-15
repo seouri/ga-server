@@ -43,6 +43,7 @@ test('stdio: preview, then confirm merges; changed arguments are refused', async
     const p = await call(args);
     expect(p.json.keep).toMatchObject({ ref: args.keep, name: 'Cholesterol' });
     expect(p.json.result.value).toBe('199 mg/dL');
+    expect(p.json.values).toEqual({ from: args.drop, why: 'newer source' });
     expect(await exists(client, args.drop)).toBe(true);
     const swapped = await call({ keep: args.drop, drop: args.keep, confirm: p.json.confirm });
     expect(swapped.msg).toMatch(/changed/);
