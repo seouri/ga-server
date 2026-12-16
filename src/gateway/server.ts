@@ -213,15 +213,37 @@ export function createGateway(deps: GatewayDeps): http.Server {
       // No Authorization header is a client discovering GA, and an expired token of ours a client due to refresh: neither is a failed attempt.
       return req.headers.authorization && !client ? failed(res, ip, reply) : reply();
     }
+    // One line per request: app, JSON-RPC method (tool name for a call), status, error codes, time; never arguments or results.
+    const app = appName(client.redirectUris[0]);
+    const started = Date.now();
+    const what: string[] = [];
+    const errors: number[] = [];
+    let tools: number | undefined;
+    res.on('close', () => note(`mcp: ${app} ${what.join(', ') || req.method} → ${res.writableFinished ? res.statusCode : 'closed before reply'}${tools === undefined ? '' : ` (${tools} tools)`}${errors.length ? ` (error ${errors.join(', ')})` : ''}, ${Date.now() - started} ms`));
     // Stateless: no session, so no GET stream and nothing to DELETE.
     if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' }, { Allow: 'POST' });
-    const server = deps.tools({ publicUrl: pub!, clientName: appName(client.redirectUris[0]), dir: deps.dir, disconnect: (id) => disconnectClient(provider, deps.dir, id) });
+    const server = deps.tools({ publicUrl: pub!, clientName: app, dir: deps.dir, disconnect: (id) => disconnectClient(provider, deps.dir, id) });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on('close', () => {
       transport.close().catch(() => {});
       server.close().catch(() => {});
     });
     await server.connect(transport);
+    const received = transport.onmessage!;
+    transport.onmessage = (m, extra) => {
+      if ('method' in m) {
+        const name = (m.params as { name?: unknown } | undefined)?.name;
+        what.push(m.method === 'tools/call' ? `tools/call ${typeof name === 'string' && /^[\w.-]{1,64}$/.test(name) ? name : '?'}` : m.method);
+      }
+      received(m, extra);
+    };
+    const sent = transport.send.bind(transport);
+    transport.send = (m, o) => {
+      if ('error' in m) errors.push(m.error.code);
+      const r = 'result' in m ? (m.result as { tools?: unknown }) : undefined;
+      if (Array.isArray(r?.tools)) tools = r.tools.length;
+      return sent(m, o);
+    };
     await transport.handleRequest(req, res);
   }
 
@@ -499,7 +521,8 @@ export function createGateway(deps: GatewayDeps): http.Server {
   const server = http.createServer((req, res) => {
     const t = setTimeout(() => req.complete || req.socket.destroy(), BODY_MS).unref();
     deadlines.set(req, t);
-    handle(req, res).catch(() => {
+    handle(req, res).catch((e) => {
+      note(`gateway error${req.url?.startsWith('/mcp') ? ' on /mcp' : ''}: ${(e as Error)?.name ?? 'error'}`);
       if (!res.headersSent) send(res, 500, 'Something went wrong', 'text/plain; charset=utf-8');
       else res.destroy();
     });

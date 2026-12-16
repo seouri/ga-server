@@ -32,6 +32,7 @@ const calendarAgents: (string | undefined)[] = [];
 let incoming: unknown[] = [];
 let notifyNow = new Date(2026, 10, 7, 12);
 const audits: string[] = [];
+let toolsFail = false;
 let withNotify = true;
 let storeUp = true;
 let setupCode: string | undefined;
@@ -41,6 +42,7 @@ function start(publicUrl: string | null = PUBLIC): Promise<void> {
     dir,
     tools: (remote) => {
       calls.push(remote);
+      if (toolsFail) throw new Error('secret detail');
       return new McpServer({ name: 'fake', version: '0' });
     },
     share: { dir: join(dir, 'share'), load: async () => { throw new Error('unused'); }, log: async () => {}, fetchBinary: async () => { throw new Error('unused'); } },
@@ -61,7 +63,7 @@ function start(publicUrl: string | null = PUBLIC): Promise<void> {
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; ok(); }));
 }
 
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ga-gw-')); calls = []; logins = []; incoming = []; withNotify = true; notifyNow = new Date(2026, 10, 7, 12); audits.length = 0; passkeyOk = false; storeUp = true; setupCode = undefined; });
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ga-gw-')); calls = []; logins = []; incoming = []; withNotify = true; notifyNow = new Date(2026, 10, 7, 12); audits.length = 0; passkeyOk = false; toolsFail = false; storeUp = true; setupCode = undefined; });
 afterEach(async () => { await new Promise((ok) => server?.close(ok)); rmSync(dir, { recursive: true, force: true }); });
 
 // A second provider on the same directory mints tokens the gateway will find.
@@ -628,5 +630,25 @@ test('a header without the exact "Bearer " word says so, and still gives the sha
       'mcp: token refused (not GA\'s format: not one space after Bearer, 43 characters, 0 dots)',
       'mcp: token refused (not GA\'s format: not one space after Bearer, 43 characters, 0 dots)',
     ]);
+  } finally { log.mockRestore(); }
+});
+
+test('each accepted /mcp request is logged by app, method, status and time; never arguments or results', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await start();
+    const { token } = await mint({ redirect: 'https://oauth-redirect.googleusercontent.com/r/x' });
+    await (await initialize(token)).text();
+    const call = (body: unknown) => fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` }, body: JSON.stringify(body) }).then((r) => r.text());
+    await call({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'lab_results', arguments: { name: 'secret-arg' } } });
+    await fetch(`${base}/mcp`, { headers: { authorization: `Bearer ${token}` } });
+    toolsFail = true;
+    expect((await initialize(token)).status).toBe(500);
+    const lines = log.mock.calls.map((c) => c.join(' '));
+    expect(lines[0]).toMatch(/^mcp: Gemini app initialize → 200, \d+ ms$/);
+    expect(lines[1]).toMatch(/^mcp: Gemini app tools\/call lab_results → 200 \(error -32601\), \d+ ms$/);
+    expect(lines[2]).toMatch(/^mcp: Gemini app GET → 405, \d+ ms$/);
+    expect(lines[3]).toBe('gateway error on /mcp: Error');
+    expect(lines.join('\n')).not.toMatch(/secret|Bearer/);
   } finally { log.mockRestore(); }
 });
