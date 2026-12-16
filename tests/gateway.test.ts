@@ -33,6 +33,7 @@ let incoming: unknown[] = [];
 let notifyNow = new Date(2026, 10, 7, 12);
 const audits: string[] = [];
 let withNotify = true;
+let storeUp = true;
 function start(publicUrl: string | null = PUBLIC): Promise<void> {
   server = createGateway({
     publicUrl: publicUrl ?? undefined,
@@ -51,13 +52,14 @@ function start(publicUrl: string | null = PUBLIC): Promise<void> {
       return {};
     },
     verifyPasskey: async () => passkeyOk,
+    storeHealthy: async () => storeUp,
     notify: withNotify ? { dir: join(dir, 'notify'), now: () => notifyNow, client: { createResource: async (r: any) => { audits.push(r.entity[0].what.display + '|' + r.agent[0].who.display); return r; } } as never, onIncoming: async (m) => { incoming.push(m); } } : undefined,
     calendar: async (_id, ua) => { calendarAgents.push(ua); return 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n'; },
   });
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; ok(); }));
 }
 
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ga-gw-')); calls = []; logins = []; incoming = []; withNotify = true; notifyNow = new Date(2026, 10, 7, 12); audits.length = 0; passkeyOk = false; });
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ga-gw-')); calls = []; logins = []; incoming = []; withNotify = true; notifyNow = new Date(2026, 10, 7, 12); audits.length = 0; passkeyOk = false; storeUp = true; });
 afterEach(async () => { await new Promise((ok) => server?.close(ok)); rmSync(dir, { recursive: true, force: true }); });
 
 // A second provider on the same directory mints tokens the gateway will find.
@@ -99,11 +101,11 @@ test('a valid token runs the tools for the client app', async () => {
   expect((await fetch(`${base}/mcp`, { headers: { authorization: `Bearer ${token}` } })).status).toBe(405);
 });
 
-// The store (ga-store, 127.0.0.1:8120) is never reachable through the one public service.
+// The store (ga-store, 127.0.0.1:8120) is never reachable through the one public service (/healthz is the gateway's own, tested below).
 test('the gateway never proxies the FHIR store', async () => {
   for (const pub of [PUBLIC, null]) {
     await start(pub);
-    for (const path of ['/fhir/R4/Patient', '/fhir/R4/', '/fhir', '/healthz']) {
+    for (const path of ['/fhir/R4/Patient', '/fhir/R4/', '/fhir']) {
       const r = await fetch(`${base}${path}`, { headers: { authorization: 'Bearer x' } });
       expect(r.status, path).toBe(404);
       expect(await r.text()).not.toContain('resourceType');
@@ -451,4 +453,19 @@ test('notify exchange: results and digests wait through sleep hours, replies do 
   await exchange({ ...empty, sent: ['r1'] });
   await new Promise((ok) => setTimeout(ok, 20));
   expect(audits).toEqual(['sent result|iMessage']);
+});
+
+test('healthz: 200 ok while the store answers, 503 when not, with or without a public URL; GET only', async () => {
+  for (const url of [PUBLIC, null]) {
+    await start(url);
+    const r = await fetch(`${base}/healthz`);
+    expect([r.status, await r.text(), r.headers.get('content-type')]).toEqual([200, 'ok', expect.stringContaining('text/plain')]);
+    storeUp = false;
+    const down = await fetch(`${base}/healthz`);
+    expect([down.status, await down.text()]).toEqual([503, 'store not answering']);
+    storeUp = true;
+    expect((await fetch(`${base}/healthz`, { method: 'HEAD' })).status).toBe(405);
+    expect((await fetch(`${base}/healthz`, { method: 'POST' })).status).toBe(405);
+    await new Promise((ok) => server.close(ok));
+  }
 });

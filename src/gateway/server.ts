@@ -11,7 +11,7 @@ import { healthMaintenance } from '../maintenance.ts';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
-import { GaError, getClient, loadConfig } from '../config.ts';
+import { GaError, getClient, loadConfig, storeUrl } from '../config.ts';
 import { findConfirmPage, takeConfirmPage } from '../confirm.ts';
 import type { ToolDeps } from '../mcp.ts';
 import { completeLogin } from '../smart/actions.ts';
@@ -44,6 +44,7 @@ export type GatewayDeps = {
   calendar?: (id: string, userAgent?: string) => Promise<string>; // the iCalendar body for a valid calendar link; id: the install's UID part
   // iMessage bridge exchange; absent means POST /notify/exchange is 404. client: logs each acked send (kind only, never text).
   notify?: { dir: string; client?: MedplumClient; now?: () => Date; onIncoming?: (m: { from: string; text: string; at: string }) => Promise<void>; onSent?: (text: string) => void };
+  storeHealthy?: () => Promise<boolean>; // the host's health check (GET /healthz); absent means always healthy
   verifyPasskey?: (response: AuthenticationResponseJSON, expectedChallenge: string) => Promise<boolean>;
 };
 
@@ -332,6 +333,10 @@ export function createGateway(deps: GatewayDeps): http.Server {
     for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
     if (path === '/notify/exchange' && deps.notify) return notifyExchange(req, res);
     if (path === '/callback' || path === '/callback/') return req.method === 'GET' ? callback(res, url.search) : send(res, 404, renderInactive());
+    if (path === '/healthz') {
+      if (req.method !== 'GET') return send(res, 405, 'method not allowed', 'text/plain; charset=utf-8', { Allow: 'GET' });
+      return void (deps.storeHealthy?.() ?? Promise.resolve(true)).catch(() => false).then((ok) => send(res, ok ? 200 : 503, ok ? 'ok' : 'store not answering', 'text/plain; charset=utf-8'));
+    }
     if (!provider) return send(res, 404, renderInactive());
 
     // Never trust forwarded headers from outside: issuer, redirects and Secure cookies always use the public URL.
@@ -388,6 +393,7 @@ export async function serveGateway(): Promise<void> {
   const server = createGateway({
     publicUrl,
     notify: replier ? { dir: nd, client, onIncoming: replier.onIncoming, onSent: replier.remember } : undefined,
+    storeHealthy: () => fetch(new URL('healthz', storeUrl(cfg)), { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false),
     dir: gatewayDir(),
     tools: remoteTools(client, cfg, cfg.patientId),
     share: shareDeps(client),
