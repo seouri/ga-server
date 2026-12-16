@@ -59,6 +59,8 @@ flowchart LR
 
 Everything runs on your computer. It talks only to your own hospitals (to fetch your records), and your records leave it only to the people you share a link with and to your own AI provider (the agent or chat app you connect, and share-link questions if you turn them on). The agent never talks to the FHIR server directly: it goes through GA's MCP tools and CLI, which add provenance, deduplication and scope checks.
 
+Or run it in the cloud with no computer: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/seouri/ga-server) ([guide](docs/deploy-render.md)).
+
 ## Documentation
 
 | Guide | What's in it |
@@ -67,6 +69,7 @@ Everything runs on your computer. It talks only to your own hospitals (to fetch 
 | [Hospital portals](docs/hospital-portals.md) | Connecting Epic patient portals (MyChart) for daily automatic sync |
 | [Registering GA with Epic](docs/epic-setup.md) | Optional: your own Epic app registration, field by field |
 | [Operators](docs/operators.md) | Running a shared registration and relay so others connect with no app registration |
+| [Deploy to Render](docs/deploy-render.md) | Run GA in the cloud on your own Render account: cost, sign-up, backups, restore |
 | [GA from chat apps](docs/chat-apps.md) | Setup for claude.ai, ChatGPT, Gemini, Grok and remote Claude Code |
 | [One test, one name](docs/concepts.md) | How GA links the same test, vaccine or drug across sources under standard codes, and how to review what it mapped |
 | [GA texts you](docs/notifications.md) | iMessage alerts and daily digest, replies, setup, privacy |

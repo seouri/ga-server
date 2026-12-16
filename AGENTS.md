@@ -139,6 +139,10 @@ Chat apps (claude.ai, ChatGPT, Gemini, Grok, Grok Bot, remote Claude Code) reach
 - Files: the chat cannot give GA a file. Call `upload_link`, tell the user to open it and pick the file, then `import_file` (exports, in the background in batches; poll `import_status`). A job picks up from its last saved batch after a GA restart: `import_status` shows it running again with a `note` saying why, then done or failed with the reason. Measured on a 512 MB server (store 150, sync 100, gateway 262 MiB): a 10-year Apple Health export and a 512 MB Epic EHI export each import in about 20 minutes (with the gateway at 192 MiB both failed, the gateway restarting out of memory); a job with no progress across 3 attempts ends failed. A C-CDA document over about 4 MB, or an export too large for the server's import memory, fails with that message: import it with `ga import` on a computer with more memory. For a PDF or photo, read the file in the chat, extract by the rules above and call `ga_import` with `fileId` (from the upload) instead of `sourceFile`. ChatGPT direct file passing is off until `fileHosts` in `config/chat-apps.json` has a host.
 - Setup for the user: [docs/chat-apps.md](docs/chat-apps.md).
 
+## Deploying to Render
+
+`render.yaml` and `deploy/render/` run store, sync and gateway in one container on one disk (`/data`); guide: [docs/deploy-render.md](docs/deploy-render.md). First sign-up uses `GA_SETUP_CODE` (at least 12 characters; 10 tries an hour in total). Owner pages `/backup` (encrypted `.gabackup`; GA never keeps the passphrase; it leaves out this GA's own passkeys and chat-app logins) and `/restore` (only into an empty GA: no records, no hospital connected; GA restarts after). `ga restore <file>` is CLI only: run it only when the user asks. One-container GA reminds the person to back up (`postpone {topic: "backup"}` holds it 14 days).
+
 ## Skills
 
 Repeatable reports live in `.claude/skills/<name>/SKILL.md` (Claude Code runs them as `/<name>`). Other agents: when the user asks for one, read that file and follow it.
