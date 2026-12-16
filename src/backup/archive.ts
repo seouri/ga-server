@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, lstat, readdir, rm } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdir, lstat, open, readdir, rm } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Readable, Writable } from 'node:stream';
@@ -22,7 +22,10 @@ async function walk(base: string, rel: string, skip: (r: string) => boolean): Pr
   for (const n of names) {
     const r = rel ? `${rel}/${n}` : n;
     if (skip(r)) continue;
-    const st = await lstat(join(base, r));
+    // A temp file (gannet's binary upload, writeAtomic) is renamed into place or removed: never part of the record.
+    if (r.endsWith('.tmp')) continue;
+    const st = await lstat(join(base, r)).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
+    if (!st) continue;
     if (st.isDirectory()) found.push(...(await walk(base, r, skip)));
     else if (st.isFile()) found.push(r);
   }
@@ -31,24 +34,34 @@ async function walk(base: string, rel: string, skip: (r: string) => boolean): Pr
 
 async function write(out: Writable, b: Buffer) {
   if (out.errored || out.destroyed) throw new Error('out failed');
-  if (!out.write(b)) await Promise.race([once(out, 'drain'), once(out, 'error').then(() => { throw new Error('out failed'); })]);
+  if (out.write(b)) return;
+  const stop = new AbortController();
+  try {
+    await Promise.race([once(out, 'drain', { signal: stop.signal }), once(out, 'error', { signal: stop.signal }).then(() => { throw new Error('out failed'); })]);
+  } finally { stop.abort(); }
 }
 
+// Opens first and takes the size from the handle: a file renamed over meanwhile is copied whole from the inode opened;
+// one deleted since the listing is skipped.
 async function writeEntry(out: Writable, rel: string, path: string) {
-  const size = (await lstat(path)).size;
-  const p = Buffer.from(rel, 'utf8');
-  const head = Buffer.alloc(4 + p.length + 8);
-  head.writeUInt32BE(p.length);
-  p.copy(head, 4);
-  head.writeBigUInt64BE(BigInt(size), 4 + p.length);
-  await write(out, head);
-  let sent = 0;
-  for await (const chunk of createReadStream(path) as AsyncIterable<Buffer>) {
-    sent += chunk.length;
-    if (sent > size) break;
-    await write(out, chunk);
-  }
-  if (sent !== size) throw new BackupError(`${rel} changed while it was being copied`);
+  const fh = await open(path).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
+  if (!fh) return;
+  try {
+    const size = (await fh.stat()).size;
+    const p = Buffer.from(rel, 'utf8');
+    const head = Buffer.alloc(4 + p.length + 8);
+    head.writeUInt32BE(p.length);
+    p.copy(head, 4);
+    head.writeBigUInt64BE(BigInt(size), 4 + p.length);
+    await write(out, head);
+    let sent = 0;
+    for await (const chunk of fh.createReadStream({ autoClose: false }) as AsyncIterable<Buffer>) {
+      sent += chunk.length;
+      if (sent > size) break;
+      await write(out, chunk);
+    }
+    if (sent !== size) throw new BackupError(`${rel} changed while it was being copied`);
+  } finally { await fh.close(); }
 }
 
 export async function writeArchive(gaDir: string, out: Writable): Promise<void> {
@@ -96,6 +109,7 @@ export async function readArchive(input: Readable, into: string): Promise<{ file
   for (;;) {
     const len = (await take(4)).readUInt32BE();
     if (len === 0) return { files };
+    if (len > 4096) throw damaged();
     const rel = (await take(len)).toString('utf8');
     const parts = rel.split('/');
     if (rel.startsWith('/') || rel.includes('\\') || rel.includes('\0') || parts.some((p) => p === '' || p === '..' || p === '.') || (rel !== 'store/ga.db' && isExcluded(rel))) throw damaged(); // the snapshot is the one excluded path an archive carries

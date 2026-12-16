@@ -84,4 +84,42 @@ describe('backup archive', () => {
   it('refuses a stream cut before the end', async () => {
     await expect(readArchive(Readable.from([entry('a')]), tmp())).rejects.toEqual(new BackupError('the file is incomplete'));
   });
+
+  it('skips .tmp files', async () => {
+    writeFileSync(join(s.dir, 'store', 'binary', '.half.tmp'), 'partial');
+    writeFileSync(join(s.dir, 'smart', 'x.json.1.ab.tmp'), 'partial');
+    const into = tmp();
+    await readArchive(Readable.from([await collect(s.dir)]), into);
+    expect(files(into).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+    expect(files(into)).toContain('smart/x.json');
+  });
+
+  it('skips a file deleted after the listing', async () => {
+    const t = await tempStore();
+    try {
+      for (const d of ['one', 'two', 'three']) await t.client.createBinary({ data: d, contentType: 'text/plain' });
+      let dropped = false;
+      const out = new Writable({ write(c, _e, cb) {
+        if (!dropped && c.includes('store/binary/')) { // first binary entry: the rest are already listed
+          dropped = true;
+          const all = readdirSync(join(t.dir, 'store', 'binary'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile());
+          for (const e of all.slice(1)) rmSync(join(e.parentPath, e.name));
+        }
+        cb();
+      } });
+      await writeArchive(t.dir, out);
+      expect(dropped).toBe(true);
+    } finally { await t.close(); }
+  });
+
+  it('leaves no listeners behind after many backpressure waits', async () => {
+    const slow = new Writable({ highWaterMark: 1, write(_c, _e, cb) { setImmediate(cb); } });
+    await writeArchive(s.dir, slow.on('error', () => {}).setMaxListeners(5)).catch(() => {});
+    expect(slow.listenerCount('error')).toBeLessThanOrEqual(2);
+    expect(slow.listenerCount('drain')).toBe(0);
+  });
+
+  it('refuses a path over 4096 bytes', async () => {
+    await expect(readArchive(Readable.from([entry('a'.repeat(4097))]), tmp())).rejects.toEqual(new BackupError('the file is damaged'));
+  });
 });
