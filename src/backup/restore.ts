@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Writable, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream';
@@ -39,7 +39,7 @@ export async function stageRestore(gaDir: string, input: Readable, passphrase: s
   const stage = stageDir(gaDir);
   rmSync(readyFile(gaDir), { force: true });
   rmSync(stage, { recursive: true, force: true });
-  mkdirSync(stage, { recursive: true });
+  mkdirSync(stage, { recursive: true, mode: 0o700 });
   try {
     const dec = decryptStream(passphrase);
     let gaVersion = '';
@@ -112,7 +112,6 @@ export async function restoreCommand(
   file: string, gaDir: string, env: Record<string, string | undefined>,
   connect: () => Promise<{ client: MedplumClient; patientId: string }>, log: (m: string) => void,
 ): Promise<void> {
-  const { createReadStream } = await import('node:fs');
   if (!roomFor(gaDir, statSync(file).size)) throw new GaError("not enough free space on GA's disk for this backup");
   const { client, patientId } = await connect();
   const r = await recordIsEmpty(client, patientId);

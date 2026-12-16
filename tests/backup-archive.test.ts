@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,6 +53,36 @@ describe('backup archive', () => {
       expect(files(into).filter((f) => f.startsWith('lost+found') || f === '.writable')).toEqual([]);
       expect(files(into)).toContain('config.json');
     } finally { chmodSync(join(d, 'lost+found'), 0o700); rmSync(join(d, 'lost+found'), { recursive: true }); }
+  });
+
+  it('restores every file and folder private to its owner, as the store and GA write them', async () => {
+    const into = join(tmp(), 'ga');
+    await readArchive(Readable.from([await collect(s.dir)]), into);
+    const mode = (p: string) => statSync(join(into, p)).mode & 0o777;
+    for (const f of ['store/ga.db', 'smart/x.json', 'config.json']) expect(mode(f)).toBe(0o600);
+    for (const d of ['store', 'smart', 'store/binary']) expect(mode(d)).toBe(0o700);
+  });
+
+  it('snapshots into a private file, also in a tmp folder others can read', async () => {
+    rmSync(join(s.dir, 'tmp'), { recursive: true, force: true });
+    mkdirSync(join(s.dir, 'tmp'), { mode: 0o755 });
+    const modes: number[] = [];
+    const out = new Writable({ write(_c, _e, cb) {
+      if (!modes.length) for (const f of readdirSync(join(s.dir, 'tmp'))) modes.push(statSync(join(s.dir, 'tmp', f)).mode & 0o777);
+      cb();
+    } });
+    await writeArchive(s.dir, out);
+    expect(modes).toEqual([0o600]);
+  });
+
+  it('leaves out lock files: a restored GA must not inherit a running import or sync', async () => {
+    writeFileSync(join(s.dir, 'import.lock'), '{}');
+    writeFileSync(join(s.dir, 'smart', 'src.sync.lock'), '{}');
+    try {
+      const into = tmp();
+      await readArchive(Readable.from([await collect(s.dir)]), into);
+      expect(files(into).filter((f) => f.endsWith('.lock'))).toEqual([]);
+    } finally { rmSync(join(s.dir, 'import.lock')); rmSync(join(s.dir, 'smart', 'src.sync.lock')); }
   });
 
   it('round trips the record and leaves out the excluded files', async () => {

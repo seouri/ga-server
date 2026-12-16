@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, lstat, open, readdir, rm } from 'node:fs/promises';
+import { mkdir, lstat, open, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Readable, Writable } from 'node:stream';
@@ -23,7 +23,8 @@ async function walk(base: string, rel: string, skip: (r: string) => boolean): Pr
     const r = rel ? `${rel}/${n}` : n;
     if (skip(r)) continue;
     // A temp file (gannet's binary upload, writeAtomic) is renamed into place or removed: never part of the record.
-    if (r.endsWith('.tmp')) continue;
+    // A lock belongs to a process of this machine: a restored GA would wait up to 2 h for one copied while a sync ran.
+    if (r.endsWith('.tmp') || r.endsWith('.lock')) continue;
     const st = await lstat(join(base, r)).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
     if (!st) continue;
     if (st.isDirectory()) found.push(...(await walk(base, r, skip)));
@@ -69,7 +70,8 @@ export async function writeArchive(gaDir: string, out: Writable): Promise<void> 
   // A failing out would otherwise be an unhandled 'error' between writes.
   out.on('error', () => {});
   try {
-    await mkdir(join(gaDir, 'tmp'), { recursive: true });
+    await mkdir(join(gaDir, 'tmp'), { recursive: true, mode: 0o700 });
+    await writeFile(snapshot, '', { mode: 0o600 }); // the whole record: private from its first byte (VACUUM INTO accepts an empty file)
     // As scripts/backup.sh: a second connection to the live WAL database; VACUUM INTO is one read transaction.
     const db = new DatabaseSync(join(gaDir, 'store', 'ga.db'));
     try {
@@ -116,8 +118,9 @@ export async function readArchive(input: Readable, into: string): Promise<{ file
     let left = (await take(8)).readBigUInt64BE();
     const dest = resolve(root, rel);
     if (!dest.startsWith(root + sep)) throw damaged();
-    await mkdir(dirname(dest), { recursive: true });
-    const file = createWriteStream(dest);
+    // Private, as the store and GA write them (0600 files, 0700 folders): .ga itself may be readable by others.
+    await mkdir(dirname(dest), { recursive: true, mode: 0o700 });
+    const file = createWriteStream(dest, { mode: 0o600 });
     try {
       while (left > 0n) {
         const chunk = await take(Number(left < 65536n ? left : 65536n)); // chunks stay small: no whole file in memory
