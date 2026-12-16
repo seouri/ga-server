@@ -8,3 +8,5 @@
 !scripts
 !deploy
 !relay
+# Chat-app instructions and share questions read the skills at run time; nothing else under .claude (local settings) goes in.
+!.claude/skills

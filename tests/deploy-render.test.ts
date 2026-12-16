@@ -1,5 +1,6 @@
 // The Render image and blueprint: what the image may take, what the blueprint asks for, what start.sh does.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { expect, test } from 'vitest';
 
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -21,7 +22,19 @@ test('the image takes no record, backups or secrets', () => {
     'scripts',
     'deploy',
     'relay',
+    '.claude/skills',
   ]);
+});
+
+// Chat-app instructions and share questions read the skills at run time: a file the image leaves out is a 500 on every /mcp call.
+test('every file src reads beside itself is in the image', () => {
+  const allowed = lines('.dockerignore').filter((r) => r.startsWith('!')).map((r) => r.slice(1));
+  const reads: string[] = [];
+  for (const f of readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'))) {
+    for (const m of read(join('src', f)).matchAll(/new URL\(['`]((?:\.\.\/)+[^'`$]+)/g)) reads.push(relative('.', resolve(dirname(join('src', f)), m[1])));
+  }
+  expect(reads).toContain('.claude/skills/ga/SKILL.md');
+  expect(reads.filter((p) => !allowed.some((a) => p === a || p.startsWith(`${a}/`)))).toEqual([]);
 });
 
 test('the blueprint asks for a setup code and a time zone and checks health', () => {
