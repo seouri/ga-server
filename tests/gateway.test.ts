@@ -548,7 +548,7 @@ test('OAuth failures are logged by reason, never with a token', async () => {
     const r = await fetch(`${base}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=authorization_code&code=nope&client_id=nobody' });
     expect(r.status).toBeGreaterThanOrEqual(400);
     const lines = log.mock.calls.map((c) => c.join(' '));
-    expect(lines).toContain('mcp: token refused (unknown)');
+    expect(lines).toContain('mcp: token refused (not issued by this GA: 11 characters)');
     expect(lines).toContain('mcp: token refused (wrong resource)');
     expect(lines.filter((l) => l.startsWith('mcp:'))).toHaveLength(2);
     expect(lines.some((l) => l.startsWith('oauth token request failed: invalid_client'))).toBe(true);
@@ -580,5 +580,35 @@ test('an internal OAuth error is logged by its error type, without its message',
     const lines = log.mock.calls.map((c) => c.join(' '));
     expect(lines).toContain('oauth server failed: SyntaxError');
     expect(lines.join('\n')).not.toContain('secret');
+  } finally { log.mockRestore(); }
+});
+
+test('a token not in GA\'s format is told apart, by shape only', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await start();
+    await initialize('eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln');
+    const lines = log.mock.calls.map((c) => c.join(' '));
+    expect(lines).toEqual(['mcp: token refused (not GA\'s format: 41 characters, 2 dots)']);
+  } finally { log.mockRestore(); }
+});
+
+test('a token GA issues is logged with the app it went to, never the token', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await start();
+    const { p, clientId } = await mint({ redirect: 'https://grok.com/connectors/oauth/callback' });
+    const client = await p.Client.find(clientId);
+    const grant = new p.Grant({ accountId: 'owner', clientId });
+    grant.addOIDCScope('ga offline_access');
+    grant.addResourceScope(RESOURCE, 'ga offline_access');
+    const grantId = await grant.save();
+    const rt = await new p.RefreshToken({ client, accountId: 'owner', grantId, scope: 'ga offline_access', resource: RESOURCE, gty: 'authorization_code' } as never).save();
+    const r = await fetch(`${base}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: rt, client_id: clientId, resource: RESOURCE }) });
+    const t = await r.json();
+    expect(r.status, JSON.stringify(t)).toBe(200);
+    const lines = log.mock.calls.map((c) => c.join(' '));
+    expect(lines).toEqual(['oauth token issued to Grok (refresh_token)']);
+    expect(lines.join('\n')).not.toContain(t.access_token);
   } finally { log.mockRestore(); }
 });
