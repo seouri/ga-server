@@ -19,7 +19,7 @@ export async function recordIsEmpty(client: MedplumClient, patientId: string): P
   const total = async (type: string) => (await client.search(type as never, { _summary: 'count' }, { cache: 'no-cache' })).total ?? 0;
   if (await total('Endpoint')) return { empty: false, reason: `this GA has a hospital connected: ${ONLY_EMPTY}` };
   for (const type of GA_STORE_TYPES) {
-    if (!BOOKKEEPING.includes(type) && type !== 'Binary' && await total(type)) return { empty: false, reason: `this GA already holds records (${type}): ${ONLY_EMPTY}` };
+    if (!BOOKKEEPING.includes(type) && type !== 'Binary' && /* not searchable; stored files show up through their DocumentReference, which is counted */ await total(type)) return { empty: false, reason: `this GA already holds records (${type}): ${ONLY_EMPTY}` };
   }
   const patients = await client.search('Patient', { _count: '2' }, { cache: 'no-cache' });
   if (patients.entry?.length !== 1 || patients.entry[0].resource?.id !== patientId) return { empty: false, reason: `this GA already holds records (Patient): ${ONLY_EMPTY}` };
@@ -32,9 +32,12 @@ export const roomFor = (gaDir: string, bytes: number): boolean => {
 };
 
 const stageDir = (gaDir: string) => join(gaDir, 'restore-stage');
+// Outside the stage: an archive entry cannot name it, so a stage cut mid-stream never looks complete.
+const readyFile = (gaDir: string) => join(gaDir, 'restore-stage.ready');
 
 export async function stageRestore(gaDir: string, input: Readable, passphrase: string): Promise<{ gaVersion: string }> {
   const stage = stageDir(gaDir);
+  rmSync(readyFile(gaDir), { force: true });
   rmSync(stage, { recursive: true, force: true });
   mkdirSync(stage, { recursive: true });
   try {
@@ -43,16 +46,20 @@ export async function stageRestore(gaDir: string, input: Readable, passphrase: s
     dec.once('header', (h: { gaVersion: string }) => { gaVersion = h.gaVersion; });
     const done = new Promise<void>((res, rej) => pipeline(input, dec, (e) => (e ? rej(e) : res())));
     done.catch(() => {}); // surfaced below, once
-    try { await readArchive(dec, stage); } catch (e) { throw await done.then(() => e, (d) => d); }
+    try { await readArchive(dec, stage); } catch (e) {
+      // readArchive leaves its iterator open: without this the pipeline backs up and done never settles.
+      dec.destroy(); input.destroy();
+      throw await done.then(() => e, (d) => d === e || d?.code === 'ERR_STREAM_PREMATURE_CLOSE' ? e : d);
+    }
     // The cipher releases each chunk before a later one may fail: READY only after the whole stream verified.
     dec.resume();
     await done;
-    if (existsSync(join(stage, 'READY'))) throw new BackupError('the file is damaged'); // an archive cannot pre-mark itself complete
-    writeFileSync(join(stage, 'READY.tmp'), '');
-    renameSync(join(stage, 'READY.tmp'), join(stage, 'READY'));
+    writeFileSync(`${readyFile(gaDir)}.tmp`, '');
+    renameSync(`${readyFile(gaDir)}.tmp`, readyFile(gaDir));
     return { gaVersion };
   } catch (e) {
     rmSync(stage, { recursive: true, force: true });
+    rmSync(readyFile(gaDir), { force: true });
     throw e;
   }
 }
@@ -61,17 +68,19 @@ export async function stageRestore(gaDir: string, input: Readable, passphrase: s
 export function applyStagedRestore(gaDir: string, deps: { rename: typeof renameSync } = { rename: renameSync }): 'none' | 'applied' | 'discarded' {
   const stage = stageDir(gaDir);
   const old = join(gaDir, 'restore-old');
-  if (!existsSync(stage)) return 'none';
-  if (!existsSync(join(stage, 'READY'))) {
-    // No READY with a set-aside copy left: the apply had finished and was only cleaning up.
-    const finished = existsSync(old);
-    rmSync(old, { recursive: true, force: true });
+  const ready = readyFile(gaDir);
+  // The set-aside copy goes last: with no READY, one still there means the apply had finished and was only cleaning up.
+  const finished = existsSync(old);
+  if (!existsSync(stage) || !existsSync(ready)) {
+    if (!existsSync(stage) && !finished) { rmSync(ready, { force: true }); return 'none'; }
+    rmSync(ready, { force: true });
     rmSync(stage, { recursive: true, force: true });
+    rmSync(old, { recursive: true, force: true });
     return finished ? 'applied' : 'discarded';
   }
   const move = (from: string, to: string) => { mkdirSync(dirname(to), { recursive: true }); deps.rename(from, to); };
   for (const f of ['store/ga.db-wal', 'store/ga.db-shm']) if (existsSync(join(gaDir, f))) move(join(gaDir, f), join(old, f));
-  const units = readdirSync(stage).filter((n) => n !== 'READY' && n !== 'READY.tmp').flatMap((n) =>
+  const units = readdirSync(stage).flatMap((n) =>
     n === 'store' ? ['store/ga.db', 'store/binary'].filter((u) => existsSync(join(stage, u))) : [n]);
   for (const u of units) {
     if (!existsSync(join(stage, u))) continue; // moved in before a crash
@@ -86,9 +95,9 @@ export function applyStagedRestore(gaDir: string, deps: { rename: typeof renameS
     writeFileSync(`${cur}.tmp`, JSON.stringify(merged, null, 2), { mode: 0o600 });
     renameSync(`${cur}.tmp`, cur);
   }
-  rmSync(join(stage, 'READY'));
-  rmSync(old, { recursive: true, force: true });
+  rmSync(ready);
   rmSync(stage, { recursive: true, force: true });
+  rmSync(old, { recursive: true, force: true });
   return 'applied';
 }
 

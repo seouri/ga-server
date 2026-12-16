@@ -107,6 +107,32 @@ describe('restore', () => {
     expect(existsSync(join(b.dir, 'restore-stage'))).toBe(false);
   });
 
+  it('does not hang when the archive fails partway through a chunked stream', async () => {
+    const { b } = await setup();
+    const entry = (path: string, body: Buffer) => {
+      const p = Buffer.from(path); const h = Buffer.alloc(4); h.writeUInt32BE(p.length);
+      const n = Buffer.alloc(8); n.writeBigUInt64BE(BigInt(body.length));
+      return Buffer.concat([h, p, n, body]);
+    };
+    const enc = encryptStream(PASS, '1.0.0');
+    const parts: Buffer[] = [];
+    enc.on('data', (c) => parts.push(c));
+    enc.end(Buffer.concat([entry('../x', Buffer.alloc(20 * 1024 * 1024)), Buffer.alloc(4)]));
+    await new Promise((r) => enc.on('end', r));
+    const file = Buffer.concat(parts);
+    const chunks = []; for (let i = 0; i < file.length; i += 65536) chunks.push(file.subarray(i, i + 65536));
+    await expect(stageRestore(b.dir, Readable.from(chunks), PASS)).rejects.toThrow();
+    expect(existsSync(join(b.dir, 'restore-stage'))).toBe(false);
+  }, 15000);
+
+  it('reports applied when a crash left only the set-aside copy', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ga-restore-'));
+    put(dir, 'restore-old/config.json', '{}');
+    expect(applyStagedRestore(dir)).toBe('applied');
+    expect(existsSync(join(dir, 'restore-old'))).toBe(false);
+    rmSync(dir, { recursive: true });
+  });
+
   it('discards a stage without READY', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ga-restore-'));
     put(dir, 'config.json', '{"patientId":"b"}');
@@ -159,7 +185,7 @@ describe('ga restore', () => {
     const out: string[] = [];
     await restoreCommand(file, b.dir, { GA_BACKUP_PASSPHRASE: PASS }, async () => ({ client: b.client, patientId: pb }), (m) => out.push(m));
     expect(out.join('\n')).toContain('Restore staged. Restart GA to finish: docker compose restart');
-    expect(existsSync(join(b.dir, 'restore-stage', 'READY'))).toBe(true);
+    expect(existsSync(join(b.dir, 'restore-stage.ready'))).toBe(true);
     expect(out.join('\n')).not.toContain(PASS);
     void pa;
   });
