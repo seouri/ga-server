@@ -612,3 +612,17 @@ test('a token GA issues is logged with the app it went to, never the token', asy
     expect(lines.join('\n')).not.toContain(t.access_token);
   } finally { log.mockRestore(); }
 });
+
+test('a header without the exact "Bearer " word says so, and still gives the shape', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await start();
+    for (const h of [`bearer ${'a'.repeat(43)}`, 'a'.repeat(43)]) {
+      await fetch(`${base}/mcp`, { method: 'POST', headers: { authorization: h, 'x-forwarded-for': '198.51.100.9' } });
+    }
+    expect(log.mock.calls.map((c) => c.join(' '))).toEqual([
+      'mcp: token refused (not GA\'s format: no "Bearer " prefix, 43 characters, 0 dots)',
+      'mcp: token refused (not GA\'s format: no "Bearer " prefix, 43 characters, 0 dots)',
+    ]);
+  } finally { log.mockRestore(); }
+});

@@ -187,8 +187,9 @@ export function createGateway(deps: GatewayDeps): http.Server {
     const m = /^Bearer ([A-Za-z0-9_-]{1,200})$/.exec(req.headers.authorization ?? '');
     const at = m && (await provider.AccessToken.find(m[1], { ignoreExpiration: true }));
     // Shape only, never the token: a JWT or id token sent by mistake vs a token of ours GA no longer holds (e.g. after a wipe).
-    const given = /^Bearer (.*)$/i.exec(req.headers.authorization ?? '')?.[1] ?? '';
-    const why = !m ? `not GA's format: ${given.length} characters, ${given.split('.').length - 1} dots`
+    const h = req.headers.authorization ?? '';
+    const given = h.replace(/^bearer /i, '');
+    const why = !m ? `not GA's format: ${/^Bearer /.test(h) ? '' : 'no "Bearer " prefix, '}${given.length} characters, ${given.split('.').length - 1} dots`
       : !at ? `not issued by this GA: ${given.length} characters` : at.aud !== resource ? 'wrong resource' : !at.scopes.has('ga') ? 'no ga scope' : undefined;
     if (why) {
       if (req.headers.authorization) note(`mcp: token refused (${why})`);
