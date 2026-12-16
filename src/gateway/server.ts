@@ -2,8 +2,9 @@
 // MCP over HTTP at /mcp (bearer token), one-time upload pages at /upload/<token>, owner confirmation of chat-app previews at /confirm/<code>, the hospital login return at /callback and the share pages at /s/...
 // Without a public URL it serves only /s/... and /callback.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { pipeline } from 'node:stream';
 import type { MedplumClient } from '@medplum/core';
 import http from 'node:http';
 import { calendarFor, toIcs } from '../calendar.ts';
@@ -11,7 +12,10 @@ import { healthMaintenance } from '../maintenance.ts';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
-import { GaError, getClient, loadConfig, storeUrl } from '../config.ts';
+import { GaError, defaultConfigPath, getClient, loadConfig, storeUrl } from '../config.ts';
+import { writeArchive } from '../backup/archive.ts';
+import { BackupError, encryptStream } from '../backup/format.ts';
+import { recordIsEmpty, roomFor, stageRestore } from '../backup/restore.ts';
 import { findConfirmPage, takeConfirmPage } from '../confirm.ts';
 import type { ToolDeps } from '../mcp.ts';
 import { completeLogin } from '../smart/actions.ts';
@@ -46,12 +50,15 @@ export type GatewayDeps = {
   notify?: { dir: string; client?: MedplumClient; now?: () => Date; onIncoming?: (m: { from: string; text: string; at: string }) => Promise<void>; onSent?: (text: string) => void };
   storeHealthy?: () => Promise<boolean>; // the host's health check (GET /healthz); absent means always healthy
   setupCode?: string; // cloud first sign-up: the code the owner types before saving a passkey (GA_SETUP_CODE)
+  // Owner pages /backup and /restore; absent means those routes are 404. gaDir: the install's .ga; restart: called once a restore is staged.
+  backup?: { gaDir: string; empty: () => Promise<{ empty: true } | { empty: false; reason: string }>; restart: () => void; gaVersion: string };
   verifyPasskey?: (response: AuthenticationResponseJSON, expectedChallenge: string) => Promise<boolean>;
 };
 
 type Req = http.IncomingMessage;
 type Res = http.ServerResponse;
 const PORT = 8110;
+const BACKUP_MIN = 12;
 const SETUP_MIN = 12;
 const SETUP_TOKEN_MS = 10 * 60_000;
 const CHALLENGE_MS = 5 * 60_000;
@@ -343,6 +350,59 @@ export function createGateway(deps: GatewayDeps): http.Server {
     return send(res, 404, renderInactive());
   }
 
+  // Owner pages: a signed-out visitor gets the passkey page; every POST needs the owner cookie and this site's own Origin.
+  async function backupRoutes(req: Req, res: Res, ip: string, page: 'backup' | 'restore', action: string): Promise<void> {
+    const b = deps.backup!;
+    const path = `/${page}`;
+    const owner = isOwner(deps.dir, req.headers.cookie);
+    if (action === '' && req.method === 'GET') {
+      if (!owner) return signInPage(res, page);
+      const nonce = randomBytes(16).toString('base64');
+      return page === 'backup' ? send(res, 200, pages.backupPage()) : send(res, 200, pages.restorePage(nonce), undefined, scriptCsp(nonce));
+    }
+    if (action === '/login' && req.method === 'POST') return signIn(req, res, ip, page, path);
+    if (action !== '' || req.method !== 'POST') return send(res, 404, renderInactive());
+    const refuse = (status: number, text: string): void => json(res, status, { done: text }, { Connection: 'close' });
+    if (!owner) return refuse(403, 'Sign in first: reload the page.');
+    if (req.headers.origin !== new URL(pub!).origin) return refuse(403, 'This request did not come from GA.');
+    if (page === 'backup') {
+      const f = new URLSearchParams((await body(req)) ?? '');
+      const [p1, p2] = [f.get('p1') ?? '', f.get('p2') ?? ''];
+      if (p1 !== p2) return send(res, 200, pages.backupPage('The passphrases do not match.'));
+      if (p1.length < BACKUP_MIN) return send(res, 200, pages.backupPage(`The passphrase needs at least ${BACKUP_MIN} characters.`));
+      const enc = encryptStream(p1, b.gaVersion);
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="ga-backup-${new Date().toISOString().slice(0, 10)}.gabackup"`, 'Cache-Control': 'no-store' });
+      res.on('finish', () => {
+        const f = join(b.gaDir, 'backup.json');
+        writeFileSync(`${f}.tmp`, JSON.stringify({ lastDownload: new Date().toISOString() }));
+        renameSync(`${f}.tmp`, f);
+      });
+      // An error (not a bare destroy) so writeArchive stops waiting on drain and its finally removes the snapshot.
+      res.on('close', () => { if (!res.writableFinished) enc.destroy(new Error('client went away')); });
+      pipeline(enc, res, () => {});
+      writeArchive(b.gaDir, enc).then(() => enc.end(), (e) => enc.destroy(e));
+      return;
+    }
+    const length = req.headers['content-length'];
+    if (length === undefined) return refuse(411, 'The file size is missing: use the restore page.');
+    const e = await b.empty();
+    if (!e.empty) return refuse(409, e.reason);
+    if (!roomFor(b.gaDir, Number(length))) return refuse(413, "not enough free space on GA's disk for this backup");
+    clearTimeout(deadlines.get(req));
+    req.socket.setTimeout(UPLOAD_IDLE_MS, () => req.socket.destroy());
+    let pass = '';
+    try { pass = decodeURIComponent(String(req.headers['x-ga-passphrase'] ?? '')); } catch {}
+    try {
+      await stageRestore(b.gaDir, req, pass);
+    } catch (err) {
+      if (err instanceof BackupError) return refuse(400, err.message);
+      throw err;
+    }
+    const oneContainer = process.env.GA_ONE_CONTAINER === '1';
+    res.on('finish', () => b.restart());
+    json(res, 200, { done: oneContainer ? 'Restored. GA restarts now; sign in again in a minute.' : 'Restore staged. Restart GA to finish: docker compose restart' });
+  }
+
   async function handle(req: Req, res: Res): Promise<void> {
     let url: URL;
     try {
@@ -386,6 +446,8 @@ export function createGateway(deps: GatewayDeps): http.Server {
     if (path === '/setup') return send(res, 404, renderInactive());
     const e = /^\/enroll\/([A-Za-z0-9_-]+)$/.exec(path);
     if (e) return enroll(req, res, ip, e[1]);
+    const bk = deps.backup && /^\/(backup|restore)(\/login)?$/.exec(path);
+    if (bk) return backupRoutes(req, res, ip, bk[1] as 'backup' | 'restore', bk[2] ?? '');
     const u = /^\/upload\/([A-Za-z0-9_-]+)(\/login)?$/.exec(path);
     if (u) return upload(req, res, ip, u[1], u[2] ?? '', url.searchParams.get('name') ?? 'upload');
     const k = /^\/confirm\/([A-Za-z0-9_-]{43})(\/login)?$/.exec(path);
@@ -427,6 +489,12 @@ export async function serveGateway(): Promise<void> {
     publicUrl,
     setupCode,
     notify: replier ? { dir: nd, client, onIncoming: replier.onIncoming, onSent: replier.remember } : undefined,
+    backup: {
+      gaDir: dirname(defaultConfigPath()),
+      empty: () => recordIsEmpty(client, cfg.patientId),
+      restart: () => { if (process.env.GA_ONE_CONTAINER === '1') process.exit(0); },
+      gaVersion: JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version,
+    },
     storeHealthy: () => fetch(new URL('healthz', storeUrl(cfg)), { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false),
     dir: gatewayDir(),
     tools: remoteTools(client, cfg, cfg.patientId),

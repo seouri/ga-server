@@ -109,3 +109,35 @@ export const confirmDone = (r: { done: string; link?: string; qr?: string }): st
   doc('Done', `<h1>${esc(r.done)}</h1>${r.link ? `<p><a href="${esc(r.link)}">${esc(r.link)}</a></p>` : ''}${r.qr ? `<p><img src="${esc(r.qr)}" alt="QR code of the link"></p>` : ''}<p>You can close this window and return to your chat.</p>`);
 
 export const confirmFailed = (why: string): string => msg('Not done', `That did not work: ${why}`);
+
+// A plain form post, no script: the browser downloads the file the response streams. The passphrase is never echoed.
+export const backupPage = (notice = ''): string =>
+  doc('Back up GA', `<h1>Back up GA</h1>${notice ? `<p><strong>${esc(notice)}</strong></p>` : ''}
+<p>The file holds your whole record: records, imported files, passkeys, shares and settings. Hospital sign-ins are included; the store's access token and the gateway's sessions are not.</p>
+<p>GA never keeps your passphrase. If you forget it, this file cannot be opened.</p>
+<form method="post" action="/backup">
+<p><input type="password" name="p1" autocomplete="new-password" aria-label="Passphrase" placeholder="Passphrase (at least 12 characters)" required></p>
+<p><input type="password" name="p2" autocomplete="new-password" aria-label="Passphrase again" placeholder="Passphrase again" required></p>
+<button>Download backup</button></form>`);
+
+// Posts the picked file as the raw body; the passphrase goes in a header (URI-encoded: headers are Latin-1).
+export const restorePage = (nonce: string): string =>
+  doc('Restore GA', `<h1>Restore GA from a backup</h1>
+<p>Only into a new, empty GA: this one refuses a restore once it holds records or a hospital connection.</p>
+<p><input type="file" id="f" accept=".gabackup"></p>
+<p><input type="password" id="p" autocomplete="off" aria-label="Passphrase" placeholder="Backup passphrase"></p>
+<button id="go">Restore</button><p id="m" class="mut"></p>
+<script nonce="${esc(nonce)}">
+const m = document.getElementById('m');
+document.getElementById('go').addEventListener('click', async () => {
+  const f = document.getElementById('f').files[0];
+  if (!f) return;
+  m.textContent = 'Uploading...';
+  try {
+    const r = await fetch('/restore', { method: 'POST', headers: { 'x-ga-passphrase': encodeURIComponent(document.getElementById('p').value) }, body: f });
+    m.textContent = (await r.json()).done;
+  } catch {
+    m.textContent = 'The restore failed. Reload the page to try again.';
+  }
+});
+</script>`);
