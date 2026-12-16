@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { afterImport } from './concept-auto.ts';
 import { defaultConfigPath, GaError, getClient, loadConfig } from './config.ts';
 import { detectKind, DOCUMENT_EXT, importAny } from './import.ts';
@@ -93,6 +94,12 @@ try {
   } else if ((process.argv[2] === 'merge' || (process.argv[2] === 'duplicates' && process.argv[3] === 'merge')) && process.argv.length <= 6) {
     const { mergeCommand } = await import('./merge-cli.ts');
     await mergeCommand(await getClient(loadConfig()), process.argv.slice(2), console.log);
+  } else if (process.argv[2] === 'restore' && process.argv.length === 4) {
+    const { restoreCommand } = await import('./backup/restore.ts');
+    await restoreCommand(process.argv[3], dirname(defaultConfigPath()), process.env, async () => {
+      const cfg = loadConfig();
+      return { client: await getClient(cfg), patientId: cfg.patientId };
+    }, console.log);
   } else if (process.argv[2] === 'perf' && (process.argv.length === 3 || (process.argv[3] === '--days' && /^[1-9]\d*$/.test(process.argv[4] ?? '') && process.argv.length === 5))) {
     console.log((await import('./perf.ts')).perfSummary(process.argv[4] ? Number(process.argv[4]) : 7));
   } else if (process.argv[2] === 'mcp') {
@@ -139,7 +146,7 @@ try {
   } else if (process.argv[2] === 'ui' && /^( --port \d{2,5})?$/.test(process.argv.slice(3).map((a) => ` ${a}`).join(''))) {
     await (await import('./ui/server.ts')).serveUi(process.argv[4] ? Number(process.argv[4]) : undefined); // keeps running: the page is served until Ctrl-C
   } else if (!(await smartCommand(process.argv.slice(2))) && !(await shareCommand(process.argv.slice(2)))) {
-    throw new GaError('usage: ga setup [fhir-base-url] | ga migrate [--delete-old] [--accept] | ga migrate-store [--file <path>] [--yes] [--services-stopped] | ga concepts [--suggested|--agent [--since YYYY-MM-DD]|apply] | ga import <path> [--tz <IANA zone>] | ga whats-new [--since YYYY-MM-DD] | ga maintenance [--as-of YYYY-MM-DD] | ga duplicates merge [--yes] | ga merge <Type/id> <Type/id> [--yes] | ga merge --log | ga perf [--days N] | ga ui [--port N] | ga mcp | ga keys | ga connect <fhir-base-url> | ga sync | ga status | ga disconnect <source> | ga operator show|use|update|check | ga share … | ga calendar [revoke] | ga notify setup|test|status|off | ga gateway serve | ga passkey link | ga apps [disconnect <clientId>] | ga shares | ga revoke <id>');
+    throw new GaError('usage: ga setup [fhir-base-url] | ga migrate [--delete-old] [--accept] | ga migrate-store [--file <path>] [--yes] [--services-stopped] | ga concepts [--suggested|--agent [--since YYYY-MM-DD]|apply] | ga import <path> [--tz <IANA zone>] | ga whats-new [--since YYYY-MM-DD] | ga maintenance [--as-of YYYY-MM-DD] | ga duplicates merge [--yes] | ga merge <Type/id> <Type/id> [--yes] | ga merge --log | ga restore <backup file> | ga perf [--days N] | ga ui [--port N] | ga mcp | ga keys | ga connect <fhir-base-url> | ga sync | ga status | ga disconnect <source> | ga operator show|use|update|check | ga share … | ga calendar [revoke] | ga notify setup|test|status|off | ga gateway serve | ga passkey link | ga apps [disconnect <clientId>] | ga shares | ga revoke <id>');
   }
 } catch (e) {
   if (e instanceof GaError) {

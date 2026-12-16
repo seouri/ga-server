@@ -16,9 +16,12 @@ export async function tempStore(dir = mkdtempSync(join(tmpdir(), 'ga-test-store-
   const token = readFileSync(join(dir, 'store', 'token'), 'utf8').trim();
   return {
     dir, base, token, client: new MedplumClient({ baseUrl: base, fetch: bearer(token) }),
-    async close() {
+    async stop() {
       server.closeAllConnections();
       await new Promise((r) => server.close(r));
+    },
+    async close() {
+      await this.stop();
       rmSync(dir, { recursive: true, force: true });
     },
   };
