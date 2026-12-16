@@ -347,7 +347,7 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
         'Returns age and sex; problems, medications and allergies (currency "current" or "unconfirmed" by the hospital currency rule; an allergy row with currency "none known" says no known allergies, never an allergy); key labs ' +
         '(A1c, glucose, lipids, creatinine, eGFR, ALT, AST, hemoglobin, platelets, potassium, sodium, TSH, whichever exist: the lab_results summary entry, ' +
         'latest and previous value); latest weight, BMI (clinic: recorded, or computed by GA from weight and height), blood pressure and resting heart rate per setting (clinic/home); health maintenance ' +
-        '(screenings, vaccines and the doctor\'s planned follow-ups worth raising now, upcoming within 6 months, and the byTheWay line; call health_maintenance for dates, why and citations); the last visit; imported sources with their last import date. Each item has its date and source. ' +
+        '(screenings, vaccines and the doctor\'s planned follow-ups worth raising now, upcoming within 6 months, and the byTheWay line (on a cloud install possibly a backup-download reminder; postpone topic "backup" defers it); call health_maintenance for dates, why and citations); the last visit; imported sources with their last import date. Each item has its date and source. ' +
         'Lists and key labs are {rows, total, truncated?}. Flag "read from a document by AI": the value was read from a document by AI; tell the user to check it. ' +
         'A section that failed holds {error}.',
       inputSchema: {},
@@ -371,6 +371,7 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
         'For each new note or message, read it (fhir_read its id) and when a clinician planned a follow-up with a time ("repeat labs in 6 weeks", "see you in 3 months"), offer to record it with record_followup. ' +
         'Call it when a health conversation starts and it has not been shown in this conversation; answer the person\'s question first, then offer the summary in one line. ' +
         'Pass markSeen: true only on the call whose summary you showed (it stores the time, only when nothing failed or was cut: seen: false says why). If truncated, items were cut: say so. since: YYYY-MM-DD, for a one-off look; it never marks seen. ' +
+        'byTheWay: the line to add after answering; on a cloud (one-container) install it can be a reminder to download a backup, which the person defers with postpone topic "backup". ' +
         'Label text: report only what its sections say, quoting the section and the label date; it is not a full interaction screen.',
       inputSchema: { since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), markSeen: z.boolean().optional() },
       annotations: { readOnlyHint: false },

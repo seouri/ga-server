@@ -1,5 +1,7 @@
 // health_summary: a one-call snapshot of the record, built from the other read tools' code; each section fails on its own.
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
+import { backupReminder } from './backup/reminder.ts';
+import { defaultConfigPath } from './config.ts';
 import type { MedplumClient } from '@medplum/core';
 import type { Encounter, Endpoint, Observation, Patient } from '@medplum/fhirtypes';
 import { TAG } from './identity.ts';
@@ -40,9 +42,9 @@ export async function healthSummary(client: MedplumClient, patientId: string, ep
     part(labResults(client, patientId, { summary: true, keyOnly: true, limit: 1000 })),
     part(Promise.all(VITALS.map(vital)).then((r) => r.flat())),
     // The engine's short view, so a chat app whose tool list predates health_maintenance still answers "what's due" from it.
-    part(healthMaintenance(client, patientId, asOf).then((m) => ({
+    part(healthMaintenance(client, patientId, asOf).then(async (m) => ({
       due: m.items.filter((i) => raiseNow(i, asOf)).map(({ name, kind, status, dueDate, importance }) => ({ name, kind, status, dueDate, importance })),
-      upcoming: m.upcoming, byTheWay: m.byTheWay,
+      upcoming: m.upcoming, byTheWay: m.byTheWay ?? await backupReminder(client, patientId, dirname(defaultConfigPath()), process.env.GA_PUBLIC_URL, new Date()).catch(() => undefined),
       note: 'call health_maintenance for the full list: guideline and doctor\'s-plan dates, why it matters and the citation',
     }))),
     // date lt tomorrow: Medplum sorts undated encounters first on -date, and a future one is not a visit yet.

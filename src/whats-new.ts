@@ -1,4 +1,5 @@
 // whats_new: records that arrived since a time, counted by kind, and the "last seen" marker.
+import { backupReminder } from './backup/reminder.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { MedplumClient } from '@medplum/core';
@@ -348,6 +349,7 @@ export async function whatsNew(client: MedplumClient, patientId: string, eps: Pr
   const outOfRange = failed(labs) ? labs : cut(labs.recent, OUT_OF_RANGE);
   const context = { currentMedications: names('medications'), activeProblems: names('problems'), recentOutOfRange: outOfRange };
   const truncated = !!kept.truncated || omitted > 0 || [context.currentMedications, context.activeProblems, outOfRange].some((c) => 'truncated' in c);
+  const byTheWay = (!failed(upkeep) && upkeep.byTheWay) || await backupReminder(client, patientId, opts.dir ?? dirname(defaultConfigPath()), process.env.GA_PUBLIC_URL, now).catch(() => undefined);
   let seen: { seen: boolean; seenReason?: string } | undefined;
   if (opts.markSeen) {
     const reason = opts.since ? 'a since date was given'
@@ -359,7 +361,7 @@ export async function whatsNew(client: MedplumClient, patientId: string, eps: Pr
   }
   return {
     note: NOTE, since, ...(!opts.since && !stored && { firstRun: true as const }), ...seen,
-    ...(!failed(upkeep) && upkeep.byTheWay && { byTheWay: upkeep.byTheWay }),
+    ...(byTheWay && { byTheWay }),
     tally: failed(arrived) ? arrived : arrived.tally, items, itemsTotal, ...(kept.truncated && { truncated: true as const }),
     ...(Object.keys(errors).length && { sectionErrors: errors }), medicationCheck, ...(omitted > OMITTED_NAMES && { medicationCheckOmitted: omitted }), context,
   };

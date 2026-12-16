@@ -9,7 +9,7 @@ import type { GuidelineItem, Rules, Status } from './screenings.ts';
 import { addDays, addMonths, type Evidence, immunityOf, loadSchedule, vaccineGaps } from './vaccines.ts';
 
 export const REMINDER = 'urn:ga-server:reminder'; // Basic.code system; codes not-now, postpone, dismiss, done, followup
-const X = { topic: 'urn:ga-server:ext:topic', until: 'urn:ga-server:ext:until', due: 'urn:ga-server:ext:due', quote: 'urn:ga-server:ext:quote', ai: 'urn:ga-server:ext:extracted-by-llm', doneDate: 'urn:ga-server:ext:done-date', method: 'urn:ga-server:ext:method', where: 'urn:ga-server:ext:where' };
+export const X = { topic: 'urn:ga-server:ext:topic', until: 'urn:ga-server:ext:until', due: 'urn:ga-server:ext:due', quote: 'urn:ga-server:ext:quote', ai: 'urn:ga-server:ext:extracted-by-llm', doneDate: 'urn:ga-server:ext:done-date', method: 'urn:ga-server:ext:method', where: 'urn:ga-server:ext:where' };
 export const fullDay = (d: string) => `${d}${'-01-01'.slice(d.length - 4)}`; // 'YYYY' and 'YYYY-MM' count from their first day
 
 export type Plan = { topic?: string; due?: string; status?: string; asOf: string; from: 'epic' | 'agent'; source?: string; id?: string; quote?: string; last?: string; flags?: string[] };
@@ -66,6 +66,19 @@ export function epicPlans(hm: Observation[], birthDate?: string): Plan[] {
 const ORDER: Status[] = ['overdue', 'due', 'due soon', 'discuss', 'postponed', 'done', 'not for you'];
 const RANK: Importance[] = ['high', 'medium', 'low'];
 export const DAYS: Record<Importance, number> = { high: 14, medium: 60, low: 365 };
+
+// The newest not-now / postpone / dismiss reminder per topic (lower-case) wins.
+export function newestReminders(reminders: Basic[]): Map<string, Basic> {
+  const newest = new Map<string, Basic>();
+  for (const b of reminders) {
+    const code = b.code?.coding?.[0]?.code;
+    const topic = cleanName(text(b.extension?.find((e) => e.url === X.topic)) ?? '').toLowerCase();
+    if (!topic || (code !== 'not-now' && code !== 'postpone' && code !== 'dismiss')) continue;
+    const when = (x: Basic) => `${x.created ?? ''}|${x.meta?.lastUpdated ?? ''}`; // created is a date: the save time breaks same-day ties
+    if (!newest.has(topic) || when(b) > when(newest.get(topic)!)) newest.set(topic, b);
+  }
+  return newest;
+}
 
 export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Plan[], reminders: Basic[], rules: Rules, asOf: string): Item[] {
   const day = asOf.slice(0, 10);
@@ -127,15 +140,7 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
     return [i];
   });
 
-  // The newest reminder per topic wins.
-  const newest = new Map<string, Basic>();
-  for (const b of reminders) {
-    const code = b.code?.coding?.[0]?.code;
-    const topic = cleanName(text(b.extension?.find((e) => e.url === X.topic)) ?? '').toLowerCase();
-    if (!topic || (code !== 'not-now' && code !== 'postpone' && code !== 'dismiss')) continue;
-    const when = (x: Basic) => `${x.created ?? ''}|${x.meta?.lastUpdated ?? ''}`; // created is a date: the save time breaks same-day ties
-    if (!newest.has(topic) || when(b) > when(newest.get(topic)!)) newest.set(topic, b);
-  }
+  const newest = newestReminders(reminders);
   for (const i of out) {
     const b = newest.get(i.topic.toLowerCase());
     const code = b?.code?.coding?.[0]?.code;

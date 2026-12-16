@@ -46,7 +46,7 @@ export function registerMaintenanceTools(server: McpServer, deps: ToolDeps): voi
         'Record that the person does not want a health_maintenance item raised now. topic: the item\'s topic exactly as health_maintenance lists it. ' +
         'until (YYYY-MM-DD): hold it until that date; dismiss: true: never mention a low-importance item again (refused for medium or high importance: use not now or a date); neither: "not now", ' +
         `it comes back after ${DAYS.high} days (high importance), ${DAYS.medium} (medium) or ${DAYS.low} (low). Use it when the person says so; no confirmation step. reason: their words, optional. ` +
-        'done: the person says they already had it (give at least the year it was done (YYYY, YYYY-MM or YYYY-MM-DD, in the past); method one of the screening\'s options); not with until or dismiss; not for vaccines.',
+        'topic "backup" (the cloud install\'s backup reminder): not now (14 days) or until only. done: the person says they already had it (give at least the year it was done (YYYY, YYYY-MM or YYYY-MM-DD, in the past); method one of the screening\'s options); not with until or dismiss; not for vaccines.',
       inputSchema: { topic: z.string().min(1), until: DAY.optional(), dismiss: z.boolean().optional(),
         done: z.object({ date: z.string().regex(/^\d{4}(-\d{2}(-\d{2})?)?$/), method: z.string().max(100).optional(), where: z.string().max(100).optional() }).optional(), reason: z.string().max(300).optional() },
       annotations: { destructiveHint: false },
@@ -54,6 +54,12 @@ export function registerMaintenanceTools(server: McpServer, deps: ToolDeps): voi
     async ({ topic, until, dismiss, done, reason }) => {
       try {
         if (until && dismiss) throw new GaError('give until or dismiss, not both');
+        if (topic.trim().toLowerCase() === 'backup') { // the cloud install's backup reminder, not a health_maintenance item
+          if (dismiss || done) throw new GaError('backups can be postponed, not dismissed');
+          const code = until ? 'postpone' : 'not-now';
+          await write(code, 'backup', until ? [{ url: 'urn:ga-server:ext:until', valueDate: until }] : [], `${code} "backup"${until ? ` until ${until}` : ''}${reason ? `: ${reason}` : ''}`);
+          return text({ topic: 'backup', recorded: code, ...(until && { until }) });
+        }
         const { topic: t, importance, kind } = await known(topic);
         if (dismiss && importance !== 'low') throw new GaError(`"${t}" is ${importance} importance and cannot be dismissed: use not now, or until a date`);
         if (done) {
