@@ -80,6 +80,8 @@ export function createGateway(deps: GatewayDeps): http.Server {
   // Strangers can cause these, so at most 100 lines an hour in all.
   const logs = failLimiter(1, 100, 3600_000);
   const note = (line: string): void => { if (!logs.fail('log', Date.now())) console.log(line); };
+  // Accepted /mcp requests (only a chat app holding a token makes them) get their own budget, so normal use never hides a failure line.
+  const mcpLogs = failLimiter(1, 300, 3600_000);
   const oauthFailed = (what: string) => (_ctx: unknown, err: { error?: string; error_description?: string; name?: string }) =>
     note(`oauth ${what} failed: ${err.error ?? err.name ?? 'error'}${err.error && err.error_description ? ` (${err.error_description})` : ''}`);
   provider?.on('grant.error', oauthFailed('token request'));
@@ -207,6 +209,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
   }
 
   async function mcp(req: Req, res: Res, ip: string): Promise<void> {
+    const started = Date.now();
     const client = await bearer(req);
     if (!client || client === 'expired') {
       const reply = () => json(res, 401, { error: 'invalid_token' }, unauthorized);
@@ -215,11 +218,10 @@ export function createGateway(deps: GatewayDeps): http.Server {
     }
     // One line per request: app, JSON-RPC method (tool name for a call), status, error codes, time; never arguments or results.
     const app = appName(client.redirectUris[0]);
-    const started = Date.now();
     const what: string[] = [];
     const errors: number[] = [];
     let tools: number | undefined;
-    res.on('close', () => note(`mcp: ${app} ${what.join(', ') || req.method} → ${res.writableFinished ? res.statusCode : 'closed before reply'}${tools === undefined ? '' : ` (${tools} tools)`}${errors.length ? ` (error ${errors.join(', ')})` : ''}, ${Date.now() - started} ms`));
+    res.on('close', () => mcpLogs.fail('log', Date.now()) || console.log(`mcp: ${app} ${what.join(', ') || req.method} → ${res.writableFinished ? res.statusCode : 'closed before reply'}${tools === undefined ? '' : ` (${tools} tools)`}${errors.length ? ` (error ${errors.join(', ')})` : ''}, ${Date.now() - started} ms`));
     // Stateless: no session, so no GET stream and nothing to DELETE.
     if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' }, { Allow: 'POST' });
     const server = deps.tools({ publicUrl: pub!, clientName: app, dir: deps.dir, disconnect: (id) => disconnectClient(provider, deps.dir, id) });

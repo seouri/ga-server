@@ -33,6 +33,7 @@ let incoming: unknown[] = [];
 let notifyNow = new Date(2026, 10, 7, 12);
 const audits: string[] = [];
 let toolsFail = false;
+let oneTool = false;
 let withNotify = true;
 let storeUp = true;
 let setupCode: string | undefined;
@@ -43,7 +44,9 @@ function start(publicUrl: string | null = PUBLIC): Promise<void> {
     tools: (remote) => {
       calls.push(remote);
       if (toolsFail) throw new Error('secret detail');
-      return new McpServer({ name: 'fake', version: '0' });
+      const m = new McpServer({ name: 'fake', version: '0' });
+      if (oneTool) m.registerTool('fake_tool', { description: 'x' }, async () => ({ content: [] }));
+      return m;
     },
     share: { dir: join(dir, 'share'), load: async () => { throw new Error('unused'); }, log: async () => {}, fetchBinary: async () => { throw new Error('unused'); } },
     completeLogin: async (search) => {
@@ -63,7 +66,7 @@ function start(publicUrl: string | null = PUBLIC): Promise<void> {
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; ok(); }));
 }
 
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ga-gw-')); calls = []; logins = []; incoming = []; withNotify = true; notifyNow = new Date(2026, 10, 7, 12); audits.length = 0; passkeyOk = false; toolsFail = false; storeUp = true; setupCode = undefined; });
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ga-gw-')); calls = []; logins = []; incoming = []; withNotify = true; notifyNow = new Date(2026, 10, 7, 12); audits.length = 0; passkeyOk = false; toolsFail = false; oneTool = false; storeUp = true; setupCode = undefined; });
 afterEach(async () => { await new Promise((ok) => server?.close(ok)); rmSync(dir, { recursive: true, force: true }); });
 
 // A second provider on the same directory mints tokens the gateway will find.
@@ -650,5 +653,28 @@ test('each accepted /mcp request is logged by app, method, status and time; neve
     expect(lines[2]).toMatch(/^mcp: Gemini app GET → 405, \d+ ms$/);
     expect(lines[3]).toBe('gateway error on /mcp: Error');
     expect(lines.join('\n')).not.toMatch(/secret|Bearer/);
+  } finally { log.mockRestore(); }
+});
+
+test('the tool list line says how many tools GA sent', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    oneTool = true;
+    await start();
+    const { token } = await mint({ redirect: 'https://oauth-redirect.googleusercontent.com/r/x' });
+    const r = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+    expect(await r.text()).toContain('fake_tool');
+    expect(log.mock.calls.map((c) => c.join(' '))).toEqual([expect.stringMatching(/^mcp: Gemini app tools\/list → 200 \(1 tools\), \d+ ms$/)]);
+  } finally { log.mockRestore(); }
+});
+
+test('busy chat-app use never uses up the budget for failure lines', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await start();
+    const { token } = await mint();
+    for (let i = 0; i < 100; i++) await (await initialize(token)).text();
+    await initialize('junk', '198.51.100.77');
+    expect(log.mock.calls.map((c) => c.join(' '))).toContain('mcp: token refused (not issued by this GA: 4 characters)');
   } finally { log.mockRestore(); }
 });
