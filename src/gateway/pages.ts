@@ -132,6 +132,8 @@ const m = document.getElementById('m');
 document.getElementById('go').addEventListener('click', async () => {
   const f = document.getElementById('f').files[0];
   if (!f) return;
+  const go = document.getElementById('go');
+  go.disabled = true;
   m.textContent = 'Uploading...';
   try {
     const r = await fetch('/restore', { method: 'POST', headers: { 'x-ga-passphrase': encodeURIComponent(document.getElementById('p').value) }, body: f });
@@ -139,5 +141,6 @@ document.getElementById('go').addEventListener('click', async () => {
   } catch {
     m.textContent = 'The restore failed. Reload the page to try again.';
   }
+  go.disabled = false;
 });
 </script>`);

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -192,4 +192,48 @@ test('without backup deps the four routes are 404', async () => {
       for (const method of ['GET', 'POST']) expect((await fetch(b + p, { method, headers: { cookie } })).status).toBe(404);
     }
   } finally { bare.closeAllConnections(); await new Promise((ok) => bare.close(ok)); }
+});
+
+test('a second restore while one is running is refused, and the first still stages', async () => {
+  const src = await mk();
+  await patient(src);
+  const file = await backupOf(src);
+  const half = file.length >> 1;
+  // The first holds its body open after half the bytes.
+  const first = http.request(`${base}/restore`, { method: 'POST', headers: { origin: PUBLIC, cookie, 'x-ga-passphrase': encodeURIComponent(PASS), 'content-length': String(file.length) } });
+  const firstDone = new Promise<{ status: number; text: string }>((ok, no) => {
+    first.on('response', (res) => { let t = ''; res.on('data', (c) => (t += c)); res.on('end', () => ok({ status: res.statusCode!, text: t })); });
+    first.on('error', no);
+  });
+  first.write(file.subarray(0, half));
+  await new Promise((r) => setTimeout(r, 300));
+  const second = await restore(file);
+  expect(second.status).toBe(409);
+  expect((await second.json()).done).toBe('a restore is already running');
+  first.end(file.subarray(half));
+  expect((await firstDone).status).toBe(200);
+  expect(existsSync(join(target.dir, 'restore-stage.ready'))).toBe(true);
+  // The flag is released: a later restore is not refused for running (it is refused for the staged... only by emptiness, still empty).
+  expect((await restore(file)).status).toBe(200);
+});
+
+test('a backup.json that cannot be written does not crash the gateway', async () => {
+  mkdirSync(join(target.dir, 'backup.json')); // rename onto a directory fails
+  const r = await form(PASS, PASS);
+  expect((await r.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  await new Promise((ok) => setTimeout(ok, 200));
+  expect((await fetch(`${base}/backup`, { headers: { cookie } })).status).toBe(200);
+});
+
+test('writeArchive failing mid-stream truncates the download and records nothing', async () => {
+  const bad = join(target.dir, 'unreadable.txt');
+  writeFileSync(bad, 'x');
+  chmodSync(bad, 0o000);
+  try {
+    const r = await form(PASS, PASS);
+    await expect(r.arrayBuffer()).rejects.toThrow();
+  } finally { chmodSync(bad, 0o600); }
+  await new Promise((ok) => setTimeout(ok, 200));
+  expect(existsSync(join(target.dir, 'backup.json'))).toBe(false);
+  expect(existsSync(join(target.dir, 'tmp')) ? readdirSync(join(target.dir, 'tmp')).filter((n) => n.startsWith('backup-')) : []).toEqual([]);
 });

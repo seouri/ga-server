@@ -350,6 +350,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
     return send(res, 404, renderInactive());
   }
 
+  let restoring = false;
   // Owner pages: a signed-out visitor gets the passkey page; every POST needs the owner cookie and this site's own Origin.
   async function backupRoutes(req: Req, res: Res, ip: string, page: 'backup' | 'restore', action: string): Promise<void> {
     const b = deps.backup!;
@@ -373,9 +374,11 @@ export function createGateway(deps: GatewayDeps): http.Server {
       const enc = encryptStream(p1, b.gaVersion);
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="ga-backup-${new Date().toISOString().slice(0, 10)}.gabackup"`, 'Cache-Control': 'no-store' });
       res.on('finish', () => {
-        const f = join(b.gaDir, 'backup.json');
-        writeFileSync(`${f}.tmp`, JSON.stringify({ lastDownload: new Date().toISOString() }));
-        renameSync(`${f}.tmp`, f);
+        const file = join(b.gaDir, 'backup.json');
+        try { // a failed note of the date (disk full) must not crash the gateway or change the finished download
+          writeFileSync(`${file}.tmp`, JSON.stringify({ lastDownload: new Date().toISOString() }));
+          renameSync(`${file}.tmp`, file);
+        } catch {}
       });
       // An error (not a bare destroy) so writeArchive stops waiting on drain and its finally removes the snapshot.
       res.on('close', () => { if (!res.writableFinished) enc.destroy(new Error('client went away')); });
@@ -385,22 +388,27 @@ export function createGateway(deps: GatewayDeps): http.Server {
     }
     const length = req.headers['content-length'];
     if (length === undefined) return refuse(411, 'The file size is missing: use the restore page.');
-    const e = await b.empty();
-    if (!e.empty) return refuse(409, e.reason);
-    if (!roomFor(b.gaDir, Number(length))) return refuse(413, "not enough free space on GA's disk for this backup");
-    clearTimeout(deadlines.get(req));
-    req.socket.setTimeout(UPLOAD_IDLE_MS, () => req.socket.destroy());
-    let pass = '';
-    try { pass = decodeURIComponent(String(req.headers['x-ga-passphrase'] ?? '')); } catch {}
+    // Two stagings would wipe each other's files and leave a mixed record marked complete.
+    if (restoring) return refuse(409, 'a restore is already running');
+    restoring = true;
     try {
-      await stageRestore(b.gaDir, req, pass);
-    } catch (err) {
-      if (err instanceof BackupError) return refuse(400, err.message);
-      throw err;
-    }
-    const oneContainer = process.env.GA_ONE_CONTAINER === '1';
-    res.on('finish', () => b.restart());
-    json(res, 200, { done: oneContainer ? 'Restored. GA restarts now; sign in again in a minute.' : 'Restore staged. Restart GA to finish: docker compose restart' });
+      const e = await b.empty();
+      if (!e.empty) return refuse(409, e.reason);
+      if (!roomFor(b.gaDir, Number(length))) return refuse(413, "not enough free space on GA's disk for this backup");
+      clearTimeout(deadlines.get(req));
+      req.socket.setTimeout(UPLOAD_IDLE_MS, () => req.socket.destroy());
+      let pass = '';
+      try { pass = decodeURIComponent(String(req.headers['x-ga-passphrase'] ?? '')); } catch {}
+      try {
+        await stageRestore(b.gaDir, req, pass);
+      } catch (err) {
+        if (err instanceof BackupError) return refuse(400, err.message);
+        throw err;
+      }
+      const oneContainer = process.env.GA_ONE_CONTAINER === '1';
+      res.on('finish', () => b.restart());
+      json(res, 200, { done: oneContainer ? 'Restored. GA restarts now; sign in again in a minute.' : 'Restore staged. Restart GA to finish: docker compose restart' });
+    } finally { restoring = false; }
   }
 
   async function handle(req: Req, res: Res): Promise<void> {
