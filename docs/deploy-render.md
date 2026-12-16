@@ -69,6 +69,6 @@ Restore works only into an empty GA: no records and no hospital connected.
 2. Open it, type the setup code and save a passkey.
 3. Before connecting anything, open `/restore`, pick the backup file, and type its passphrase.
 
-One restore runs at a time. GA restarts when it is done. After a restore, share links and hospital sign-ins may need renewing, because they belong to the old address. GA names them in the result. Ask your chat app to connect the hospital again if a sync fails.
+One restore runs at a time. GA restarts when it is done. After a restore, share links and hospital sign-ins made for the old address may need renewing: check `ga shares` and `ga status` in Render's Shell. Ask your chat app to connect the hospital again if a sync fails.
 
 On a computer you can restore from the command line instead: `ga restore <file>`. It asks for the passphrase (or reads `GA_BACKUP_PASSPHRASE`) and needs twice the file's size free. Then restart GA as it says.

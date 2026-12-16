@@ -84,7 +84,7 @@ docker compose up -d
 
 ### Restore from a `.gabackup` file
 
-A `.gabackup` file (downloaded at `/backup` on a Render install) restores with `node src/cli.ts restore <file>` (passphrase from `GA_BACKUP_PASSPHRASE` or a prompt). It works only into an empty GA: no records and no hospital connected. It needs twice the file's size free. Then run `docker compose restart` to finish. Share links and hospital sign-ins may need renewing. See [Deploy to Render](deploy-render.md).
+A `.gabackup` file (downloaded at `/backup` on a Render install) restores with `node src/cli.ts restore <file>` (passphrase from `GA_BACKUP_PASSPHRASE` or a prompt). It works only into an empty GA: no records and no hospital connected. It needs twice the file's size free. Then run `docker compose restart` to finish (on Render, restart the service). Share links and hospital sign-ins may need renewing. See [Deploy to Render](deploy-render.md).
 
 ## Uninstall
 
