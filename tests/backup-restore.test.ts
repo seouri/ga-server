@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { type PathLike, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { type PathLike, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
@@ -90,6 +90,7 @@ describe('restore', () => {
     let n = 0;
     const rename = (from: PathLike, to: PathLike) => { if (++n === 2) throw new Error('crash'); renameSync(from, to); };
     expect(() => applyStagedRestore(b.dir, { rename })).toThrow('crash');
+    expect(statSync(join(b.dir, 'restore-old')).mode & 0o777).toBe(0o700); // the set-aside record stays private while it waits
     expect(applyStagedRestore(b.dir)).toBe('applied');
     await check(b.dir, pa, token);
   });

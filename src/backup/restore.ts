@@ -78,7 +78,7 @@ export function applyStagedRestore(gaDir: string, deps: { rename: typeof renameS
     rmSync(old, { recursive: true, force: true });
     return finished ? 'applied' : 'discarded';
   }
-  const move = (from: string, to: string) => { mkdirSync(dirname(to), { recursive: true }); deps.rename(from, to); };
+  const move = (from: string, to: string) => { mkdirSync(dirname(to), { recursive: true, mode: 0o700 }); deps.rename(from, to); };
   for (const f of ['store/ga.db-wal', 'store/ga.db-shm']) if (existsSync(join(gaDir, f))) move(join(gaDir, f), join(old, f));
   const units = readdirSync(stage).filter((n) => !n.startsWith('restore-stage.ready')).flatMap((n) =>
     n === 'store' ? ['store/ga.db', 'store/binary'].filter((u) => existsSync(join(stage, u))) : [n]);
