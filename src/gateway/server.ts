@@ -22,7 +22,7 @@ import { HEADERS, type ShareDeps, TooLarge, clientIp, failLimiter, readBody, sen
 import { llmFromEnv, shareDeps } from '../share/cli.ts';
 import { appName, createProvider, disconnectClient, sweepClients } from './oauth.ts';
 import * as pages from './pages.ts';
-import { authenticationOptions, enrollTokenValid, isOwner, ownerCookie, registrationOptions, verifyAuthentication, verifyRegistration } from './passkey.ts';
+import { authenticationOptions, enrollLink, enrollTokenValid, isOwner, ownerCookie, registrationOptions, verifyAuthentication, verifyRegistration } from './passkey.ts';
 import { ack, pending } from '../notify/outbox.ts';
 import { notifyDir, readSettings, readState, writeState } from '../notify/settings.ts';
 import { inSleep } from '../notify/select.ts';
@@ -45,12 +45,14 @@ export type GatewayDeps = {
   // iMessage bridge exchange; absent means POST /notify/exchange is 404. client: logs each acked send (kind only, never text).
   notify?: { dir: string; client?: MedplumClient; now?: () => Date; onIncoming?: (m: { from: string; text: string; at: string }) => Promise<void>; onSent?: (text: string) => void };
   storeHealthy?: () => Promise<boolean>; // the host's health check (GET /healthz); absent means always healthy
+  setupCode?: string; // cloud first sign-up: the code the owner types before saving a passkey (GA_SETUP_CODE)
   verifyPasskey?: (response: AuthenticationResponseJSON, expectedChallenge: string) => Promise<boolean>;
 };
 
 type Req = http.IncomingMessage;
 type Res = http.ServerResponse;
 const PORT = 8110;
+const SETUP_MIN = 12;
 const CHALLENGE_MS = 5 * 60_000;
 const BODY_MS = 30_000;
 const TICK_MS = 5 * 60_000;
@@ -73,6 +75,8 @@ export function createGateway(deps: GatewayDeps): http.Server {
   const fails = failLimiter();
   const registrations = failLimiter();
   const authorizations = failLimiter(undefined, 300);
+  const setups = failLimiter(1, 10, 3600_000); // all addresses together: the code is the only guard of the first sign-up
+  const digest = (v: string): Buffer => createHash('sha256').update(v).digest();
 
   // WebAuthn challenges, server side only: one per interaction or enroll token, single use, short-lived.
   const challenges = new Map<string, { challenge: string; exp: number }>();
@@ -210,7 +214,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
       if (prompt !== 'login') return send(res, 400, pages.interactionExpired());
       // A signed-in owner skips the passkey, never the consent.
       if (isOwner(deps.dir, req.headers.cookie)) return provider.interactionFinished(req, res, { login: { accountId: 'owner' } }, { mergeWithLastSubmission: false });
-      if (!readJson<unknown[]>(deps.dir, 'passkeys.json', []).length) return send(res, 200, pages.noPasskey());
+      if (!readJson<unknown[]>(deps.dir, 'passkeys.json', []).length) return send(res, 200, pages.noPasskey(setupOpen()));
       const options = await authenticationOptions(deps.dir, pub!);
       putChallenge(`login:${uid}`, options.challenge);
       const nonce = randomBytes(16).toString('base64');
@@ -240,6 +244,17 @@ export function createGateway(deps: GatewayDeps): http.Server {
   }
 
   // Showing the page never uses the token (link-preview bots); saving a passkey does, bound to the challenge shown with it.
+  // First sign-up on a cloud install: active only with a setup code and no passkey yet.
+  const setupOpen = (): boolean => !!deps.setupCode && !readJson<unknown[]>(deps.dir, 'passkeys.json', []).length;
+  async function setup(req: Req, res: Res, ip: string): Promise<void> {
+    if (setups.fail('setup', Date.now())) return send(res, 429, 'Too many requests', 'text/plain; charset=utf-8');
+    const code = (parse(await body(req)) as { code?: unknown } | undefined)?.code;
+    if (typeof code !== 'string' || !timingSafeEqual(digest(code), digest(deps.setupCode!))) {
+      return failed(res, ip, () => json(res, 400, { done: 'That setup code is not right.' }));
+    }
+    json(res, 200, { redirect: new URL(enrollLink(deps.dir, pub!)).pathname });
+  }
+
   async function enroll(req: Req, res: Res, ip: string, token: string): Promise<void> {
     if (req.method === 'GET') {
       if (!enrollTokenValid(deps.dir, token)) return send(res, 404, pages.enrollInvalid());
@@ -258,7 +273,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
 
   // The passkey page for a signed-out visitor of an owner-only link (key: the link's challenge slot), and its POST.
   async function signInPage(res: Res, key: string): Promise<void> {
-    if (!readJson<unknown[]>(deps.dir, 'passkeys.json', []).length) return send(res, 200, pages.noPasskey());
+    if (!readJson<unknown[]>(deps.dir, 'passkeys.json', []).length) return send(res, 200, pages.noPasskey(setupOpen()));
     const options = await authenticationOptions(deps.dir, pub!);
     putChallenge(key, options.challenge);
     const nonce = randomBytes(16).toString('base64');
@@ -353,6 +368,15 @@ export function createGateway(deps: GatewayDeps): http.Server {
     if (c) return calId ? send(res, 200, req.method === 'HEAD' ? '' : await deps.calendar!(calId, req.headers['user-agent']), 'text/calendar; charset=utf-8') : send(res, 404, renderInactive());
     const i = /^\/interaction\/([A-Za-z0-9_-]+)(\/login|\/consent)?$/.exec(path);
     if (i) return interaction(req, res, ip, i[1], i[2] ?? '');
+    if (setupOpen()) {
+      if (path === '/' && req.method === 'GET') {
+        if (deps.setupCode!.length < SETUP_MIN) return send(res, 200, pages.setupUnavailable());
+        const nonce = randomBytes(16).toString('base64');
+        return send(res, 200, pages.setupPage(nonce), undefined, scriptCsp(nonce));
+      }
+      if (path === '/setup' && req.method === 'POST' && deps.setupCode!.length >= SETUP_MIN) return setup(req, res, ip);
+    }
+    if (path === '/setup') return send(res, 404, renderInactive());
     const e = /^\/enroll\/([A-Za-z0-9_-]+)$/.exec(path);
     if (e) return enroll(req, res, ip, e[1]);
     const u = /^\/upload\/([A-Za-z0-9_-]+)(\/login)?$/.exec(path);
@@ -385,6 +409,8 @@ export function createGateway(deps: GatewayDeps): http.Server {
 export async function serveGateway(): Promise<void> {
   const cfg = loadConfig();
   const client = await getClient(cfg);
+  const setupCode = process.env.GA_SETUP_CODE || undefined;
+  if (setupCode && setupCode.length < SETUP_MIN) console.log('GA_SETUP_CODE is too short (at least 12 characters)');
   const publicUrl = process.env.GA_PUBLIC_URL?.replace(/\/+$/, '') || undefined;
   const nd = notifyDir();
   const ns = readSettings(nd);
@@ -392,6 +418,7 @@ export async function serveGateway(): Promise<void> {
   const replier = notifyOn ? createReplier({ client, cfg, patientId: cfg.patientId, dir: nd, publicUrl, ...llmFromEnv() }) : undefined;
   const server = createGateway({
     publicUrl,
+    setupCode,
     notify: replier ? { dir: nd, client, onIncoming: replier.onIncoming, onSent: replier.remember } : undefined,
     storeHealthy: () => fetch(new URL('healthz', storeUrl(cfg)), { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false),
     dir: gatewayDir(),

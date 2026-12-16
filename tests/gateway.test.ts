@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { GaError } from '../src/config.ts';
 import { createGateway } from '../src/gateway/server.ts';
 import { createProvider } from '../src/gateway/oauth.ts';
@@ -34,6 +34,7 @@ let notifyNow = new Date(2026, 10, 7, 12);
 const audits: string[] = [];
 let withNotify = true;
 let storeUp = true;
+let setupCode: string | undefined;
 function start(publicUrl: string | null = PUBLIC): Promise<void> {
   server = createGateway({
     publicUrl: publicUrl ?? undefined,
@@ -53,13 +54,14 @@ function start(publicUrl: string | null = PUBLIC): Promise<void> {
     },
     verifyPasskey: async () => passkeyOk,
     storeHealthy: async () => storeUp,
+    setupCode,
     notify: withNotify ? { dir: join(dir, 'notify'), now: () => notifyNow, client: { createResource: async (r: any) => { audits.push(r.entity[0].what.display + '|' + r.agent[0].who.display); return r; } } as never, onIncoming: async (m) => { incoming.push(m); } } : undefined,
     calendar: async (_id, ua) => { calendarAgents.push(ua); return 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n'; },
   });
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; ok(); }));
 }
 
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ga-gw-')); calls = []; logins = []; incoming = []; withNotify = true; notifyNow = new Date(2026, 10, 7, 12); audits.length = 0; passkeyOk = false; storeUp = true; });
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ga-gw-')); calls = []; logins = []; incoming = []; withNotify = true; notifyNow = new Date(2026, 10, 7, 12); audits.length = 0; passkeyOk = false; storeUp = true; setupCode = undefined; });
 afterEach(async () => { await new Promise((ok) => server?.close(ok)); rmSync(dir, { recursive: true, force: true }); });
 
 // A second provider on the same directory mints tokens the gateway will find.
@@ -468,4 +470,55 @@ test('healthz: 200 ok while the store answers, 503 when not, with or without a p
     expect((await fetch(`${base}/healthz`, { method: 'POST' })).status).toBe(405);
     await new Promise((ok) => server.close(ok));
   }
+});
+
+const CODE = 'correct horse battery';
+const setup = (code: string, ip = '198.51.100.1') =>
+  fetch(`${base}/setup`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify({ code }) });
+
+test('setup code: the right code leads to the enroll page, and the code is never logged', async () => {
+  const logged: string[] = [];
+  const spies = (['log', 'error', 'warn'] as const).map((k) => vi.spyOn(console, k).mockImplementation((...a: unknown[]) => { logged.push(a.join(' ')); }));
+  setupCode = CODE;
+  await start();
+  const page = await fetch(`${base}/`);
+  expect(page.status).toBe(200);
+  expect(await page.text()).toContain('Setup code');
+  const wrong = await setup('wrong code entirely');
+  expect([wrong.status, (await wrong.json()).done]).toEqual([400, 'That setup code is not right.']);
+  const ok = await setup(CODE);
+  expect(ok.status).toBe(200);
+  const { redirect } = await ok.json();
+  expect(redirect).toMatch(/^\/enroll\/[A-Za-z0-9_-]+$/);
+  expect((await fetch(`${base}${redirect}`)).status).toBe(200);
+  spies.forEach((s) => s.mockRestore());
+  expect(logged.join('\n')).not.toContain(CODE);
+});
+
+test('setup code: 10 attempts an hour in all, from any address, even with the right code', async () => {
+  setupCode = CODE;
+  await start();
+  for (let i = 0; i < 10; i++) expect((await setup('wrong code entirely', `198.51.100.${i}`)).status).toBe(400);
+  expect((await setup(CODE, '203.0.113.9')).status).toBe(429);
+});
+
+test('setup code: shorter than 12 characters is unavailable', async () => {
+  setupCode = 'short';
+  await start();
+  expect(await (await fetch(`${base}/`)).text()).toContain('too short');
+  expect((await setup('short')).status).toBe(404);
+});
+
+test('setup code: off once a passkey exists, and when none is set', async () => {
+  setupCode = CODE;
+  await start();
+  writeJson(dir, 'passkeys.json', [{ id: 'AAAA', publicKey: 'AAAA', counter: 0 }]);
+  expect((await fetch(`${base}/`)).status).toBe(404);
+  expect((await setup(CODE)).status).toBe(404);
+  await new Promise((ok) => server.close(ok));
+  rmSync(join(dir, 'passkeys.json'));
+  setupCode = undefined;
+  await start();
+  expect((await fetch(`${base}/`)).status).toBe(404);
+  expect((await setup(CODE)).status).toBe(404);
 });

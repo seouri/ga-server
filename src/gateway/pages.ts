@@ -13,7 +13,26 @@ export const callbackFailed = (): string => msg('Login failed', 'GA could not fi
 export const interactionExpired = (): string => msg('Sign-in expired', 'This sign-in has expired. Start again from your chat app.');
 export const enrollInvalid = (): string =>
   doc('Link not valid', '<h1>This enrollment link is no longer valid</h1><p>Run <code>ga passkey link</code> on the computer running GA for a new one.</p>');
-export const noPasskey = (): string =>
+export const setupUnavailable = (): string =>
+  msg('Setup unavailable', "GA's setup code is too short. Set GA_SETUP_CODE to at least 12 characters in Render's settings, then restart.");
+export const setupPage = (nonce: string): string =>
+  doc('Set up GA', `<h1>Set up GA</h1><p>Type the setup code you set when you deployed GA, then save a passkey.</p>
+<p><input type="password" id="c" autocomplete="off" aria-label="Setup code" placeholder="Setup code"></p><button id="go">Continue</button><p id="m" class="mut"></p>
+<script nonce="${esc(nonce)}">
+const m = document.getElementById('m');
+document.getElementById('go').addEventListener('click', async () => {
+  try {
+    const r = await fetch('/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: document.getElementById('c').value }) });
+    const j = await r.json();
+    if (j.redirect) return location.assign(j.redirect);
+    m.textContent = j.done || 'That did not work. Reload the page to try again.';
+  } catch {
+    m.textContent = 'That did not work. Reload the page to try again.';
+  }
+});
+</script>`);
+export const noPasskey = (setup = false): string =>
+  setup ? doc('No passkey yet', '<h1>No passkey yet</h1><p>Open the <a href="/">setup page</a>, type your setup code and save a passkey, then try again.</p>') :
   doc('No passkey yet', '<h1>No passkey yet</h1><p>Run <code>ga passkey link</code> on the computer running GA, open the link here and save a passkey, then try again.</p>');
 
 // Runs the WebAuthn ceremony, posts the result to <this path>/<post>, then follows {redirect} or shows {done}.
