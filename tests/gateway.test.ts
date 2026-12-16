@@ -678,3 +678,15 @@ test('busy chat-app use never uses up the budget for failure lines', async () =>
     expect(log.mock.calls.map((c) => c.join(' '))).toContain('mcp: token refused (not issued by this GA: 4 characters)');
   } finally { log.mockRestore(); }
 });
+
+test('a method name that could forge or stretch a log line is logged as ?', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await start();
+    const { token } = await mint();
+    await (await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'x\nmcp: forged' }) })).text();
+    const lines = log.mock.calls.map((c) => c.join(' '));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^mcp: claude\.ai \? → 200 \(error -32601\), \d+ ms$/);
+  } finally { log.mockRestore(); }
+});

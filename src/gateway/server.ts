@@ -235,7 +235,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
     transport.onmessage = (m, extra) => {
       if ('method' in m) {
         const name = (m.params as { name?: unknown } | undefined)?.name;
-        what.push(m.method === 'tools/call' ? `tools/call ${typeof name === 'string' && /^[\w.-]{1,64}$/.test(name) ? name : '?'}` : m.method);
+        what.push(m.method === 'tools/call' ? `tools/call ${typeof name === 'string' && /^[\w.-]{1,64}$/.test(name) ? name : '?'}` : /^[\w.\/-]{1,64}$/.test(m.method) ? m.method : '?');
       }
       received(m, extra);
     };
