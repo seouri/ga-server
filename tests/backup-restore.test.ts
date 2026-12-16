@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
-import { writeArchive } from '../src/backup/archive.ts';
-import { encryptStream } from '../src/backup/format.ts';
+import { readArchive, writeArchive } from '../src/backup/archive.ts';
+import { decryptStream, encryptStream } from '../src/backup/format.ts';
 import { applyStagedRestore, recordIsEmpty, restoreCommand, roomFor, stageRestore } from '../src/backup/restore.ts';
 import { tempStore, type TempStore } from './temp-store.ts';
 
@@ -141,6 +141,24 @@ describe('restore', () => {
     expect(existsSync(join(dir, 'restore-stage'))).toBe(false);
     expect(readFileSync(join(dir, 'config.json'), 'utf8')).toBe('{"patientId":"b"}');
     rmSync(dir, { recursive: true });
+  });
+});
+
+describe('backup while a restore is staged', () => {
+  it('leaves the marker out and refuses it as an entry', async () => {
+    const a = await mk();
+    await self(a);
+    put(a.dir, 'restore-stage.ready', '');
+    put(a.dir, 'restore-stage.ready.tmp', '');
+    put(a.dir, 'smart/s.json', 'x');
+    const out = mkdtempSync(join(tmpdir(), 'ga-restore-'));
+    const dec = decryptStream(PASS);
+    dec.end(await backup(a.dir));
+    await readArchive(dec, out);
+    expect(existsSync(join(out, 'smart/s.json'))).toBe(true);
+    expect(existsSync(join(out, 'restore-stage.ready'))).toBe(false);
+    expect(existsSync(join(out, 'restore-stage.ready.tmp'))).toBe(false);
+    rmSync(out, { recursive: true });
   });
 });
 

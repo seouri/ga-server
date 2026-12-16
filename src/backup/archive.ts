@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import { BackupError } from './format.ts';
 
 // Relative to .ga. notify is one computer's iMessage bridge; backup.json is this GA's last-download date.
-export const EXCLUDED = ['gateway', 'tmp', 'notify', 'restore-stage', 'restore-old', 'store/token', 'store/ga.db', 'store/ga.db-wal', 'store/ga.db-shm', 'backup.json'];
+export const EXCLUDED = ['gateway', 'tmp', 'notify', 'restore-stage', 'restore-old', 'restore-stage.ready', 'restore-stage.ready.tmp', 'store/token', 'store/ga.db', 'store/ga.db-wal', 'store/ga.db-shm', 'backup.json'];
 
 const isExcluded = (rel: string) => EXCLUDED.some((e) => rel === e || rel.startsWith(e + '/'));
 const damaged = () => new BackupError('the file is damaged');
