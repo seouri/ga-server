@@ -52,12 +52,13 @@ export const registrationOptions = (dir: string, publicUrl: string) =>
   });
 
 // Stores a passkey only with a live enrollment token, consumed after the library verifies.
-export async function verifyRegistration(dir: string, publicUrl: string, token: string, response: RegistrationResponseJSON, expectedChallenge: string): Promise<boolean> {
+export async function verifyRegistration(dir: string, publicUrl: string, token: string, response: RegistrationResponseJSON, expectedChallenge: string, requireNoPasskey = false): Promise<boolean> {
   if (!enrollTokenValid(dir, token)) return false;
   const { rpID, origin } = rp(publicUrl);
   try {
     const v = await verifyRegistrationResponse({ response, expectedChallenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true });
-    if (!v.verified || !takeEnrollToken(dir, token)) return false;
+    // A setup token only opens the first sign-up: re-checked after the await, with no await before the write.
+    if (!v.verified || (requireNoPasskey && keys(dir).length) || !takeEnrollToken(dir, token)) return false;
     const { id, publicKey, counter, transports } = v.registrationInfo.credential;
     writeJson(dir, 'passkeys.json', [...keys(dir).filter((k) => k.id !== id), { id, publicKey: Buffer.from(publicKey).toString('base64url'), counter, transports }]);
     return true;

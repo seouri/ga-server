@@ -247,7 +247,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
   // Showing the page never uses the token (link-preview bots); saving a passkey does, bound to the challenge shown with it.
   // First sign-up on a cloud install: active only with a setup code and no passkey yet.
   const setupOpen = (): boolean => !!deps.setupCode && !readJson<unknown[]>(deps.dir, 'passkeys.json', []).length;
-  const setupTokens = new Set<string>(); // in memory: a restart drops them, which only shortens their 10 minutes
+  const setupTokens = new Map<string, number>(); // in memory: a restart drops them, which only shortens their 10 minutes
   async function setup(req: Req, res: Res, ip: string): Promise<void> {
     if (setups.fail('setup', Date.now())) return send(res, 429, 'Too many requests', 'text/plain; charset=utf-8');
     const code = (parse(await body(req)) as { code?: unknown } | undefined)?.code;
@@ -256,7 +256,8 @@ export function createGateway(deps: GatewayDeps): http.Server {
     }
     // Short-lived, and refused once a passkey exists (see enroll): the code opens first sign-up only.
     const link = new URL(enrollLink(deps.dir, pub!, Date.now(), SETUP_TOKEN_MS));
-    setupTokens.add(link.pathname.slice('/enroll/'.length));
+    for (const [t, exp] of setupTokens) if (exp < Date.now()) setupTokens.delete(t);
+    setupTokens.set(link.pathname.slice('/enroll/'.length), Date.now() + SETUP_TOKEN_MS);
     json(res, 200, { redirect: link.pathname });
   }
 
@@ -271,7 +272,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
     }
     const challenge = takeChallenge(`enroll:${token}`);
     const response = parse(req.method === 'POST' ? await body(req) : undefined) as RegistrationResponseJSON | undefined;
-    if (!challenge || !response || !(await verifyRegistration(deps.dir, pub!, token, response, challenge))) {
+    if (!challenge || !response || !(await verifyRegistration(deps.dir, pub!, token, response, challenge, setupTokens.has(token)))) {
       return failed(res, ip, () => json(res, 400, { done: 'The passkey was not saved. Reload the page to try again.' }));
     }
     json(res, 200, { done: 'Passkey saved. You can close this window.' }, { 'Set-Cookie': ownerCookie(deps.dir) });
