@@ -536,3 +536,22 @@ test('setup code: its enroll token is refused once a passkey exists, and lasts 1
   writeJson(dir, 'passkeys.json', [{ id: 'AAAA', publicKey: 'AAAA', counter: 0 }]);
   expect((await fetch(`${base}${redirect}`)).status).toBe(404);
 });
+
+test('OAuth failures are logged by reason, never with a token', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await start();
+    const wrong = await mint({ aud: 'https://other/mcp' });
+    await initialize('not-a-token');
+    await initialize(wrong.token);
+    await initialize(); // discovery, not a failure
+    const r = await fetch(`${base}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=authorization_code&code=nope&client_id=nobody' });
+    expect(r.status).toBeGreaterThanOrEqual(400);
+    const lines = log.mock.calls.map((c) => c.join(' '));
+    expect(lines).toContain('mcp: token refused (unknown)');
+    expect(lines).toContain('mcp: token refused (wrong resource)');
+    expect(lines.filter((l) => l.startsWith('mcp:'))).toHaveLength(2);
+    expect(lines.some((l) => l.startsWith('oauth token request failed: invalid_client'))).toBe(true);
+    expect(lines.join('\n')).not.toContain(wrong.token);
+  } finally { log.mockRestore(); }
+});

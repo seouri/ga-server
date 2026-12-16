@@ -76,6 +76,13 @@ export function createGateway(deps: GatewayDeps): http.Server {
   const pub = deps.publicUrl;
   const provider = pub ? createProvider({ publicUrl: pub, dir: deps.dir }) : undefined;
   const oidc = provider?.callback();
+  // Failed sign-ins and token exchanges of chat apps, by OAuth error only: no tokens, codes or record data.
+  const oauthFailed = (what: string) => (_ctx: unknown, err: { error?: string; error_description?: string }) =>
+    console.log(`oauth ${what} failed: ${err.error ?? 'error'}${err.error_description ? ` (${err.error_description})` : ''}`);
+  provider?.on('grant.error', oauthFailed('token request'));
+  provider?.on('authorization.error', oauthFailed('authorization'));
+  provider?.on('registration_create.error', oauthFailed('registration'));
+  provider?.on('server_error', oauthFailed('server'));
   const resource = `${pub}/mcp`;
   const meta = { resource, authorization_servers: [pub], scopes_supported: ['ga'], bearer_methods_supported: ['header'] };
   const unauthorized = { 'WWW-Authenticate': `Bearer resource_metadata="${pub}/.well-known/oauth-protected-resource/mcp"` };
@@ -175,9 +182,15 @@ export function createGateway(deps: GatewayDeps): http.Server {
   async function bearer(req: Req): Promise<{ redirectUris: string[] } | 'expired' | undefined> {
     const m = /^Bearer ([A-Za-z0-9_-]{1,200})$/.exec(req.headers.authorization ?? '');
     const at = m && (await provider.AccessToken.find(m[1], { ignoreExpiration: true }));
-    if (!at || at.aud !== resource || !at.scopes.has('ga')) return undefined;
-    if (at.isExpired) return 'expired';
-    return provider.Client.find(at.clientId);
+    const why = !at ? 'unknown' : at.aud !== resource ? 'wrong resource' : !at.scopes.has('ga') ? 'no ga scope' : undefined;
+    if (why) {
+      if (req.headers.authorization) console.log(`mcp: token refused (${why})`);
+      return undefined;
+    }
+    if (at!.isExpired) return 'expired';
+    const client = await provider.Client.find(at!.clientId);
+    if (!client) console.log('mcp: token refused (app disconnected)');
+    return client;
   }
 
   async function mcp(req: Req, res: Res, ip: string): Promise<void> {
