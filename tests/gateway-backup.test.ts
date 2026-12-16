@@ -80,6 +80,19 @@ test('GET /backup: signed out gets sign-in, owner gets the page', async () => {
   expect(r.headers.get('content-security-policy')).toContain("script-src 'nonce-");
 });
 
+// GA's pages send Referrer-Policy: no-referrer, so a browser's own POST from them carries Origin: null and Sec-Fetch-Site.
+test('a POST from GA\'s own page as a browser sends it is accepted; from another site it is not', async () => {
+  const own = { origin: 'null', 'sec-fetch-site': 'same-origin' };
+  const mismatch = await form(PASS, 'something else entirely', own);
+  expect(mismatch.status).toBe(200);
+  expect(await mismatch.text()).toContain('do not match');
+  expect((await restore(Buffer.from('x'), PASS, own)).status).not.toBe(403);
+  for (const h of <Record<string, string>[]>[{ origin: 'null', 'sec-fetch-site': 'cross-site' }, { origin: 'null', 'sec-fetch-site': 'same-site' }, { origin: 'null' }]) {
+    expect((await form(PASS, PASS, h)).status).toBe(403);
+    expect((await restore(Buffer.from('x'), PASS, h)).status).toBe(403);
+  }
+});
+
 test('POST /backup: owner, origin and passphrase checks', async () => {
   expect((await form(PASS, PASS, { cookie: '' })).status).toBe(403);
   expect((await form(PASS, PASS, { origin: 'https://evil.example' })).status).toBe(403);

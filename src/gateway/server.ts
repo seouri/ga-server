@@ -365,7 +365,8 @@ export function createGateway(deps: GatewayDeps): http.Server {
     if (action !== '' || req.method !== 'POST') return send(res, 404, renderInactive());
     const refuse = (status: number, text: string): void => json(res, status, { done: text }, { Connection: 'close' });
     if (!owner) return refuse(403, 'Sign in first: reload the page.');
-    if (req.headers.origin !== new URL(pub!).origin) return refuse(403, 'This request did not come from GA.');
+    // GA's Referrer-Policy (no-referrer) makes a browser send Origin: null on its own POSTs; Sec-Fetch-Site, set by the browser, still says where it came from.
+    if (req.headers.origin !== new URL(pub!).origin && req.headers['sec-fetch-site'] !== 'same-origin') return refuse(403, 'This request did not come from GA.');
     if (page === 'backup') {
       const f = new URLSearchParams((await body(req)) ?? '');
       const [p1, p2] = [f.get('p1') ?? '', f.get('p2') ?? ''];
