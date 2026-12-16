@@ -617,12 +617,16 @@ test('a header without the exact "Bearer " word says so, and still gives the sha
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   try {
     await start();
-    for (const h of [`bearer ${'a'.repeat(43)}`, 'a'.repeat(43)]) {
+    const a = 'a'.repeat(43);
+    for (const h of [`bearer ${a}`, a, 'Bearer ', `Bearer  ${a}`, `Bearer\t${a}`]) {
       await fetch(`${base}/mcp`, { method: 'POST', headers: { authorization: h, 'x-forwarded-for': '198.51.100.9' } });
     }
     expect(log.mock.calls.map((c) => c.join(' '))).toEqual([
+      'mcp: token refused (not GA\'s format: "bearer" instead of "Bearer", 43 characters, 0 dots)',
       'mcp: token refused (not GA\'s format: no "Bearer " prefix, 43 characters, 0 dots)',
-      'mcp: token refused (not GA\'s format: no "Bearer " prefix, 43 characters, 0 dots)',
+      'mcp: token refused (not GA\'s format: empty token, 0 characters, 0 dots)',
+      'mcp: token refused (not GA\'s format: not one space after Bearer, 43 characters, 0 dots)',
+      'mcp: token refused (not GA\'s format: not one space after Bearer, 43 characters, 0 dots)',
     ]);
   } finally { log.mockRestore(); }
 });
