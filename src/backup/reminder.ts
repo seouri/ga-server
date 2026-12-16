@@ -22,6 +22,6 @@ export async function backupReminder(client: MedplumClient, patientId: string, g
   if ((code === 'postpone' && until > day) || (code === 'not-now' && addDays((held?.created ?? '').slice(0, 10), HOLD_DAYS) > day)) return undefined;
   const url = `${publicUrl.replace(/\/+$/, '')}/backup`;
   return { topic: 'backup', line: Number.isNaN(last)
-    ? `By the way, you haven't saved a backup of your GA record outside Render yet. Want to download one now? ${url}`
+    ? `By the way, you haven't saved a backup of your GA record off this server yet. Want to download one now? ${url}`
     : `By the way, your last GA backup download was ${days} days ago. Want to download a fresh one? ${url}` };
 }

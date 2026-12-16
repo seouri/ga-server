@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,6 +41,19 @@ describe('backup archive', () => {
     }
   });
   afterAll(() => s.close());
+
+  it('skips lost+found (an unreadable ext4 directory) and the disk probe file', async () => {
+    const d = s.dir;
+    writeFileSync(join(d, '.writable'), '');
+    mkdirSync(join(d, 'lost+found'));
+    chmodSync(join(d, 'lost+found'), 0o000);
+    try {
+      const into = tmp();
+      await readArchive(Readable.from([await collect(d)]), into);
+      expect(files(into).filter((f) => f.startsWith('lost+found') || f === '.writable')).toEqual([]);
+      expect(files(into)).toContain('config.json');
+    } finally { chmodSync(join(d, 'lost+found'), 0o700); rmSync(join(d, 'lost+found'), { recursive: true }); }
+  });
 
   it('round trips the record and leaves out the excluded files', async () => {
     const into = tmp();

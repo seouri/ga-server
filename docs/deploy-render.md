@@ -28,7 +28,7 @@ Wrong setup codes are counted: GA allows 10 tries an hour in total, whatever add
 Open the service's **Shell** tab in Render and run:
 
 ```sh
-GA_CONFIG=/data/config.json GA_PUBLIC_URL=$RENDER_EXTERNAL_URL node src/cli.ts passkey link
+GA_CONFIG=/data/config.json GA_ONE_CONTAINER=1 GA_PUBLIC_URL=$RENDER_EXTERNAL_URL node src/cli.ts passkey link
 ```
 
 Open the link it prints and save the passkey.
@@ -46,7 +46,7 @@ Ask your chat app to connect a hospital (`hospital_connect`) and sign in at the 
 Some commands (`ga import`, `ga restore`, `ga share`, and others) run only on the command line. In Render's Shell tab, run them as:
 
 ```sh
-GA_CONFIG=/data/config.json node src/cli.ts <command>
+GA_CONFIG=/data/config.json GA_ONE_CONTAINER=1 node src/cli.ts <command>
 ```
 
 ## Updates

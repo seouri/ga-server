@@ -12,7 +12,7 @@ import { healthMaintenance } from '../maintenance.ts';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
-import { GaError, defaultConfigPath, getClient, loadConfig, storeUrl } from '../config.ts';
+import { GaError, defaultConfigPath, getClient, loadConfig, storeKind, storeUrl } from '../config.ts';
 import { writeArchive } from '../backup/archive.ts';
 import { BackupError, encryptStream } from '../backup/format.ts';
 import { recordIsEmpty, roomFor, stageRestore } from '../backup/restore.ts';
@@ -256,7 +256,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
   const setupOpen = (): boolean => !!deps.setupCode && !readJson<unknown[]>(deps.dir, 'passkeys.json', []).length;
   const setupTokens = new Map<string, number>(); // in memory: a restart drops them, which only shortens their 10 minutes
   async function setup(req: Req, res: Res, ip: string): Promise<void> {
-    if (setups.fail('setup', Date.now())) return send(res, 429, 'Too many requests', 'text/plain; charset=utf-8');
+    if (setups.fail('setup', Date.now())) return json(res, 429, { done: 'Too many tries. Wait an hour, then try again.' });
     const code = (parse(await body(req)) as { code?: unknown } | undefined)?.code;
     if (typeof code !== 'string' || !timingSafeEqual(digest(code), digest(deps.setupCode!))) {
       return failed(res, ip, () => json(res, 400, { done: 'That setup code is not right.' }));
@@ -382,7 +382,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
       });
       // An error (not a bare destroy) so writeArchive stops waiting on drain and its finally removes the snapshot.
       res.on('close', () => { if (!res.writableFinished) enc.destroy(new Error('client went away')); });
-      pipeline(enc, res, () => {});
+      pipeline(enc, res, (e) => { if (e && (e as NodeJS.ErrnoException).code !== 'ERR_STREAM_PREMATURE_CLOSE' && e.message !== 'client went away') console.error('backup download failed:', (e as NodeJS.ErrnoException).code ?? 'error'); });
       writeArchive(b.gaDir, enc).then(() => enc.end(), (e) => enc.destroy(e));
       return;
     }
@@ -497,7 +497,7 @@ export async function serveGateway(): Promise<void> {
     publicUrl,
     setupCode,
     notify: replier ? { dir: nd, client, onIncoming: replier.onIncoming, onSent: replier.remember } : undefined,
-    backup: {
+    backup: storeKind(cfg) !== 'sqlite' ? undefined : {
       gaDir: dirname(defaultConfigPath()),
       empty: () => recordIsEmpty(client, cfg.patientId),
       restart: () => { if (process.env.GA_ONE_CONTAINER === '1') process.exit(0); },

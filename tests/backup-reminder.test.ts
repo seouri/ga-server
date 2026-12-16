@@ -38,7 +38,7 @@ test('whats_new carries it when no maintenance item is raised', async () => {
 
 test('reminder rules', async () => {
   expect(await run({})).toBeUndefined();
-  expect((await run())?.line).toBe(`By the way, you haven't saved a backup of your GA record outside Render yet. Want to download one now? ${URL}/backup`);
+  expect((await run())?.line).toBe(`By the way, you haven't saved a backup of your GA record off this server yet. Want to download one now? ${URL}/backup`);
   last(31);
   expect((await run())?.line).toBe(`By the way, your last GA backup download was 31 days ago. Want to download a fresh one? ${URL}/backup`);
   last(29);

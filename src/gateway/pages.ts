@@ -113,7 +113,7 @@ export const confirmFailed = (why: string): string => msg('Not done', `That did 
 // A plain form post, no script: the browser downloads the file the response streams. The passphrase is never echoed.
 export const backupPage = (notice = ''): string =>
   doc('Back up GA', `<h1>Back up GA</h1>${notice ? `<p><strong>${esc(notice)}</strong></p>` : ''}
-<p>The file holds your whole record: records, imported files, passkeys, shares and settings. Hospital sign-ins are included; the store's access token and the gateway's sessions are not.</p>
+<p>The file holds your whole record: your records, imported files, hospital connections, shares and settings; not this GA's passkeys or chat-app logins.</p>
 <p>GA never keeps your passphrase. If you forget it, this file cannot be opened.</p>
 <form method="post" action="/backup">
 <p><input type="password" name="p1" autocomplete="new-password" aria-label="Passphrase" placeholder="Passphrase (at least 12 characters)" required></p>

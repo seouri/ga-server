@@ -499,7 +499,9 @@ test('setup code: 10 attempts an hour in all, from any address, even with the ri
   setupCode = CODE;
   await start();
   for (let i = 0; i < 10; i++) expect((await setup('wrong code entirely', `198.51.100.${i}`)).status).toBe(400);
-  expect((await setup(CODE, '203.0.113.9')).status).toBe(429);
+  const r = await setup(CODE, '203.0.113.9');
+  expect(r.status).toBe(429);
+  expect(await r.json()).toEqual({ done: 'Too many tries. Wait an hour, then try again.' });
 });
 
 test('setup code: shorter than 12 characters is unavailable', async () => {

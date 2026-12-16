@@ -193,6 +193,18 @@ describe('ga restore', () => {
     expect(existsSync(join(s.dir, 'restore-stage'))).toBe(false);
   });
 
+  it('refuses a Medplum install', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ga-restore-'));
+    writeFileSync(join(dir, 'config.json'), '{"patientId":"p"}');
+    const file = join(dir, 'a.ga');
+    writeFileSync(file, 'x');
+    const { GA_STORE: _, ...env } = process.env;
+    const r = spawnSync('node', ['src/cli.ts', 'restore', file], { env: { ...env, GA_CONFIG: join(dir, 'config.json') }, encoding: 'utf8' });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr + r.stdout).toContain("ga restore works only with GA's own store (SQLite): run ga migrate-store first");
+    rmSync(dir, { recursive: true });
+  });
+
   it('stages and says how to finish', async () => {
     const a = await mk();
     const pa = await self(a);

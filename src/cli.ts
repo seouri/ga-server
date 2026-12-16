@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { afterImport } from './concept-auto.ts';
-import { defaultConfigPath, GaError, getClient, loadConfig } from './config.ts';
+import { defaultConfigPath, GaError, getClient, loadConfig, storeKind } from './config.ts';
 import { detectKind, DOCUMENT_EXT, importAny } from './import.ts';
 import { enrollLink } from './gateway/passkey.ts';
 import { gatewayDir } from './gateway/store.ts';
@@ -98,6 +98,7 @@ try {
     const { restoreCommand } = await import('./backup/restore.ts');
     await restoreCommand(process.argv[3], dirname(defaultConfigPath()), process.env, async () => {
       const cfg = loadConfig();
+      if (storeKind(cfg) !== 'sqlite') throw new GaError("ga restore works only with GA's own store (SQLite): run ga migrate-store first");
       return { client: await getClient(cfg), patientId: cfg.patientId };
     }, console.log);
   } else if (process.argv[2] === 'perf' && (process.argv.length === 3 || (process.argv[3] === '--days' && /^[1-9]\d*$/.test(process.argv[4] ?? '') && process.argv.length === 5))) {
