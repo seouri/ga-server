@@ -1,0 +1,10 @@
+# Allow-list: an image never takes the record (.ga), backups or anything else not named here.
+*
+!package.json
+!package-lock.json
+!src
+!config
+!vendor
+!scripts
+!deploy
+!relay

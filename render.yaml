@@ -1,0 +1,23 @@
+# Deploy to Render: GA in one container on your own Render account (deploy/render/). Your record lives on the service's disk;
+# Render snapshots the disk daily and keeps 7 days. A disk needs a paid plan and exactly one instance.
+services:
+  - type: web
+    name: ga
+    runtime: docker
+    dockerfilePath: ./deploy/render/Dockerfile
+    dockerContext: .
+    plan: 0.5c-512mb # 512 MB: GA's planning budget
+    healthCheckPath: /healthz
+    numInstances: 1
+    autoDeployTrigger: 'off' # a new GA version reaches your record only when you deploy it
+    envVars:
+      - key: GA_SETUP_CODE
+        sync: false # at least 12 characters; the first visit asks for it before saving a passkey
+      - key: PORT
+        value: 8110 # the gateway's port
+      - key: TZ
+        sync: false # your time zone, e.g. America/New_York: local days for imports, shares and "today"
+    disk:
+      name: ga-record
+      mountPath: /data
+      sizeGB: 5
