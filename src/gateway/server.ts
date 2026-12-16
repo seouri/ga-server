@@ -53,6 +53,7 @@ type Req = http.IncomingMessage;
 type Res = http.ServerResponse;
 const PORT = 8110;
 const SETUP_MIN = 12;
+const SETUP_TOKEN_MS = 10 * 60_000;
 const CHALLENGE_MS = 5 * 60_000;
 const BODY_MS = 30_000;
 const TICK_MS = 5 * 60_000;
@@ -246,16 +247,21 @@ export function createGateway(deps: GatewayDeps): http.Server {
   // Showing the page never uses the token (link-preview bots); saving a passkey does, bound to the challenge shown with it.
   // First sign-up on a cloud install: active only with a setup code and no passkey yet.
   const setupOpen = (): boolean => !!deps.setupCode && !readJson<unknown[]>(deps.dir, 'passkeys.json', []).length;
+  const setupTokens = new Set<string>(); // in memory: a restart drops them, which only shortens their 10 minutes
   async function setup(req: Req, res: Res, ip: string): Promise<void> {
     if (setups.fail('setup', Date.now())) return send(res, 429, 'Too many requests', 'text/plain; charset=utf-8');
     const code = (parse(await body(req)) as { code?: unknown } | undefined)?.code;
     if (typeof code !== 'string' || !timingSafeEqual(digest(code), digest(deps.setupCode!))) {
       return failed(res, ip, () => json(res, 400, { done: 'That setup code is not right.' }));
     }
-    json(res, 200, { redirect: new URL(enrollLink(deps.dir, pub!)).pathname });
+    // Short-lived, and refused once a passkey exists (see enroll): the code opens first sign-up only.
+    const link = new URL(enrollLink(deps.dir, pub!, Date.now(), SETUP_TOKEN_MS));
+    setupTokens.add(link.pathname.slice('/enroll/'.length));
+    json(res, 200, { redirect: link.pathname });
   }
 
   async function enroll(req: Req, res: Res, ip: string, token: string): Promise<void> {
+    if (setupTokens.has(token) && !setupOpen()) return send(res, 404, pages.enrollInvalid());
     if (req.method === 'GET') {
       if (!enrollTokenValid(deps.dir, token)) return send(res, 404, pages.enrollInvalid());
       const options = await registrationOptions(deps.dir, pub!);

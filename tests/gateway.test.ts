@@ -11,7 +11,7 @@ import { GaError } from '../src/config.ts';
 import { createGateway } from '../src/gateway/server.ts';
 import { createProvider } from '../src/gateway/oauth.ts';
 import { enrollLink, ownerCookie } from '../src/gateway/passkey.ts';
-import { writeJson } from '../src/gateway/store.ts';
+import { readJson, writeJson } from '../src/gateway/store.ts';
 import { newCalendarToken, revokeCalendar } from '../src/calendar.ts';
 import { newUpload, uploadPath } from '../src/gateway/uploads.ts';
 import { previewLink } from '../src/confirm.ts';
@@ -521,4 +521,16 @@ test('setup code: off once a passkey exists, and when none is set', async () => 
   await start();
   expect((await fetch(`${base}/`)).status).toBe(404);
   expect((await setup(CODE)).status).toBe(404);
+});
+
+test('setup code: its enroll token is refused once a passkey exists, and lasts 10 minutes', async () => {
+  setupCode = CODE;
+  await start();
+  const { redirect } = await (await setup(CODE)).json();
+  const live = readJson<Record<string, number>>(dir, 'enroll.json', {});
+  const [exp] = Object.values(live);
+  expect(exp - Date.now()).toBeLessThanOrEqual(10 * 60_000);
+  expect((await fetch(`${base}${redirect}`)).status).toBe(200);
+  writeJson(dir, 'passkeys.json', [{ id: 'AAAA', publicKey: 'AAAA', counter: 0 }]);
+  expect((await fetch(`${base}${redirect}`)).status).toBe(404);
 });

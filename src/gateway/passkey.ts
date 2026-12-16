@@ -18,11 +18,11 @@ const rp = (publicUrl: string) => ({ rpID: new URL(publicUrl).hostname, origin: 
 const keys = (dir: string): Passkey[] => readJson<Passkey[]>(dir, 'passkeys.json', []);
 
 // Only hashes are stored; the link itself is shown once.
-export function enrollLink(dir: string, publicUrl: string, now = Date.now()): string {
+export function enrollLink(dir: string, publicUrl: string, now = Date.now(), ttl = DAY): string {
   const token = randomBytes(32).toString('base64url');
   const live = readJson<Record<string, number>>(dir, 'enroll.json', {});
   for (const h of Object.keys(live)) if (live[h] <= now) delete live[h];
-  live[hash(token)] = now + DAY;
+  live[hash(token)] = now + ttl;
   writeJson(dir, 'enroll.json', live);
   return `${publicUrl}/enroll/${token}`;
 }
