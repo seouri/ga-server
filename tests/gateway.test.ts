@@ -555,3 +555,30 @@ test('OAuth failures are logged by reason, never with a token', async () => {
     expect(lines.join('\n')).not.toContain(wrong.token);
   } finally { log.mockRestore(); }
 });
+
+test('OAuth failure lines are capped at 100 an hour, so strangers cannot fill the disk', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await start();
+    for (let i = 0; i < 60; i++) {
+      await initialize('junk', `198.51.100.${i}`);
+      await fetch(`${base}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=authorization_code&code=nope&client_id=nobody' });
+    }
+    expect(log.mock.calls.filter((c) => /^(mcp:|oauth )/.test(String(c[0])))).toHaveLength(100);
+  } finally { log.mockRestore(); }
+});
+
+test('an internal OAuth error is logged by its error type, without its message', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await start();
+    const f = join(dir, 'oidc', 'Client', `${createHash('sha256').update('broken').digest('hex')}.json`);
+    mkdirSync(join(dir, 'oidc', 'Client'), { recursive: true });
+    writeFileSync(f, '{not json /secret/path');
+    const r = await fetch(`${base}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=authorization_code&code=nope&client_id=broken' });
+    expect(r.status).toBe(500);
+    const lines = log.mock.calls.map((c) => c.join(' '));
+    expect(lines).toContain('oauth server failed: SyntaxError');
+    expect(lines.join('\n')).not.toContain('secret');
+  } finally { log.mockRestore(); }
+});

@@ -76,9 +76,12 @@ export function createGateway(deps: GatewayDeps): http.Server {
   const pub = deps.publicUrl;
   const provider = pub ? createProvider({ publicUrl: pub, dir: deps.dir }) : undefined;
   const oidc = provider?.callback();
-  // Failed sign-ins and token exchanges of chat apps, by OAuth error only: no tokens, codes or record data.
-  const oauthFailed = (what: string) => (_ctx: unknown, err: { error?: string; error_description?: string }) =>
-    console.log(`oauth ${what} failed: ${err.error ?? 'error'}${err.error_description ? ` (${err.error_description})` : ''}`);
+  // Failed sign-ins and token exchanges of chat apps, by OAuth error (or error type) only: no tokens, codes, messages or record data.
+  // Strangers can cause these, so at most 100 lines an hour in all.
+  const logs = failLimiter(1, 100, 3600_000);
+  const note = (line: string): void => { if (!logs.fail('log', Date.now())) console.log(line); };
+  const oauthFailed = (what: string) => (_ctx: unknown, err: { error?: string; error_description?: string; name?: string }) =>
+    note(`oauth ${what} failed: ${err.error ?? err.name ?? 'error'}${err.error && err.error_description ? ` (${err.error_description})` : ''}`);
   provider?.on('grant.error', oauthFailed('token request'));
   provider?.on('authorization.error', oauthFailed('authorization'));
   provider?.on('registration_create.error', oauthFailed('registration'));
@@ -184,12 +187,12 @@ export function createGateway(deps: GatewayDeps): http.Server {
     const at = m && (await provider.AccessToken.find(m[1], { ignoreExpiration: true }));
     const why = !at ? 'unknown' : at.aud !== resource ? 'wrong resource' : !at.scopes.has('ga') ? 'no ga scope' : undefined;
     if (why) {
-      if (req.headers.authorization) console.log(`mcp: token refused (${why})`);
+      if (req.headers.authorization) note(`mcp: token refused (${why})`);
       return undefined;
     }
     if (at!.isExpired) return 'expired';
     const client = await provider.Client.find(at!.clientId);
-    if (!client) console.log('mcp: token refused (app disconnected)');
+    if (!client) note('mcp: token refused (app disconnected)');
     return client;
   }
 
