@@ -66,12 +66,12 @@ async function funnelHint(): Promise<void> {
   if (!/Funnel on/.test(out) || !new RegExp(`proxy http://(127\\.0\\.0\\.1|localhost):${port}\\b`).test(out)) console.log(`Links work after you run: tailscale funnel --bg ${port}`);
 }
 
-async function printLink(s: Share, token: string): Promise<void> {
+export async function printLink(s: Share, token: string): Promise<void> {
   const url = `${s.baseUrl}/s/${token}`;
   const shl = shlLink(s, token);
   console.log(url);
-  console.log(shl ? `SMART Health Link (for clinic apps; the QR code carries it): ${shl}` : 'No SMART Health Link: this GA\'s address is too long for one.');
-  console.log(await QRCode.toString(shl ?? url, { type: 'terminal', small: true }));
+  console.log(shl ? `SMART Health Link (for clinic apps; the share page's Show QR carries it): ${shl}` : 'No SMART Health Link: this GA\'s address is too long for one.');
+  console.log(await QRCode.toString(url, { type: 'terminal', small: true })); // the plain link: with the SHL it is too wide for an 80-column terminal
   console.log(`For: ${s.label} (${s.audience}). Shows: ${scopeWords(s)}. Expires: ${expiryWords(s)}.`);
 }
 

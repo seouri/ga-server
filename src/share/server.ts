@@ -32,8 +32,6 @@ const MAX_Q = 2000;
 const WINDOW = 10 * 60_000;
 const MAX_FAILS = 20;
 const MAX_IPS = 10_000;
-// SMART Health Link routes are fetched by browser viewers on other sites; their content is encrypted and needs the token.
-const CORS = { 'Access-Control-Allow-Origin': '*' };
 const PREFLIGHT = { 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type' };
 const SHL_FILE_TTL = 3600_000; // the spec's upper limit for a location link
 const MAX_SHL_FILES = 10_000;
@@ -194,7 +192,8 @@ export function shareHandler(deps: ShareDeps): (req: http.IncomingMessage, res: 
     if (!m) return notFound(res);
     const [, token, rest = ''] = m;
     const shl = rest === '/shl' || rest.startsWith('/shl/file/');
-    if (shl) for (const [k, v] of Object.entries(CORS)) res.setHeader(k, v); // errors too: a browser viewer must see a 404 to say the link ended
+    // SHL routes are fetched by browser viewers on other sites (content encrypted, token needed); errors too, so a viewer sees a 404 when the link ended.
+    if (shl) res.setHeader('Access-Control-Allow-Origin', '*');
 
     const share = findByToken(deps.dir, token!, t);
     // Only failed lookups count and only they get 429: a valid link keeps working behind a shared IP.
