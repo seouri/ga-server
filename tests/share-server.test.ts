@@ -286,6 +286,17 @@ test('load failure and log failure: no stack leaks, log failure does not break t
   expect((await get(`/s/${token}`)).status).toBe(200);
 });
 
+test('readLog gives back a question with terminal escapes, line breaks and text-direction marks as one plain line', async () => {
+  await start();
+  const created: any[] = [];
+  const client = { createResource: async (r: any) => { created.push(r); return r; }, searchResources: async () => created } as any;
+  const s = share().share;
+  await logAccess(client, s, { kind: 'question', detail: 'hi\x1b[2K\rlater  Dr. Kim  view\n\u202Eevil\u2066' });
+  expect(created[0].entity[0].detail[0].valueString).toContain('\x1b'); // stored as asked
+  const [e] = await readLog(client, s.id);
+  expect(e!.detail).toBe('hi [2K later  Dr. Kim  view  evil ');
+});
+
 test('logAccess writes a tagged AuditEvent; readLog reads it back', async () => {
   const created: any[] = [];
   const searches: any[] = [];
