@@ -28,7 +28,7 @@ export function jweWriter(key: Buffer, write: (s: string) => Promise<void>): { u
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(Buffer.from(HEADER));
   let started = false;
-  let carry = Buffer.alloc(0); // base64url pieces must encode whole 3-byte groups to join into one string
+  let carry: Buffer = Buffer.alloc(0); // base64url pieces must encode whole 3-byte groups to join into one string
   const begin = async (): Promise<void> => {
     if (!started) await write(`${HEADER}..${iv.toString('base64url')}.`);
     started = true;
