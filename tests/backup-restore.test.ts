@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { type PathLike, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
+import { type PathLike, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statfsSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
@@ -176,7 +176,9 @@ describe('ga restore', () => {
     writeFileSync(join(dir, 'config.json'), '{"patientId":"p"}');
     const file = join(dir, 'huge.ga');
     writeFileSync(file, '');
-    truncateSync(file, 2 ** 52); // sparse
+    // Sparse, as big as the free space (restore wants twice the backup free): a fixed 2^52 passes Linux's 16 TiB file limit (EFBIG).
+    const { bavail, bsize } = statfsSync(dir);
+    truncateSync(file, bavail * bsize);
     const r = spawnSync('node', ['src/cli.ts', 'restore', file], { env: { ...process.env, GA_CONFIG: join(dir, 'config.json') }, encoding: 'utf8' });
     expect(r.status).not.toBe(0);
     expect(r.stderr + r.stdout).toContain("not enough free space on GA's disk for this backup");
