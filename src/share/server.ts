@@ -214,8 +214,8 @@ export function shareHandler(deps: ShareDeps): (req: http.IncomingMessage, res: 
         }
         let recipient: unknown;
         try { recipient = (JSON.parse(body) as { recipient?: unknown } | null)?.recipient; } catch {}
-        // Control characters out (it goes into the access log), then at most 100 characters.
-        const who = typeof recipient === 'string' ? recipient.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').trim().slice(0, 100) : '';
+        // Control and text-direction characters out (it goes into the access log), then at most 100 characters.
+        const who = typeof recipient === 'string' ? recipient.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 100) : '';
         if (!who) return send(res, 400, '{"error":"recipient is required"}', 'application/json');
         const now = t.getTime();
         for (const [k, v] of shlFiles) if (v.until <= now) shlFiles.delete(k);

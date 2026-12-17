@@ -391,6 +391,13 @@ test('the recipient is logged without control characters, at most 100 characters
   expect(logs[0]!.e.detail).toBe('SHL: AB' + 'c'.repeat(98));
 });
 
+test('the recipient loses text-direction characters, which could reorder its log line on screen', async () => {
+  await start();
+  const { token } = share();
+  await get(await fileOf(token, 'Clinic\u202Eevil\u202C \u2066x\u2069\u200E\u200F\u061C'));
+  expect(logs[0]!.e.detail).toBe('SHL: Clinicevil x');
+});
+
 test('CORS: preflight 204 and allow-origin on the manifest and file', async () => {
   await start();
   const { token } = share();
