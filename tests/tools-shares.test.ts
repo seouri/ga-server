@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -68,6 +68,17 @@ describe('share tools', () => {
     const again = await call('share_create', { ...args, confirm: code });
     expect(again.json?.link).toBeUndefined();
     expect(listShares(dir)).toEqual([]);
+  });
+  it('a share whose token cannot be read still lists, without a SMART Health Link', async () => {
+    const { dir, call } = await setup();
+    await confirmOnPage(await call('share_create', args));
+    await confirmOnPage(await call('share_create', { ...args, label: 'Second' }));
+    const [first] = listShares(dir);
+    rmSync(join(dir, 'tokens', `share-${first!.id}.enc`)); // as src/smart/store.ts keeps a share token
+    const rows = (await call('share_list')).json;
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r: { id: string }) => r.id === first!.id).smartHealthLink).toBeUndefined();
+    expect(rows.find((r: { id: string }) => r.id !== first!.id).smartHealthLink).toContain('#shlink:/');
   });
   it('revoke shows in list; log works', async () => {
     const { call } = await setup();

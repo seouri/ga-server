@@ -403,3 +403,38 @@ test('CORS: preflight 204 and allow-origin on the manifest and file', async () =
   expect((await get(await fileOf(token))).headers.get('access-control-allow-origin')).toBe('*');
   expect((await get(`/s/${token}`)).headers.get('access-control-allow-origin')).toBeNull();
 });
+
+test('a client that leaves while the records load never leaves the download hanging', async () => {
+  let release!: () => void;
+  const handle = shareHandler({ dir, load: async () => { await new Promise<void>((ok) => { release = ok; }); return scoped; }, log: async () => {}, fetchBinary: async () => undefined });
+  let handled: Promise<void> | undefined;
+  server = httpServer((req, res) => { const p = handle(req, res); if (req.method === 'GET') handled = p; });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', () => ok()));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const { token } = share();
+  for (const path of [`/s/${token}/download/records.json`, await fileOf(token)]) {
+    handled = undefined;
+    const ac = new AbortController();
+    const r = fetch(base + path, { signal: ac.signal }).catch(() => undefined);
+    await vi.waitFor(() => expect(handled).toBeDefined());
+    ac.abort();
+    await r;
+    await new Promise((ok) => setTimeout(ok, 50)); // the server sees the socket close
+    release();
+    const settled = await Promise.race([handled!.then(() => true), new Promise((ok) => setTimeout(() => ok(false), 1000))]);
+    expect(settled, path).toBe(true);
+  }
+});
+
+test('SHL error replies carry CORS too, so a browser viewer can tell a dead link', async () => {
+  await start();
+  const { token, share: s } = share();
+  const stale = (await fileOf(token)).replace(/[^/]+$/, 'x'.repeat(43));
+  expect((await get(stale)).headers.get('access-control-allow-origin')).toBe('*');
+  revokeShare(dir, s.id);
+  const r = await manifest(token);
+  expect(r.status).toBe(404);
+  expect(r.headers.get('access-control-allow-origin')).toBe('*');
+  expect((await manifest('y'.repeat(43))).headers.get('access-control-allow-origin')).toBe('*');
+  expect((await get(`/s/${'y'.repeat(43)}`)).headers.get('access-control-allow-origin')).toBeNull();
+});

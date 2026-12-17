@@ -75,7 +75,8 @@ export function registerShareTools(server: McpServer, deps: ToolDeps, dir = shar
         const rows = [];
         for (const s of listShares(dir)) {
           const log = await readLog(client, s.id);
-          const shl = status(s) === 'active' ? shlLink(s, tokenOf(dir, s.id)) : undefined;
+          let shl: string | undefined;
+          try { shl = status(s) === 'active' ? shlLink(s, tokenOf(dir, s.id)) : undefined; } catch {} // an unreadable token only costs this row its link
           rows.push({ id: s.id, label: s.label, audience: s.audience, scope: scopeWords(s), expires: expiryWords(s), status: status(s), ...(shl && { smartHealthLink: shl }), lastAccess: log[0]?.at ?? 'never', accesses: log.length });
         }
         return text(rows);

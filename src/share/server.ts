@@ -34,7 +34,7 @@ const MAX_FAILS = 20;
 const MAX_IPS = 10_000;
 // SMART Health Link routes are fetched by browser viewers on other sites; their content is encrypted and needs the token.
 const CORS = { 'Access-Control-Allow-Origin': '*' };
-const PREFLIGHT = { ...CORS, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type' };
+const PREFLIGHT = { 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type' };
 const SHL_FILE_TTL = 3600_000; // the spec's upper limit for a location link
 const MAX_SHL_FILES = 10_000;
 const TABS = new Set(['summary', 'records', 'ask', 'download']);
@@ -75,6 +75,7 @@ export function readBody(req: http.IncomingMessage): Promise<string> {
 
 // Waits for the socket to drain, or for the client to go away.
 const drained = (res: Res): Promise<void> => new Promise((ok) => {
+  if (res.destroyed) return ok(); // already gone: 'close' has fired and will not fire again
   const done = (): void => { res.off('drain', done); res.off('close', done); ok(); };
   res.on('drain', done);
   res.on('close', done);
@@ -113,7 +114,7 @@ async function streamBundle(res: Res, s: Scoped, name: string): Promise<void> {
 
 // The same Bundle as a compact JWE for a SMART Health Link app.
 async function streamJwe(res: Res, s: Scoped, token: string): Promise<void> {
-  res.writeHead(200, { 'Content-Type': 'application/jose', ...CORS });
+  res.writeHead(200, { 'Content-Type': 'application/jose' });
   const w = jweWriter(shlKey(token), writer(res));
   if (!(await writeBundle(res, s, (text) => w.update(text)))) return;
   await w.final();
@@ -192,6 +193,8 @@ export function shareHandler(deps: ShareDeps): (req: http.IncomingMessage, res: 
     const m = /^\/s\/([A-Za-z0-9_-]+)(\/.*)?$/.exec(url.pathname);
     if (!m) return notFound(res);
     const [, token, rest = ''] = m;
+    const shl = rest === '/shl' || rest.startsWith('/shl/file/');
+    if (shl) for (const [k, v] of Object.entries(CORS)) res.setHeader(k, v); // errors too: a browser viewer must see a 404 to say the link ended
 
     const share = findByToken(deps.dir, token!, t);
     // Only failed lookups count and only they get 429: a valid link keeps working behind a shared IP.
@@ -201,27 +204,27 @@ export function shareHandler(deps: ShareDeps): (req: http.IncomingMessage, res: 
       deps.log(share, { ...e, ip, ...(ua && { ua }) }).catch(() => {}); // a broken log never breaks the response
     };
 
-    if (rest === '/shl' || rest.startsWith('/shl/file/')) {
+    if (shl) {
       if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', PREFLIGHT);
       if (rest === '/shl' && req.method === 'POST') {
         let body: string;
         try { body = await readBody(req); } catch (e) {
           if (!(e instanceof TooLarge)) throw e;
           res.on('finish', () => req.destroy());
-          return send(res, 413, '{"error":"request too large"}', 'application/json', { ...CORS, Connection: 'close' });
+          return send(res, 413, '{"error":"request too large"}', 'application/json', { Connection: 'close' });
         }
         let recipient: unknown;
         try { recipient = (JSON.parse(body) as { recipient?: unknown } | null)?.recipient; } catch {}
         // Control characters out (it goes into the access log), then at most 100 characters.
         const who = typeof recipient === 'string' ? recipient.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').trim().slice(0, 100) : '';
-        if (!who) return send(res, 400, '{"error":"recipient is required"}', 'application/json', CORS);
+        if (!who) return send(res, 400, '{"error":"recipient is required"}', 'application/json');
         const now = t.getTime();
         for (const [k, v] of shlFiles) if (v.until <= now) shlFiles.delete(k);
         if (shlFiles.size >= MAX_SHL_FILES) shlFiles.delete(shlFiles.keys().next().value!);
         const id = randomBytes(32).toString('base64url');
         shlFiles.set(id, { shareId: share.id, recipient: who, until: now + SHL_FILE_TTL });
         const location = `${share.baseUrl}/s/${token}/shl/file/${id}`;
-        return send(res, 200, JSON.stringify({ status: 'can-change', files: [{ contentType: 'application/fhir+json', location }] }), 'application/json', CORS);
+        return send(res, 200, JSON.stringify({ status: 'can-change', files: [{ contentType: 'application/fhir+json', location }] }), 'application/json');
       }
       if (rest.startsWith('/shl/file/') && req.method === 'GET') {
         const f = shlFiles.get(rest.slice('/shl/file/'.length));
