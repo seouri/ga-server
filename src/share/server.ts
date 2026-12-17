@@ -1,10 +1,12 @@
 // Internet-facing share pages (behind Tailscale Funnel, served by ga gateway serve). Only /s/<token>/... exists; the token is re-checked against shares.json on every request.
+import { randomBytes } from 'node:crypto';
 import type http from 'node:http';
 import type { Attachment, DocumentReference } from '@medplum/fhirtypes';
 import type { AccessEvent } from './audit.ts';
 import { toPdf } from './export.ts';
 import { renderInactive, renderPage, renderQr, scopeWords } from './page.ts';
 import { BINARY_URL, type Scoped, inScope } from './scope.ts';
+import { jweWriter, shlKey } from './shl.ts';
 import { findByToken, takeQuestion, type Share } from './store.ts';
 import { clean, recordRows, summarize, toBundle } from './summary.ts';
 
@@ -30,6 +32,11 @@ const MAX_Q = 2000;
 const WINDOW = 10 * 60_000;
 const MAX_FAILS = 20;
 const MAX_IPS = 10_000;
+// SMART Health Link routes are fetched by browser viewers on other sites; their content is encrypted and needs the token.
+const CORS = { 'Access-Control-Allow-Origin': '*' };
+const PREFLIGHT = { ...CORS, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type' };
+const SHL_FILE_TTL = 3600_000; // the spec's upper limit for a location link
+const MAX_SHL_FILES = 10_000;
 const TABS = new Set(['summary', 'records', 'ask', 'download']);
 const HTML = 'text/html; charset=utf-8';
 
@@ -73,26 +80,44 @@ const drained = (res: Res): Promise<void> => new Promise((ok) => {
   res.on('close', done);
 });
 
-async function streamBundle(res: Res, s: Scoped, name: string): Promise<void> {
-  res.writeHead(200, { 'Content-Type': 'application/fhir+json', ...attach(name) });
-  res.write('{"resourceType":"Bundle","type":"collection","entry":[');
+// The share's Bundle as JSON text, written piece by piece; false when the client went away first.
+async function writeBundle(res: Res, s: Scoped, put: (text: string) => Promise<void>): Promise<boolean> {
+  await put('{"resourceType":"Bundle","type":"collection","entry":[');
   let first = true;
-  const put = async (e: unknown): Promise<void> => {
-    if (!res.write((first ? '' : ',') + JSON.stringify(e))) await drained(res);
+  const entry = async (e: unknown): Promise<void> => {
+    await put((first ? '' : ',') + JSON.stringify(e));
     first = false;
   };
   for (const e of toBundle(s).entry ?? []) {
-    if (res.destroyed) return;
-    await put(e);
+    if (res.destroyed) return false;
+    await entry(e);
   }
   // Apple readings straight from the record, a page at a time: never all in memory.
   for await (const page of s.applePages?.() ?? []) {
     for (const r of page) {
-      if (res.destroyed) return;
-      await put({ resource: clean(r) });
+      if (res.destroyed) return false;
+      await entry({ resource: clean(r) });
     }
   }
-  res.end(']}');
+  await put(']}');
+  return true;
+}
+const writer = (res: Res) => async (text: string): Promise<void> => {
+  if (!res.write(text)) await drained(res);
+};
+
+async function streamBundle(res: Res, s: Scoped, name: string): Promise<void> {
+  res.writeHead(200, { 'Content-Type': 'application/fhir+json', ...attach(name) });
+  if (await writeBundle(res, s, writer(res))) res.end();
+}
+
+// The same Bundle as a compact JWE for a SMART Health Link app.
+async function streamJwe(res: Res, s: Scoped, token: string): Promise<void> {
+  res.writeHead(200, { 'Content-Type': 'application/jose', ...CORS });
+  const w = jweWriter(shlKey(token), writer(res));
+  if (!(await writeBundle(res, s, (text) => w.update(text)))) return;
+  await w.final();
+  res.end();
 }
 
 async function serveDoc(res: Res, id: string, s: Scoped, share: Share, deps: ShareDeps): Promise<boolean> {
@@ -143,6 +168,8 @@ export function clientIp(req: http.IncomingMessage): string {
 export function shareHandler(deps: ShareDeps): (req: http.IncomingMessage, res: Res) => Promise<void> {
   const now = deps.now ?? (() => new Date());
   const limiter = failLimiter();
+  // Location links handed out by SHL manifests: id → which share, for whom, until when. Lost on restart: the app asks the manifest again.
+  const shlFiles = new Map<string, { shareId: string; recipient: string; until: number }>();
   // The summary PDF, rendered once per loaded scope (the load cache keeps a share's Scoped for its TTL), not per download.
   const pdfs = new WeakMap<Scoped, { id: string; pdf: Promise<Buffer> }>();
   const pdfOf = (s: Scoped, share: Share): Promise<Buffer> => {
@@ -170,13 +197,45 @@ export function shareHandler(deps: ShareDeps): (req: http.IncomingMessage, res: 
     // Only failed lookups count and only they get 429: a valid link keeps working behind a shared IP.
     if (!share) return limiter.fail(ip, t.getTime()) ? send(res, 429, 'Too many requests', 'text/plain; charset=utf-8') : notFound(res);
 
-    const route = req.method === 'POST' ? (rest === '/ask' ? 'ask' : '') : req.method === 'GET' ? rest : '';
-    const known = route === '' || route === '/' || route === 'ask' || route === '/qr' || route === '/download/summary.pdf' || route === '/download/records.json' || route.startsWith('/doc/');
-    if (!known || (route === '' && req.method !== 'GET')) return notFound(res);
-
     const log = (e: Omit<AccessEvent, 'ip' | 'ua'>): void => {
       deps.log(share, { ...e, ip, ...(ua && { ua }) }).catch(() => {}); // a broken log never breaks the response
     };
+
+    if (rest === '/shl' || rest.startsWith('/shl/file/')) {
+      if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', PREFLIGHT);
+      if (rest === '/shl' && req.method === 'POST') {
+        let body: string;
+        try { body = await readBody(req); } catch (e) {
+          if (!(e instanceof TooLarge)) throw e;
+          res.on('finish', () => req.destroy());
+          return send(res, 413, '{"error":"request too large"}', 'application/json', { ...CORS, Connection: 'close' });
+        }
+        let recipient: unknown;
+        try { recipient = (JSON.parse(body) as { recipient?: unknown } | null)?.recipient; } catch {}
+        // Control characters out (it goes into the access log), then at most 100 characters.
+        const who = typeof recipient === 'string' ? recipient.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').trim().slice(0, 100) : '';
+        if (!who) return send(res, 400, '{"error":"recipient is required"}', 'application/json', CORS);
+        const now = t.getTime();
+        for (const [k, v] of shlFiles) if (v.until <= now) shlFiles.delete(k);
+        if (shlFiles.size >= MAX_SHL_FILES) shlFiles.delete(shlFiles.keys().next().value!);
+        const id = randomBytes(32).toString('base64url');
+        shlFiles.set(id, { shareId: share.id, recipient: who, until: now + SHL_FILE_TTL });
+        const location = `${share.baseUrl}/s/${token}/shl/file/${id}`;
+        return send(res, 200, JSON.stringify({ status: 'can-change', files: [{ contentType: 'application/fhir+json', location }] }), 'application/json', CORS);
+      }
+      if (rest.startsWith('/shl/file/') && req.method === 'GET') {
+        const f = shlFiles.get(rest.slice('/shl/file/'.length));
+        if (!f || f.shareId !== share.id || f.until <= t.getTime()) return notFound(res);
+        const s = await deps.load(share);
+        log({ kind: 'download', detail: `SHL: ${f.recipient}` });
+        return streamJwe(res, s, token!);
+      }
+      return notFound(res);
+    }
+
+    const route = req.method === 'POST' ? (rest === '/ask' ? 'ask' : '') : req.method === 'GET' ? rest : '';
+    const known = route === '' || route === '/' || route === 'ask' || route === '/qr' || route === '/download/summary.pdf' || route === '/download/records.json' || route.startsWith('/doc/');
+    if (!known || (route === '' && req.method !== 'GET')) return notFound(res);
     const pageBase = `/s/${token}`;
 
     if (route === '/qr') return send(res, 200, await renderQr(`${share.baseUrl}/s/${token}`));

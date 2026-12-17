@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer as httpServer, type Server } from 'node:http';
 import type { Resource } from '@medplum/fhirtypes';
+import { compactDecrypt } from 'jose';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 const pdfRenders = vi.hoisted(() => ({ n: 0 }));
@@ -14,6 +15,7 @@ vi.mock('../src/share/export.ts', async (orig) => {
 import { logAccess, readLog } from '../src/share/audit.ts';
 import type { Scoped } from '../src/share/scope.ts';
 import { downloadName, failLimiter, send, shareHandler, type ShareDeps } from '../src/share/server.ts';
+import { shlKey } from '../src/share/shl.ts';
 import { createShare, revokeShare, type Share } from '../src/share/store.ts';
 
 const HEADERS = {
@@ -319,4 +321,85 @@ test('All records: the group query parameter filters the list', async () => {
   expect(html).toContain(`/s/${token}/doc/d1`);
   expect(html).not.toContain('Testolol 5 mg');
   expect(await (await get(`/s/${token}?tab=records&group=nope`)).text()).toContain('Testolol 5 mg');
+});
+
+// SMART Health Links: the manifest and its encrypted file.
+const manifest = (token: string, body: unknown = { recipient: 'Test Clinic' }) =>
+  fetch(`${base}/s/${token}/shl`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+const fileOf = async (token: string, recipient = 'Test Clinic'): Promise<string> => {
+  const m = await (await manifest(token, { recipient })).json();
+  return new URL(m.files[0].location).pathname;
+};
+const decrypt = async (r: Response, token: string) => JSON.parse(Buffer.from((await compactDecrypt(await r.text(), shlKey(token))).plaintext).toString());
+
+test('an SHL app gets the same Bundle as records.json, encrypted', async () => {
+  await start();
+  const { token } = share();
+  const m = await manifest(token);
+  expect(m.status).toBe(200);
+  expect(m.headers.get('content-type')).toContain('application/json');
+  const body = await m.json();
+  expect(body).toEqual({ status: 'can-change', files: [{ contentType: 'application/fhir+json', location: expect.stringMatching(new RegExp(`^http://share\\.example/s/${token}/shl/file/[A-Za-z0-9_-]{43}$`)) }] });
+  expect(logs).toEqual([]);
+  const f = await get(new URL(body.files[0].location).pathname);
+  expect(f.status).toBe(200);
+  expect(f.headers.get('content-type')).toBe('application/jose');
+  const plain = await (await get(`/s/${token}/download/records.json`)).json();
+  expect(await decrypt(f, token)).toEqual(plain);
+  expect(logs.map((l) => [l.e.kind, l.e.detail])).toEqual([['download', 'SHL: Test Clinic'], ['download', 'records.json']]);
+});
+
+test('Apple pages are in the encrypted Bundle', async () => {
+  const hr = { resourceType: 'Observation', id: 'a1', status: 'final', code: { text: 'Heart rate' }, meta: cpt } as Resource;
+  await start({ load: async () => ({ ...scoped, applePages: async function* () { yield [hr]; } }) });
+  const { token } = share();
+  const b = await decrypt(await get(await fileOf(token)), token);
+  expect(b.entry.map((e: any) => e.resource.id)).toContain('a1');
+});
+
+test('no recipient, a non-string recipient or a non-JSON body is 400', async () => {
+  await start();
+  const { token } = share();
+  for (const body of [{}, { recipient: 5 }, { recipient: '' }, 'not json', 'null']) expect((await manifest(token, body)).status, JSON.stringify(body)).toBe(400);
+});
+
+test('a revoked or unknown share: manifest and location are 404', async () => {
+  await start();
+  const { token, share: s } = share();
+  const file = await fileOf(token);
+  revokeShare(dir, s.id);
+  expect((await get(file)).status).toBe(404);
+  expect((await manifest(token)).status).toBe(404);
+  expect((await manifest('x'.repeat(43))).status).toBe(404);
+});
+
+test('a location from another share or older than an hour is 404', async () => {
+  let clock = Date.now();
+  await start({ now: () => new Date(clock) });
+  const a = share();
+  const b = share();
+  const file = await fileOf(a.token);
+  expect((await get(file.replace(a.token, b.token))).status).toBe(404);
+  clock += 61 * 60_000;
+  expect((await get(file)).status).toBe(404);
+});
+
+test('the recipient is logged without control characters, at most 100 characters', async () => {
+  await start();
+  const { token } = share();
+  await get(await fileOf(token, 'A\nB\u0007' + 'c'.repeat(200)));
+  expect(logs[0]!.e.detail).toBe('SHL: AB' + 'c'.repeat(98));
+});
+
+test('CORS: preflight 204 and allow-origin on the manifest and file', async () => {
+  await start();
+  const { token } = share();
+  const p = await fetch(`${base}/s/${token}/shl`, { method: 'OPTIONS' });
+  expect(p.status).toBe(204);
+  expect(p.headers.get('access-control-allow-origin')).toBe('*');
+  expect(p.headers.get('access-control-allow-methods')).toBe('GET, POST');
+  expect(p.headers.get('access-control-allow-headers')).toBe('Content-Type');
+  expect((await manifest(token)).headers.get('access-control-allow-origin')).toBe('*');
+  expect((await get(await fileOf(token))).headers.get('access-control-allow-origin')).toBe('*');
+  expect((await get(`/s/${token}`)).headers.get('access-control-allow-origin')).toBeNull();
 });
