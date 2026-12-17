@@ -22,15 +22,15 @@ https://gist.githubusercontent.com/<user>/<gist id>/raw/non-production.jwks.json
 https://gist.githubusercontent.com/<user>/<gist id>/raw/production.jwks.json
 ```
 
-Check them: `curl -s <URL>` prints the same JSON as `ga keys` for both. `ga keys` never replaces an existing key, so the URLs stay valid.
+Check them: for both URLs, `curl -s <URL>` prints the same JSON as `ga keys`. `ga keys` never replaces an existing key, so the URLs stay valid.
 
-**b. Create the app.** Sign in at https://fhir.epic.com, choose **Build Apps**, then **Create**, and fill the form:
+**b. Create the app.** Sign in at https://fhir.epic.com, choose **Build Apps**, then **Create**, and fill in the form:
 
 | Field | Value |
 |---|---|
 | Application Name | `GA` |
 | Application Audience | **Patients** |
-| Automatic Client Distribution | **USCDI v3** (Epic offers the app to every Epic organization on its own; with **None** each hospital must enable it by hand) |
+| Automatic Client Distribution | **USCDI v3** (Epic automatically offers the app to every Epic organization; with **None** each hospital must enable it by hand) |
 | Public Documentation URL | leave empty |
 | Incoming APIs | see below |
 | Endpoint URI | `http` + `localhost:8765/callback` (sandbox), then **Add Another URI**: `https` + `<machine>.<tailnet>.ts.net/callback` (production; see [https callback](#https-callback)) |
@@ -38,7 +38,7 @@ Check them: `curl -s <URL>` prints the same JSON as `ga keys` for both. `ga keys
 | Is Confidential Client | **on** |
 | Requires Persistent Access | **on** |
 | Uses Rolling Refresh Tokens | **on** (GA saves each new refresh token) |
-| Can Have Indefinite Access | leave as is (greyed out for new apps; access then lasts as long as the duration you pick at the MyChart login, so pick the longest) |
+| Can Have Indefinite Access | leave as is (grayed out for new apps; access then lasts as long as the duration you pick at the MyChart login, so pick the longest) |
 | Non-Production JWK Set URL | `https` + `gist.githubusercontent.com/<user>/<gist id>/raw/non-production.jwks.json` |
 | Production JWK Set URL | `https` + `gist.githubusercontent.com/<user>/<gist id>/raw/production.jwks.json` (Epic requires a different URL from non-production) |
 | Sandbox Client Secret | leave empty (GA signs with its key instead of a secret) |
@@ -88,7 +88,7 @@ GA asks each hospital which of these it supports and fetches only those, so extr
 | Additional Disclosure Information URL | leave empty |
 | Data Use Questionnaire | see [Data Use Questionnaire](#data-use-questionnaire) below |
 
-**d. Sandbox first, production last.** Click **Save & Ready for Sandbox** and test against Epic's sandbox with the **Non-Production Client ID**. Marking it ready for production freezes the app (Epic: "the app cannot be edited") and, with USCDI v3, Epic sends it to every qualifying Epic customer. So before **Save & Ready for Production**, all of these must be done:
+**d. Sandbox first, production last.** Click **Save & Ready for Sandbox** and test against Epic's sandbox with the **Non-Production Client ID**. Marking it ready for production freezes the app (Epic: "the app cannot be edited") and, with USCDI v3, Epic sends it to every qualifying Epic customer. So before you click **Save & Ready for Production**, finish all of these:
 
 - **An `https` Endpoint URI**, added and tested as in [https callback](#https-callback).
 - The required fields above (Summary, Intended Purposes, Intended Users, Terms URL), both questionnaires, and the open.epic terms-of-use checkbox.
@@ -103,13 +103,13 @@ GA_PATIENT_ID=<test patient id> ga connect https://fhir.epic.com/interconnect-fh
 
 Log in as Epic's sandbox patient `fhircamila` / `epicepic1` and choose the longest access (1 year). Then `ga disconnect fhir-epic-com`, delete the test patient, and remove the sandbox entry from `.ga/smart/sources.json` so the daily sync doesn't report it.
 
-Verified in the sandbox (2026-11-06): the `http://localhost:8765/callback` redirect works, and so does the https Funnel callback (a newly added Endpoint URI took a few hours to reach the sandbox; until then Epic answers "The request is invalid"); Epic issues a refresh token without `openid`; access duration up to 1 year; Epic grants no `patient/*.read` wildcard, so GA names each type; the dry run fetched 308 records across 13 types. Types Epic refused (403: not among the selected APIs; FamilyMemberHistory is not even offered for this app, so family history keeps coming from EHI exports) are skipped and listed. CarePlan is searched by category (Epic requires one; patient apps get longitudinal and encounter); types the server lets search only by `_id` (Media, Specimen) are not searched.
+Verified in the sandbox (2026-11-06): the `http://localhost:8765/callback` redirect works, and so does the https Funnel callback (a newly added Endpoint URI took a few hours to reach the sandbox; until then Epic answers "The request is invalid"); Epic issues a refresh token without `openid`; access duration up to 1 year; Epic grants no `patient/*.read` wildcard, so GA names each type; the dry run fetched 308 records across 13 types. Types Epic refused (403: not among the selected APIs; FamilyMemberHistory is not even offered for this app, so family history keeps coming from EHI exports) are skipped and listed. CarePlan is searched by category (Epic requires one; patient apps get the longitudinal and encounter categories); types the server allows searching only by `_id` (Media, Specimen) are not searched.
 
-**e. Turn on GA's key at your hospital.** Marking the app ready for production delivers it to Epic customers, but a confidential client like GA (it signs in with its key, the JWK Set URLs above) works at a hospital only after you turn its key on there. Until then the hospital's login page shows "OAuth2 Error: Something went wrong trying to authorize the client", before any login. On fhir.epic.com open **My Apps**, then the app's **Review & Manage Downloads** (the page is titled "Manage keys for <app name>"), search for your hospital's organization, and choose **Activate for Non-Production**, then the Production download, keeping the defaults: app-level endpoint URIs, **JWK Set URL**, app-level JWK Set URL, and the app's FHIR ID scheme. Its status changes to **Keys enabled**. Activate only your own hospitals: there is no reason to enable GA's key at every Epic customer. The change takes up to about 12 hours to reach the hospital; then `ga connect` opens its MyChart login. The sandbox test above saved the **Non-Production Client ID**, so the first production `ga connect` passes `--client-id <Client ID>` again.
+**e. Turn on GA's key at your hospital.** Marking the app ready for production delivers it to Epic customers, but a confidential client like GA (it signs in with its key, the JWK Set URLs above) works at a hospital only after you turn its key on there. Until then the hospital's login page shows "OAuth2 Error: Something went wrong trying to authorize the client", before any login. On fhir.epic.com open **My Apps**, then the app's **Review & Manage Downloads** (the page is titled "Manage keys for <app name>"), search for your hospital's organization, and choose **Activate for Non-Production**, then the Production download, keeping the defaults: app-level endpoint URIs, **JWK Set URL**, app-level JWK Set URL, and the app's FHIR ID scheme. Its status changes to **Keys enabled**. Activate only your own hospitals: there is no reason to enable GA's key at every Epic customer. The change takes up to about 12 hours to reach the hospital; then `ga connect` opens its MyChart login. The sandbox test above saved the **Non-Production Client ID**, so the first production `ga connect` must pass `--client-id <Client ID>` again.
 
 ## https callback
 
-Production Epic accepts only `https` redirects, so GA receives the login callback through Tailscale Funnel, in `ga-gateway`, the same service that serves share links and chat apps (see [Sharing](sharing.md)). `ga connect` with an https redirect needs `ga-gateway` running (`docker compose up -d`). The gateway accepts only a callback for a login that is waiting; any other time `/callback` answers nothing useful.
+Production Epic accepts only `https` redirects, so GA receives the login callback through Tailscale Funnel, in `ga-gateway`, the same service that serves share links and chat apps (see [Sharing](sharing.md)). `ga connect` with an https redirect needs `ga-gateway` running (`docker compose up -d`). The gateway accepts only a callback for a login that is waiting; at any other time, `/callback` answers nothing useful.
 
 1. Install Tailscale ([tailscale.com/download](https://tailscale.com/download)) and turn on Funnel as in [Sharing](sharing.md#turning-on-links). Your Funnel address is `https://<machine>.<tailnet>.ts.net`: `tailscale status --json | grep DNSName` (drop the trailing dot), or the Tailscale app's machine name. With the Mac App Store app, `tailscale` is `/Applications/Tailscale.app/Contents/MacOS/Tailscale`.
 2. Route Funnel to the gateway (once; it stays across restarts). One route `/` serves `/callback` too:
@@ -156,7 +156,7 @@ Open it with **Open Data Use Questionnaire** on the app page. Epic shows some an
 
 ### Questionnaire from 12/27/2018
 
-Answer this tab too: hospitals on older Epic versions show it, and an unanswered one warns patients at login. Keep it consistent with the 2021 answers above.
+Answer this tab too: hospitals on older Epic versions show it, and if it is unanswered, patients see a warning at login. Keep it consistent with the 2021 answers above.
 
 | Question | Answer |
 |---|---|

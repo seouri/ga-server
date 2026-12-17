@@ -15,14 +15,14 @@ npm run typecheck
 npm run test:int -- tests/integration/<file>.test.ts   # one file at a time; needs GA running
 ```
 
-Integration tests run one file at a time because the FHIR server rate-limits logins; if you see HTTP 429, wait a minute. `GA_CONFIG` (or the checkout's `.ga/config.json`) must hold `baseUrl` and `adminPassword`, which the run uses to make the `ga-test` project. An install on GA's own store has no Medplum of its own: once Medplum's volumes are removed (docs/operations.md, "Removing Medplum after the switch"; a Medplum that still holds your old record refuses the test login), start a test-only one with `docker compose --profile medplum up -d --wait medplum-server` (stop it after with `docker compose --profile medplum stop postgres redis medplum-server`). The first run sets it up and keeps its admin login in `.ga/test-medplum.json`; delete that file if you delete Medplum's volumes. `GA_STORE=sqlite npm run test:int` needs no Medplum. Because every run empties that project, run one integration run at a time on a machine: two at once (say from two checkouts) wipe each other's records mid-run. When several checkouts or agents share one GA, serialize runs with a lock (for example a `mkdir` lock around `npm run test:int`). CI runs the unit tests and the typecheck on every push and pull request.
+Integration tests run one file at a time because the FHIR server rate-limits logins; if you see HTTP 429, wait a minute. `GA_CONFIG` (or the checkout's `.ga/config.json`) must hold `baseUrl` and `adminPassword`, which the run uses to make the `ga-test` project. An install on GA's own store has no Medplum of its own: once Medplum's volumes are removed (docs/operations.md, "Removing Medplum after the switch"; a Medplum that still holds your old record refuses the test login), start a test-only one with `docker compose --profile medplum up -d --wait medplum-server` (stop it afterward with `docker compose --profile medplum stop postgres redis medplum-server`). The first run sets it up and keeps its admin login in `.ga/test-medplum.json`; delete that file if you delete Medplum's volumes. `GA_STORE=sqlite npm run test:int` needs no Medplum. Because every run empties that project, run one integration run at a time on a machine: two at once (say from two checkouts) wipe each other's records mid-run. When several checkouts or agents share one GA, serialize runs with a lock (for example a `mkdir` lock around `npm run test:int`). CI runs the unit tests and the typecheck on every push and pull request.
 
 ## Where things are
 
 - `src/`: CLI (`src/cli.ts`), MCP server (`src/mcp.ts`), the dedup engine (`src/engine.ts`), importers (`src/ccda.ts`, `src/ehi/`, `src/apple/`), portal sync (`src/smart/`) and sharing (`src/share/`).
 - `.claude/skills/`: the `/ga` slash commands; see [docs/skills.md](docs/skills.md).
-- `docs/superpowers/specs/` and `docs/superpowers/plans/`: the design and plan behind each milestone. Read the relevant spec before changing behaviour.
-- `AGENTS.md`: what agents need to know to read and write GA correctly. Update it when behaviour agents rely on changes.
+- `docs/superpowers/specs/` and `docs/superpowers/plans/`: the design and plan behind each milestone. Read the relevant spec before changing behavior.
+- `AGENTS.md`: what agents need to know to read and write GA correctly. Update it whenever behavior that agents rely on changes.
 
 ## Pull requests
 

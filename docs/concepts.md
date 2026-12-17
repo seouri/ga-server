@@ -4,7 +4,7 @@ Back to the [README](../README.md).
 
 ## Why
 
-The same test arrives under different names. A hospital calls LDL "LOW DENSITY LIPOPROTEIN CHOL" and gives it a standard code. A lab PDF says "LDL cholesterol" with no code. Another hospital spells it its own way. Asking by name misses some of these, and guessing by pattern matches the wrong things: urine glucose isn't blood glucose, and a TSH antibody test isn't TSH.
+The same test arrives under different names. A hospital calls LDL "LOW DENSITY LIPOPROTEIN CHOL" and gives it a standard code. A lab PDF says "LDL cholesterol" with no code. Another hospital spells it its own way. Asking by name misses some of these, and pattern guessing matches the wrong things: urine glucose isn't blood glucose, and a TSH antibody test isn't TSH.
 
 GA gives every record a standard code, so a question about LDL finds every LDL result from every source and nothing else. This covers lab tests, clinic vital signs, vaccines, medications, problems and procedures.
 
@@ -37,7 +37,7 @@ Some tests have more than one standard code. LDL can be calculated or measured d
 
 ## Reviewing
 
-The list is an audit trail: it shows what GA and your agent mapped, as well as what is still open. Every open term is listed; the 25 most frequent come with ranked candidates (one marked "linked record" is the code of a record GA already linked as a possible duplicate). Ask your agent ("what did you map?", "what still has no code?"), or from the repo folder:
+The list is an audit trail: it shows what GA and your agent mapped, as well as what is still open. Every open term is listed; the 25 most frequent come with ranked candidates (one marked "linked record" is the code of a record GA already linked as a possible duplicate). Ask your agent ("what did you map?", "what still has no code?"), or run, from the repo folder:
 
 ```sh
 node src/cli.ts concepts                     # terms with no standard code

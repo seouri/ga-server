@@ -39,12 +39,12 @@ Create the app in Oracle's Code Console (https://code-console.cerner.com, a free
 | Type of Access | **Offline** (gives a refresh token) |
 | Application Privacy | **Public** (no secret) |
 | Redirect URI | the relay's address (step 3), exactly, with its trailing slash |
-| SMART Launch URI | not used (GA uses standalone launch); if required, the relay's address |
+| SMART Launch URI | not used (GA uses standalone launch); if the form requires one, use the relay's address |
 | Product Family | **Millennium** |
 | FHIR Spec | **R4** |
 | APIs | patient read (R4) for AllergyIntolerance, Binary, CarePlan, CareTeam, Condition, Device, DiagnosticReport, DocumentReference, Encounter, Goal, Immunization, MedicationRequest, Observation, Patient, Procedure, Provenance, ServiceRequest |
 
-Code Console then shows a Client ID; it works in Oracle's sandbox, and a registered patient app is provisioned for every Oracle Health patient endpoint. GA asks only for the patient scopes a server advertises (SMART v1 `.read`, else v2 `.rs`), so the types Oracle does not offer (Location, Medication, Organization, Practitioner, PractitionerRole) are left out on their own.
+Code Console then shows a Client ID; it works in Oracle's sandbox, and a registered patient app is provisioned for every Oracle Health patient endpoint. GA asks only for the patient scopes a server advertises (SMART v1 `.read`, else v2 `.rs`), so the types Oracle does not offer (Location, Medication, Organization, Practitioner, PractitionerRole) are left out automatically.
 
 The consent screen names your app only after Oracle verifies your app's website domain (a DNS TXT record from Code Console). Until then it says "Unknown Application"; sign-in works either way. A `github.io` address cannot carry the record, so use a domain you control for the app's website.
 

@@ -2,7 +2,7 @@
 
 [![test](https://github.com/seouri/ga-server/actions/workflows/test.yml/badge.svg)](https://github.com/seouri/ga-server/actions/workflows/test.yml) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE) ![Node 26](https://img.shields.io/badge/node-26-339933.svg)
 
-**All of your health records in one place, on your own computer, for your AI agent.** GA keeps one person's records in a local FHIR server and lets Claude Code, or any MCP agent, read them, import into them and share them. Hospital portals (no app registration needed; the shared app's production sign-in is not confirmed yet, so if it fails wait or [register your own](docs/epic-setup.md)), Epic exports, Apple Health and lab PDFs land in one deduplicated record.
+**All of your health records in one place, on your own computer, for your AI agent.** GA keeps one person's records in a local FHIR server and lets Claude Code, or any MCP agent, read them, import into them and share them. Hospital portals (no app registration needed; the shared app's production sign-in is not confirmed yet, so if it fails, wait or [register your own](docs/epic-setup.md)), Epic exports, Apple Health and lab PDFs land in one deduplicated record.
 
 GA is a working implementation of [Guardian Angel](https://guardian.ga.org): the patient's own decision-making layer on top of the health record, which the EHR itself cannot become.
 
@@ -33,7 +33,7 @@ Then bring in your records and ask, in plain words:
 - **Answers with citations:** labs and trends, current medications and problems, vitals, notes and messages, each value with its date and source.
 - **What's new:** what arrived since you last looked, from out-of-range labs to new medications with their FDA label.
 - **What's due:** screenings and vaccines against USPSTF and CDC guidelines, with the reasons, shown next to your doctor's own plan; follow-ups your doctor wrote in a note or message; a "By the way" reminder in chat and a calendar feed of due dates ([methods](docs/clinical-methods.md)).
-- **GA texts you:** new out-of-range results as they arrive and what's due at a time you pick, by iMessage; reply to ask or to say done ([setup](docs/notifications.md)).
+- **GA texts you:** new out-of-range results as they arrive and what's due at a time you pick, by iMessage; reply to ask a question or to mark something done ([setup](docs/notifications.md)).
 - **Decision support:** cardiovascular risk (PREVENT 10- and 30-year, heart failure; Pooled Cohort Equations), liver fibrosis (FIB-4, NAFLD Fibrosis Score) and charts such as your lipid trend ([how GA computes them](docs/clinical-methods.md)).
 - **Sharing:** private, expiring links for a doctor or family, approved by you.
 - **Your choice of AI:** Claude Code, or claude.ai, ChatGPT, Gemini and Grok over the internet ([setup](docs/chat-apps.md)).
@@ -57,9 +57,9 @@ flowchart LR
   fhir --> gateway["ga-gateway<br/>127.0.0.1:8110"] -- "Tailscale Funnel" --> people(["Doctors, family,<br/>your calendar"])
 ```
 
-Everything runs on your computer. It talks only to your own hospitals (to fetch your records), and your records leave it only to the people you share a link with and to your own AI provider (the agent or chat app you connect, and share-link questions if you turn them on). The agent never talks to the FHIR server directly: it goes through GA's MCP tools and CLI, which add provenance, deduplication and scope checks.
+Everything runs on your computer. It talks only to your own hospitals (to fetch your records), and your records leave it only for the people you share a link with and for your own AI provider (the agent or chat app you connect, and share-link questions if you turn them on). The agent never talks to the FHIR server directly: it goes through GA's MCP tools and CLI, which add provenance, deduplication and scope checks.
 
-Or run it in the cloud with no computer: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/seouri/ga-server) ([guide](docs/deploy-render.md)).
+Or run it in the cloud, with no computer of your own: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/seouri/ga-server) ([guide](docs/deploy-render.md)).
 
 ## Documentation
 
@@ -68,7 +68,7 @@ Or run it in the cloud with no computer: [![Deploy to Render](https://render.com
 | [Using GA](docs/usage.md) | Slash commands and example prompts, other MCP agents, importing C-CDA, Epic EHI, Apple Health and PDFs, review flags |
 | [Hospital portals](docs/hospital-portals.md) | Connecting Epic patient portals (MyChart) for daily automatic sync |
 | [Registering GA with Epic](docs/epic-setup.md) | Optional: your own Epic app registration, field by field |
-| [Operators](docs/operators.md) | Running a shared registration and relay so others connect with no app registration |
+| [Operators](docs/operators.md) | Running a shared registration and relay so others can connect without registering an app |
 | [Deploy to Render](docs/deploy-render.md) | Run GA in the cloud on your own Render account: cost, sign-up, backups, restore |
 | [GA from chat apps](docs/chat-apps.md) | Setup for claude.ai, ChatGPT, Gemini, Grok and remote Claude Code |
 | [One test, one name](docs/concepts.md) | How GA links the same test, vaccine or drug across sources under standard codes, and how to review what it mapped |

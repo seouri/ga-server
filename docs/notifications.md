@@ -14,7 +14,7 @@ Texts are short lists: a generic first line ("GA: 2 new results"), then at most 
 
 ## Replying
 
-- `done 2024` (or a month or day): you already had it. GA records it with the year and says what it recorded. Give at least the year it was done (YYYY, YYYY-MM or YYYY-MM-DD, in the past). Vaccines can't be marked done by text; import the record instead.
+- `done 2024` (or a month or day): you already had it. GA records it with the year and says what it recorded. Give a past date with at least the year (YYYY, YYYY-MM or YYYY-MM-DD). Vaccines can't be marked done by text; import the record instead.
 - `not now`, or `remind me after March`: GA holds the item back.
 - Any question ("what's due?", "what was my last LDL?"): GA answers from your record.
 
@@ -48,7 +48,7 @@ Your text, and the records needed to answer it, go to the AI provider you chose.
 
 ## Setup
 
-1. `ga notify setup --to <+phone or email> [--also <handle>]... [--digest HH:MM] [--sleep HH:MM-HH:MM]`. `--to` is the number your iPhone gets notifications on (sending to your own email Apple ID gives no iPhone notification); add `--also <your Apple ID email>` because iPhone replies to yourself are recorded under it.
+1. `ga notify setup --to <+phone or email> [--also <handle>]... [--digest HH:MM] [--sleep HH:MM-HH:MM]`. `--to` is the number your iPhone gets notifications on (sending to your own email Apple ID gives no iPhone notification); add `--also <your Apple ID email>` because replies you send yourself from your iPhone are recorded under that address.
 2. In System Settings > Privacy & Security, give `node` (the path the command prints) Full Disk Access (to read your replies) and Automation > Messages (to send).
 3. `docker compose restart ga-gateway`
 4. `ga notify test`, then check your phone.
@@ -64,4 +64,4 @@ Your text, and the records needed to answer it, go to the AI provider you chose.
 - Vaccines can't be marked done by text.
 - After upgrading node, rerun `ga notify setup` and grant Full Disk Access and Automation > Messages again (macOS ties them to the node binary). `ga notify status` warns when the binary changed.
 - `TZ` must be set in `.env` (`setup.sh` writes it); otherwise the gateway runs on UTC and sleep and digest times shift.
-- `ga notify test` writes the outbox from the host; a rare overlap with an ack can resend one message.
+- `ga notify test` writes to the outbox from the host; a rare overlap with an ack can resend one message.

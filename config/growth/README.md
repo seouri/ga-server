@@ -25,7 +25,7 @@ Page: https://www.cdc.gov/growthcharts/extended-bmi-data-files.htm ("Selected pe
 |---|---|---|
 | `bmi-age-2022.csv` | 24, 24.5, 25.5, ... 239.5, 240.5 (219 rows per sex; GA stops at 240) | `7f416a213157a5209bb6cbfd1b19292510248f3f31fe43c9ff63f6d8e39f7890` |
 
-Columns (lower case): `sex` (1 male, 2 female), `agemos`, `L`, `M`, `S`, `sigma`, percentiles `P3` to `P99_99`, `pct120ofP95`, and BMI at z `Z2neg` to `Z5`. GA reads `L`, `M` and `S`; sigma it computes from the CDC's regression on age (docs/z-scores.md), which gives the file's `sigma` at each row.
+Columns (lower case): `sex` (1 male, 2 female), `agemos`, `L`, `M`, `S`, `sigma`, percentiles `P3` to `P99_99`, `pct120ofP95`, and BMI at z `Z2neg` to `Z5`. GA reads `L`, `M` and `S`; it computes sigma from the CDC's regression on age (docs/z-scores.md), which gives the file's `sigma` at each row.
 
 ## WHO Child Growth Standards, birth to 24 months, as hosted by the CDC
 
@@ -42,7 +42,7 @@ Only the girls' weight file is renamed (the space replaced by a hyphen, like the
 
 ## Joining rule
 
-Age in months is days / 30.4375. Under 24.0 months: WHO, with L, M and S interpolated linearly between whole months (WHO's month-24 row only bounds that interpolation). From 24.0 months: CDC 2000, interpolated linearly between its rows. BMI-for-age from 24.0 months only (no BMI reference before). No z-score past 240 months.
+Age in months is days / 30.4375. Under 24.0 months: WHO, with L, M and S interpolated linearly between whole months (WHO's month-24 row only bounds that interpolation). From 24.0 months: CDC 2000, interpolated linearly between its rows. BMI-for-age from 24.0 months only (there is no BMI reference before that age). No z-score past 240 months.
 
 ## Citations
 
