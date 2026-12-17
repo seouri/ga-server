@@ -22,6 +22,11 @@ describe('Apple readings', () => {
     expect(o.identifier![0].system).toBe(APPLE);
     expect(o.identifier![0].value).toMatch(/^[0-9a-f]{64}$/);
   });
+  it('walking heart rate average gets exercise heart rate (LOINC 89273-7) and keeps its own name', () => {
+    const { resources: [o] } = run(rec('WalkingHeartRateAverage', '104', 'count/min'));
+    expect(o.code).toEqual({ text: 'Walking heart rate average', coding: [{ system: 'http://loinc.org', code: '89273-7' }] });
+    expect(o.valueQuantity).toMatchObject({ value: 104, code: '/min' });
+  });
   it('converts units', () => {
     expect(run(rec('BodyMass', '174', 'lb')).resources[0].valueQuantity!.value).toBe(78.925);
     expect(run(rec('BodyFatPercentage', '0.21', '%')).resources[0].valueQuantity).toMatchObject({ value: 21, code: '%' });

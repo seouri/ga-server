@@ -19,7 +19,8 @@ export const READINGS: Record<string, Def> = {
   OxygenSaturation: { text: 'Oxygen saturation (pulse oximetry)', loinc: '59408-5', ucum: '%', category: vs, conv: pct },
   RestingHeartRate: { text: 'Resting heart rate', loinc: '40443-4', ucum: '/min', category: vs, conv: bpm },
   LeanBodyMass: { text: 'Lean body mass', ucum: 'kg', category: vs, conv: lb },
-  WalkingHeartRateAverage: { text: 'Walking heart rate average', ucum: '/min', category: vs, conv: bpm },
+  // No LOINC code means a walking average; 89273-7 "Heart rate --W exercise" is the closest (broader, owner's choice 2026-12-17), and the text keeps Apple's meaning.
+  WalkingHeartRateAverage: { text: 'Walking heart rate average', loinc: '89273-7', ucum: '/min', category: vs, conv: bpm },
   HeartRateRecoveryOneMinute: { text: 'Heart rate recovery, 1 minute', ucum: '/min', category: act, conv: bpm },
   SixMinuteWalkTestDistance: { text: 'Six-minute walk distance (estimated)', ucum: 'm', category: act, conv: { m: id } },
   AppleWalkingSteadiness: { text: 'Walking steadiness', ucum: '%', category: act, conv: pct },

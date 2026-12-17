@@ -81,7 +81,7 @@ test("batched import writes the same resources as one batch, and as today's impo
   // Today's importer (3f5f829, before batching) on this export: its report, skips, and a digest of what it stored.
   expect(report(rb)).toEqual({
     created: 613, updated: 0, skipped: 1, merged: 0, conflicts: 0, possibleDuplicates: 0, invalid: 0,
-    unmapped: [{ source: 'apple-health', type: 'Observation', key: 'walking heart rate average|/min', name: 'Walking heart rate average', unit: '/min', count: 30 }],
+    unmapped: [], // walking heart rate average has a code since 2026-12-17 (LOINC 89273-7)
     archived: 'stored', unchanged: 0,
     skips: {
       nested: 3, archiveOnly: { ActiveEnergyBurned: 15000 }, sameReadingTwoSources: 1, bpUnpaired: 0, unexpectedUnit: 0,
@@ -91,10 +91,14 @@ test("batched import writes the same resources as one batch, and as today's impo
   expect(snap).toHaveLength(614);
   // Readings and ECGs are keyed on their instants (UTC) since an export after a DST change doubled them; with each key read back as the
   // first older key it records (the time as written), the digest is the one before (46006bf5...): only identifier values changed.
-  expect(createHash('sha256').update(JSON.stringify(snap)).digest('hex')).toBe('b510a259b594344fb387c4cc4b7a5defada5b5072b587e130e84fff4273037c0');
+  // Since 2026-12-17 the walking heart rate averages carry LOINC 89273-7, so they lose the concept-unmapped tag. Undone here, the digests
+  // below are the ones from before: nothing else changed.
+  expect(snap.filter((x) => x.includes('"89273-7"'))).toHaveLength(30);
+  const asBefore = snap.map((x) => (x.includes('"89273-7"') ? JSON.stringify(((r) => ({ ...r, code: { text: r.code.text }, tag: [...r.tag, { system: 'urn:ga-server:tag', code: 'concept-unmapped' }] }))(JSON.parse(x)), sorted) : x));
+  expect(createHash('sha256').update(JSON.stringify(asBefore)).digest('hex')).toBe('b510a259b594344fb387c4cc4b7a5defada5b5072b587e130e84fff4273037c0');
   const back = new Map<string, string>();
   for await (const bt of appleBatches(exp, { size: 50, timeZone: 'America/New_York' })) for (const r of bt.resources) { const l = LEGACY.get(r); if (l) back.set((r as Observation).identifier![0].value!, l[0]); }
-  const old = snap.map((x) => x.replace(/[0-9a-f]{64}/g, (h) => back.get(h) ?? h));
+  const old = asBefore.map((x) => x.replace(/[0-9a-f]{64}/g, (h) => back.get(h) ?? h));
   // The one R4 clinical record (an allergy) carries src-apple-clinical since Apple's hospital copies got their own kind; with that tag
   // read back as src-apple-health the digest is today's importer's (fa3b64e8...).
   expect(createHash('sha256').update(JSON.stringify([...old.slice(0, -1).sort(), old.at(-1)])).digest('hex')).toBe('46006bf5e4c50ce75c364bf21a754ac0361a6fd403061265c293ad8dddc42f32');
