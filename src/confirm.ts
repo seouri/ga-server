@@ -6,7 +6,7 @@ import { GaError } from './config.ts';
 // so an instruction hidden in a document cannot make the agent confirm on its own.
 // shortcut: in memory, lost on restart (the agent just asks for a new preview).
 type Kind = 'share' | 'enable' | 'followup' | 'merge';
-export type Done = { done: string; link?: string; qr?: string };
+export type Done = { done: string; link?: string; shl?: string; qr?: string };
 export type Page = { title: string; view: Record<string, unknown>; run: () => Promise<Done> };
 const TTL_MS = 15 * 60_000;
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';

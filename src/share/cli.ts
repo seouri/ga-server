@@ -12,6 +12,7 @@ import { vaccineGaps } from '../vaccines.ts';
 import { ask, offersVaccines } from './ask.ts';
 import { logAccess, readLog } from './audit.ts';
 import { recordRows, summarize, toBundle, toPdf } from './export.ts';
+import { shlLink } from './shl.ts';
 import { scopeWords } from './page.ts';
 import { BINARY_URL, loadScoped, scopedCache } from './scope.ts';
 import { downloadName, type ShareDeps } from './server.ts';
@@ -67,8 +68,10 @@ async function funnelHint(): Promise<void> {
 
 async function printLink(s: Share, token: string): Promise<void> {
   const url = `${s.baseUrl}/s/${token}`;
+  const shl = shlLink(s, token);
   console.log(url);
-  console.log(await QRCode.toString(url, { type: 'terminal', small: true }));
+  console.log(shl ? `SMART Health Link (for clinic apps; the QR code carries it): ${shl}` : 'No SMART Health Link: this GA\'s address is too long for one.');
+  console.log(await QRCode.toString(shl ?? url, { type: 'terminal', small: true }));
   console.log(`For: ${s.label} (${s.audience}). Shows: ${scopeWords(s)}. Expires: ${expiryWords(s)}.`);
 }
 

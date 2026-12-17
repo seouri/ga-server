@@ -6,7 +6,7 @@ import type { AccessEvent } from './audit.ts';
 import { toPdf } from './export.ts';
 import { renderInactive, renderPage, renderQr, scopeWords } from './page.ts';
 import { BINARY_URL, type Scoped, inScope } from './scope.ts';
-import { jweWriter, shlKey } from './shl.ts';
+import { jweWriter, shlKey, shlLink } from './shl.ts';
 import { findByToken, takeQuestion, type Share } from './store.ts';
 import { clean, recordRows, summarize, toBundle } from './summary.ts';
 
@@ -238,7 +238,7 @@ export function shareHandler(deps: ShareDeps): (req: http.IncomingMessage, res: 
     if (!known || (route === '' && req.method !== 'GET')) return notFound(res);
     const pageBase = `/s/${token}`;
 
-    if (route === '/qr') return send(res, 200, await renderQr(`${share.baseUrl}/s/${token}`));
+    if (route === '/qr') return send(res, 200, await renderQr(shlLink(share, token!) ?? `${share.baseUrl}/s/${token}`));
 
     if (route === 'ask') {
       let body: string | undefined;

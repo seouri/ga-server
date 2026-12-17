@@ -15,7 +15,7 @@ vi.mock('../src/share/export.ts', async (orig) => {
 import { logAccess, readLog } from '../src/share/audit.ts';
 import type { Scoped } from '../src/share/scope.ts';
 import { downloadName, failLimiter, send, shareHandler, type ShareDeps } from '../src/share/server.ts';
-import { shlKey } from '../src/share/shl.ts';
+import { shlKey, shlLink } from '../src/share/shl.ts';
 import { createShare, revokeShare, type Share } from '../src/share/store.ts';
 
 const HEADERS = {
@@ -198,12 +198,12 @@ test('downloadName: patient name, kind and local timestamp; unsafe characters re
   expect(downloadName({ ...scoped, patient: { ...scoped.patient, name: undefined } }, 'health-summary.pdf', at)).toBe('patient_health-summary_2026-11-06_0905.pdf');
 });
 
-test('/qr renders the share link', async () => {
+test('/qr renders the share link with its SMART Health Link', async () => {
   await start();
-  const { token } = share();
+  const { token, share: s } = share();
   const r = await get(`/s/${token}/qr`);
   expect(r.status).toBe(200);
-  expect(await r.text()).toContain(`http://share.example/s/${token}`);
+  expect(await r.text()).toContain(shlLink(s, token)!);
 });
 
 test('/ask: cap of 1 answers once, then the limit notice; question logged with answer length', async () => {

@@ -7,7 +7,8 @@ import { CONFIRM_ON_PAGE, previewLink } from '../confirm.ts';
 import { fail, text, type ToolDeps } from '../mcp.ts';
 import { readLog } from '../share/audit.ts';
 import { scopeWords } from '../share/page.ts';
-import { createShare, defaultGroups, expiryWords, listShares, parseExpiry, parseGroups, parseSince, revokeShare, shareDir, status } from '../share/store.ts';
+import { shlLink } from '../share/shl.ts';
+import { createShare, defaultGroups, expiryWords, listShares, parseExpiry, parseGroups, parseSince, revokeShare, shareDir, status, tokenOf } from '../share/store.ts';
 
 const CREATE = {
   audience: z.enum(['doctor', 'family']),
@@ -57,7 +58,8 @@ export function registerShareTools(server: McpServer, deps: ToolDeps, dir = shar
             baseUrl: remote.publicUrl,
           }, now);
           const link = `${remote.publicUrl}/s/${token}`;
-          return { done: `Share "${share.label}" created: ${scopeWords(share)}, expires ${expiryWords(share)}.`, link, qr: await QRCode.toDataURL(link) };
+          const shl = shlLink(share, token);
+          return { done: `Share "${share.label}" created: ${scopeWords(share)}, expires ${expiryWords(share)}.`, link, ...(shl && { shl }), qr: await QRCode.toDataURL(shl ?? link) };
         };
         return text({ ...view, ...previewLink(remote.publicUrl, { title: 'Create a share link', view, run }) });
       } catch (e) {
@@ -73,7 +75,8 @@ export function registerShareTools(server: McpServer, deps: ToolDeps, dir = shar
         const rows = [];
         for (const s of listShares(dir)) {
           const log = await readLog(client, s.id);
-          rows.push({ id: s.id, label: s.label, audience: s.audience, scope: scopeWords(s), expires: expiryWords(s), status: status(s), lastAccess: log[0]?.at ?? 'never', accesses: log.length });
+          const shl = status(s) === 'active' ? shlLink(s, tokenOf(dir, s.id)) : undefined;
+          rows.push({ id: s.id, label: s.label, audience: s.audience, scope: scopeWords(s), expires: expiryWords(s), status: status(s), ...(shl && { smartHealthLink: shl }), lastAccess: log[0]?.at ?? 'never', accesses: log.length });
         }
         return text(rows);
       } catch (e) {

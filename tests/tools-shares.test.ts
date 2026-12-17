@@ -7,8 +7,9 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { MedplumClient } from '@medplum/core';
 import { takeConfirmPage } from '../src/confirm.ts';
+import { shlLink } from '../src/share/shl.ts';
 import { registerShareTools } from '../src/tools/shares.ts';
-import { listShares } from '../src/share/store.ts';
+import { listShares, tokenOf } from '../src/share/store.ts';
 
 const setup = async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ga-shares-'));
@@ -51,6 +52,8 @@ describe('share tools', () => {
     const all = listShares(dir);
     expect(all).toHaveLength(1);
     expect(all[0].baseUrl).toBe('https://x.example');
+    expect(r.shl).toBe(shlLink(all[0], tokenOf(dir, all[0].id)));
+    expect(r.shl).toContain('#shlink:/');
   });
   it('doctor preview shows the 7 day default expiry', async () => {
     const { call } = await setup();
@@ -72,8 +75,10 @@ describe('share tools', () => {
     const [row] = (await call('share_list')).json;
     expect(row.status).toBe('active');
     expect(row.accesses).toBe(0);
+    expect(row.smartHealthLink).toMatch(/^https:\/\/x\.example\/s\/[A-Za-z0-9_-]{43}#shlink:\//);
     await call('share_revoke', { id: row.id });
     expect((await call('share_list')).json[0].status).toBe('revoked');
+    expect((await call('share_list')).json[0].smartHealthLink).toBeUndefined();
     expect((await call('share_log', { id: row.id })).json).toEqual([]);
     expect((await call('share_revoke', { id: 'nope' })).isError).toBe(true);
   });

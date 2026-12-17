@@ -105,8 +105,8 @@ export const confirmPage = (title: string, view: Record<string, unknown>, path: 
     .join('')}</dl>
 <form method="post" action="${esc(path)}"><button>Confirm</button></form>`);
 
-export const confirmDone = (r: { done: string; link?: string; qr?: string }): string =>
-  doc('Done', `<h1>${esc(r.done)}</h1>${r.link ? `<p><a href="${esc(r.link)}">${esc(r.link)}</a></p>` : ''}${r.qr ? `<p><img src="${esc(r.qr)}" alt="QR code of the link"></p>` : ''}<p>You can close this window and return to your chat.</p>`);
+export const confirmDone = (r: { done: string; link?: string; shl?: string; qr?: string }): string =>
+  doc('Done', `<h1>${esc(r.done)}</h1>${r.link ? `<p><a href="${esc(r.link)}">${esc(r.link)}</a></p>` : ''}${r.shl ? `<p>SMART Health Link (for clinic apps; the QR code carries it):<br><code style="word-break:break-all">${esc(r.shl)}</code></p>` : ''}${r.qr ? `<p><img src="${esc(r.qr)}" alt="QR code of the link"></p>` : ''}<p>You can close this window and return to your chat.</p>`);
 
 export const confirmFailed = (why: string): string => msg('Not done', `That did not work: ${why}`);
 
