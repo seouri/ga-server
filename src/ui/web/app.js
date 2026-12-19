@@ -260,7 +260,8 @@ function buildLanes() {
     { name: 'Immunizations', h: 28, draw: points(vax, (e) => (e.future ? 'Vaccine due' : 'Immunization'), tri) },
     { name: 'Notes', h: 34, draw: laneNotes },
     ...data.labs.map((s, i) => ({ name: i ? '' : 'Labs', row: s.label, h: 26, draw: sparkline(s) })),
-    { name: data.labs.length ? '' : 'Labs', row: `${data.restLabs.length} other tests`, h: 16, draw: laneLabTicks },
+    // The row of ticks for the tests not drawn above: numeric series beyond the chosen ones, and text results; none, no row.
+    ...(data.labTicks.length ? [{ name: data.labs.length ? '' : 'Labs', row: data.restLabs.length ? `${data.restLabs.length} other tests` : 'other results', h: 16, draw: laneLabTicks }] : []),
     ...data.wearables.map((w, i) => ({ name: i ? '' : 'Measurements', row: w.label, h: 34, draw: wearable(w) })),
   ];
   // The dates again above a long section: the axis at the top scrolls out of view on a record with many rows. A section (a named
@@ -523,7 +524,7 @@ try {
   state.c = Number(c) >= 7 ? Number(c) : 60;
   state.linear = lin === 'linear'; $('linear').checked = state.linear;
   buildLanes();
-  $('key').textContent = 'Encounters: height is acuity (full bar an inpatient stay, then emergency, day procedure, visit; a dot is a refill, order or call) · hollow marks are due, not done · ringed points are clinic readings · the coloured dot is a result outside its range';
+  $('key').textContent = 'Encounters: height is acuity (full bar an inpatient stay, then emergency, day procedure, visit; a dot is a refill, order or call) · hollow marks are due, not done · ringed points are clinic readings · the colored dot is a result outside its range';
   $('left').innerHTML = Object.entries(data.left).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<li>${n.toLocaleString()} ${esc(k)}</li>`).join('') || '<li>nothing</li>';
   render();
 } catch (e) {
