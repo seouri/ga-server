@@ -188,7 +188,8 @@ function sparkline(s) {
     label(`${last.v}${s.unit ? ` ${s.unit}` : ''}`, S.left + S.width + 8, y + h / 2 + 4, last.flag ? K.alert : K.ink, { size: 11 });
   };
 }
-function laneLabTicks(y) {
+function laneLabTicks(y0, h) {
+  const y = y0 + h - 16; // the bottom 16px: in a taller row that opens the Labs section, level with its label
   for (const d of data.labTicks) { const x = X(d); if (inPlot(x)) line(x, y + 4, x, y + 10, K.pale); }
   hit(GUTTER, y, S.width, 16, {}, 'labs');
 }
@@ -261,7 +262,7 @@ function buildLanes() {
     { name: 'Notes', h: 34, draw: laneNotes },
     ...data.labs.map((s, i) => ({ name: i ? '' : 'Labs', row: s.label, h: 26, draw: sparkline(s) })),
     // The row of ticks for the tests not drawn above: numeric series beyond the chosen ones, and text results; none, no row.
-    ...(data.labTicks.length ? [{ name: data.labs.length ? '' : 'Labs', row: data.restLabs.length ? `${data.restLabs.length} other tests` : 'other results', h: 16, draw: laneLabTicks }] : []),
+    ...(data.labTicks.length ? [{ name: data.labs.length ? '' : 'Labs', row: data.restLabs.length ? `${data.restLabs.length} other tests` : 'other results', h: data.labs.length ? 16 : 26, draw: laneLabTicks }] : []),
     ...data.wearables.map((w, i) => ({ name: i ? '' : 'Measurements', row: w.label, h: 34, draw: wearable(w) })),
   ];
   // The dates again above a long section: the axis at the top scrolls out of view on a record with many rows. A section (a named
