@@ -27,27 +27,54 @@ export async function takeLock(f: string, waitMs: number): Promise<string | unde
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
     }
-    let held: { pid?: number; host?: string; started?: number } = {};
-    let started = Date.now();
-    try {
-      started = statSync(f).mtimeMs;
-      held = JSON.parse(readFileSync(f, 'utf8'));
-    } catch {
-      // vanished or mid-write: held, aged by its mtime
-    }
-    const stale =
-      (held.host === hostname() && typeof held.pid === 'number' && !alive(held.pid)) ||
-      // our own pid but written before we started: a restarted container that reused the pid (SIGTERM skips finally)
-      (held.host === hostname() && held.pid === process.pid && (held.started ?? started) < Date.now() - process.uptime() * 1000) ||
-      Date.now() - (held.started ?? started) > LOCK_STALE_MS;
-    if (stale) rmSync(f, { force: true });
-    else if (Date.now() >= end) return undefined;
-    else await new Promise((r) => setTimeout(r, 250));
+    if (removeStale(f)) continue;
+    if (Date.now() >= end) return undefined;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+function isStale(f: string): boolean {
+  let held: { pid?: number; host?: string; started?: number } = {};
+  let started = Date.now();
+  try {
+    started = statSync(f).mtimeMs;
+    held = JSON.parse(readFileSync(f, 'utf8'));
+  } catch {
+    // vanished or mid-write: held, aged by its mtime
+  }
+  return (
+    (held.host === hostname() && typeof held.pid === 'number' && !alive(held.pid)) ||
+    // our own pid but written before we started: a restarted container that reused the pid (SIGTERM skips finally)
+    (held.host === hostname() && held.pid === process.pid && (held.started ?? started) < Date.now() - process.uptime() * 1000) ||
+    Date.now() - (held.started ?? started) > LOCK_STALE_MS
+  );
+}
+
+// Removes a stale lock under a guard file, judging it again there: two takers that both judged one dead lock stale would
+// otherwise each remove it, the second removing the lock the first had just taken. False: not stale, or another taker is on it.
+// shortcut: a taker that dies holding the guard leaves it for 30 s; two finding it that old in the same instant could both free it.
+function removeStale(f: string): boolean {
+  if (!isStale(f)) return false;
+  const guard = `${f}.breaking`;
+  try {
+    if (Date.now() - statSync(guard).mtimeMs > 30_000) rmSync(guard, { force: true });
+  } catch {} // no guard
+  try {
+    closeSync(openSync(guard, 'wx', 0o600));
+  } catch {
+    return false;
+  }
+  try {
+    if (!isStale(f)) return false;
+    rmSync(f, { force: true });
+    return true;
+  } finally {
+    rmSync(guard, { force: true });
   }
 }
 
 // One import or sync writes at a time, so two never both create the same record (an EHI import and the daily sync).
-// shortcut: another host's lock is freed after 2 h, which a very large Apple Health import can outlast; upgrade to a heartbeat if seen.
+// shortcut: another host's lock is freed after 2 h, which a very large Apple Health import, or a job attempt (it holds its job lock throughout), can outlast; upgrade to a heartbeat if seen.
 // A worker thread that died (out of memory, terminated) skips its finally and leaves a lock with this live pid: free it.
 export function freeThreadLock(thread: number, dir = dirname(defaultConfigPath())): void {
   const f = join(dir, 'import.lock');

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -51,6 +51,21 @@ test('a recreated container (same hostname, same pid) frees the lock its previou
     expect(await withImportLock(async () => 'got it', { dir: d, waitMs: 0 })).toBe('got it');
     writeFileSync(f, JSON.stringify({ ...old, started: Date.now() })); // this process's own (a worker's): held
     await expect(withImportLock(async () => 'no', { dir: d, waitMs: 0 })).rejects.toThrow(IMPORT_BUSY);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('a stale lock is removed by one taker at a time: while another removes it (its guard file), this one waits', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'ga-lock-guard-'));
+  try {
+    const f = join(d, 'import.lock');
+    writeFileSync(f, JSON.stringify({ pid: 1, host: 'another-host', started: Date.now() - 3 * 3_600_000 })); // dead: past 2 hours
+    writeFileSync(`${f}.breaking`, ''); // another taker is removing it right now
+    await expect(withImportLock(async () => 'no', { dir: d, waitMs: 0 })).rejects.toThrow(IMPORT_BUSY);
+    expect(existsSync(f)).toBe(true);
+    const old = (Date.now() - 60_000) / 1000;
+    utimesSync(`${f}.breaking`, old, old); // a guard left by a taker that died: freed after 30 s
+    expect(await withImportLock(async () => 'got it', { dir: d, waitMs: 0 })).toBe('got it');
+    expect(existsSync(`${f}.breaking`)).toBe(false);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
