@@ -350,20 +350,27 @@ const newNotes = (existing: R, incoming: R): Note[] => {
   return noteList(incoming).filter((n) => !have.has(`${n.time ?? ''}|${n.text ?? ''}`));
 };
 
+// A record's last-seen as a time; none or unreadable: undefined (any real one replaces it).
+const lastSeen = (r: R): number | undefined => {
+  const t = Date.parse(r.extension?.find((e) => e.url === LAST_SEEN)?.valueDateTime ?? '');
+  return Number.isNaN(t) ? undefined : t;
+};
+
 async function unionUpdate(client: MedplumClient, existing: R, coded: R): Promise<Resource> {
   const incoming = carryConcept(existing, coded);
   const ids = idList(existing);
   for (const i of idList(incoming)) if (!ids.some((x) => idKey(x) === idKey(i))) ids.push(i);
   const kept = (existing.meta?.tag ?? []).filter((t) => t.system === TAG && KEPT_TAGS.includes(t.code as string) && !hasTag(incoming, t.code as string));
-  // A source that never saw the portal (a file import) keeps the portal's last-seen: without it a current medication reads unconfirmed.
-  const seen = incoming.extension?.some((e) => e.url === LAST_SEEN);
-  const carried = (existing.extension ?? []).filter((e) => e.url === DUP_OF || e.url === ARRIVED || (e.url === LAST_SEEN && !seen));
+  // The newer last-seen of the two: a file import never saw the portal, and a sync that started earlier may write after a
+  // later one (losing it makes a current medication read unconfirmed).
+  const seen = ((lastSeen(incoming) ?? -Infinity) > (lastSeen(existing) ?? -Infinity) ? incoming : existing).extension?.filter((e) => e.url === LAST_SEEN) ?? [];
+  const carried = (existing.extension ?? []).filter((e) => e.url === DUP_OF || e.url === ARRIVED);
   return client.updateResource({
     ...incoming,
     id: existing.id,
     identifier: SINGULAR_ID.has(incoming.resourceType) ? incoming.identifier : ids,
     meta: { ...incoming.meta, tag: [...(incoming.meta?.tag ?? []), ...kept] },
-    extension: [...(incoming.extension ?? []), ...carried],
+    extension: [...(incoming.extension ?? []).filter((e) => e.url !== LAST_SEEN), ...seen, ...carried],
   } as Resource);
 }
 
@@ -413,10 +420,11 @@ export async function importResources(
   // Stamped at each create, not once per import: a whats_new markSeen during a long import must not hide its later records.
   const arrived = (): Extension => ({ url: ARRIVED, valueInstant: new Date().toISOString() });
   const { ordered, patientIdentifiers, keyOf, colliding } = batchKeys(resources, source, fileHash, patientId); // throws before any write
-  // Writes a kept record when it changed or its last-seen is behind this import's seenAt (that extension only).
+  // Writes a kept record when it changed or its last-seen is behind this import's seenAt (that extension only; never moved back).
   const keep = async (r: R, changed: boolean): Promise<void> => {
     const { extension: ext = [], ...rest } = r;
-    const seen = !!source.seenAt && DATED.has(r.resourceType) && ext.find((e) => e.url === LAST_SEEN)?.valueDateTime !== source.seenAt;
+    const stored = lastSeen(r);
+    const seen = !!source.seenAt && DATED.has(r.resourceType) && (stored === undefined || stored < Date.parse(source.seenAt));
     if (!changed && !seen) return;
     const mark = { url: LAST_SEEN, valueDateTime: source.seenAt };
     const extension = !seen ? ext : ext.some((e) => e.url === LAST_SEEN) ? ext.map((e) => (e.url === LAST_SEEN ? mark : e)) : [...ext, mark];

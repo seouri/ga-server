@@ -482,6 +482,23 @@ test("a file import updating a portal record keeps the portal's last-seen: the m
   });
 });
 
+test('last-seen only moves forward: a sync that started earlier but writes later never sets it back', async () => {
+  const { LAST_SEEN } = await import('../src/identity.ts');
+  await onStore(async ({ client }) => {
+    const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+    const med = { resourceType: 'MedicationRequest', id: 'p1', status: 'active', intent: 'order', subject: { reference: `Patient/${pid}` }, medicationCodeableConcept: { text: 'amlodipine' },
+      identifier: [{ system: 'urn:ga-server:id:smart:fhir.example', value: 'MedicationRequest/p1' }] };
+    const sync = (seenAt: string): SourceInfo => ({ kind: 'smart', file: 'https://fhir.example/api', date: seenAt, writer: 'importer', dateOf: (r: Resource) => r.meta?.lastUpdated, seenAt } as SourceInfo);
+    const lastSeen = async () => (await client.searchResources('MedicationRequest', { subject: `Patient/${pid}` }))[0].extension?.filter((e) => e.url === LAST_SEEN);
+    const [early, late] = ['2026-11-01T00:00:00.000Z', '2026-11-01T00:05:00.000Z'];
+    await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-01T00:00:00Z' } } as Resource], sync(late), pid, 'h1');
+    await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-01T00:00:00Z' } } as Resource], sync(early), pid, 'h2'); // unchanged: keep
+    expect(await lastSeen()).toEqual([{ url: LAST_SEEN, valueDateTime: late }]);
+    await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-15T00:00:00Z' }, dosageInstruction: [{ text: 'daily' }] } as Resource], sync(early), pid, 'h3'); // changed: update
+    expect(await lastSeen()).toEqual([{ url: LAST_SEEN, valueDateTime: late }]);
+  });
+});
+
 test('a portal update follows the portal: an extension it no longer sends goes, its data-absent value is written', async () => {
   const ex = { resourceType: 'Encounter', id: 'srv-1', status: 'finished', class: { code: 'AMB' }, subject: { reference: 'Patient/p' },
     identifier: [{ system: 'urn:ga-server:id:smart:h', value: 'Encounter/1' }],
