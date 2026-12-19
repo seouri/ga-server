@@ -329,7 +329,8 @@ function render() {
   for (const l of lanes) {
     y += l.name ? 12 : 2;
     if (l.name) { line(GUTTER, y - 6.5, S.left + S.width, y - 6.5, K.faint); label(l.name.toUpperCase(), 14, y + 9, K.ink, { size: 10.5, bold: true }); if (l.sub) label(l.sub, 14, y + 21, K.pale, { size: 9.5 }); }
-    if (l.row) label(l.row.length > 19 ? `${l.row.slice(0, 18)}…` : l.row, GUTTER - 8, y + l.h / 2 + 4, K.mid, { align: 'right', size: 10.5 });
+    // A row that opens a section puts its label under the section's name (baseline y + 9), not beside it.
+    if (l.row) label(l.row.length > 19 ? `${l.row.slice(0, 18)}…` : l.row, GUTTER - 8, Math.max(y + l.h / 2 + 4, l.name ? y + 23 : 0), K.mid, { align: 'right', size: 10.5 });
     ctx.save(); ctx.beginPath(); ctx.rect(GUTTER - 2, y - 4, cssW - GUTTER + 2, l.h + 6); ctx.clip();
     l.y = y; l.draw(y, l.h);
     ctx.restore();
