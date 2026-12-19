@@ -464,6 +464,24 @@ test("a portal update of an EHI record takes the portal's tag only: the newest E
   });
 });
 
+test("a file import updating a portal record keeps the portal's last-seen: the medication stays current", async () => {
+  const { LAST_SEEN } = await import('../src/identity.ts');
+  await onStore(async ({ client }) => {
+    const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
+    const med = { resourceType: 'MedicationRequest', id: 'p1', status: 'active', intent: 'order', subject: { reference: `Patient/${pid}` }, medicationCodeableConcept: { text: 'amlodipine' },
+      identifier: [{ system: 'urn:ga-server:id:smart:fhir.example', value: 'MedicationRequest/p1' }] };
+    const at = '2026-11-01T00:00:00Z';
+    await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-01T00:00:00Z' } } as Resource],
+      { kind: 'smart', file: 'https://fhir.example/api', date: at, writer: 'importer', dateOf: (r: Resource) => r.meta?.lastUpdated, seenAt: at } as SourceInfo, pid, 'h1');
+    await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-15T00:00:00Z' }, dosageInstruction: [{ text: 'daily' }] } as Resource],
+      { kind: 'fhir-export', file: '/x/export.json', date: '2026-10-20T00:00:00Z', writer: 'importer', dateOf: (r: Resource) => r.meta?.lastUpdated } as SourceInfo, pid, 'h2');
+    const [m, ...more] = await client.searchResources('MedicationRequest', { subject: `Patient/${pid}` });
+    expect(more).toHaveLength(0);
+    expect((m as { dosageInstruction?: unknown[] }).dosageInstruction).toHaveLength(1); // the export's update was written
+    expect(m.extension?.filter((e) => e.url === LAST_SEEN)).toEqual([{ url: LAST_SEEN, valueDateTime: at }]);
+  });
+});
+
 test('a portal update follows the portal: an extension it no longer sends goes, its data-absent value is written', async () => {
   const ex = { resourceType: 'Encounter', id: 'srv-1', status: 'finished', class: { code: 'AMB' }, subject: { reference: 'Patient/p' },
     identifier: [{ system: 'urn:ga-server:id:smart:h', value: 'Encounter/1' }],

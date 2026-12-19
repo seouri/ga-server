@@ -355,13 +355,15 @@ async function unionUpdate(client: MedplumClient, existing: R, coded: R): Promis
   const ids = idList(existing);
   for (const i of idList(incoming)) if (!ids.some((x) => idKey(x) === idKey(i))) ids.push(i);
   const kept = (existing.meta?.tag ?? []).filter((t) => t.system === TAG && KEPT_TAGS.includes(t.code as string) && !hasTag(incoming, t.code as string));
-  const dupOf = (existing.extension ?? []).filter((e) => e.url === DUP_OF || e.url === ARRIVED);
+  // A source that never saw the portal (a file import) keeps the portal's last-seen: without it a current medication reads unconfirmed.
+  const seen = incoming.extension?.some((e) => e.url === LAST_SEEN);
+  const carried = (existing.extension ?? []).filter((e) => e.url === DUP_OF || e.url === ARRIVED || (e.url === LAST_SEEN && !seen));
   return client.updateResource({
     ...incoming,
     id: existing.id,
     identifier: SINGULAR_ID.has(incoming.resourceType) ? incoming.identifier : ids,
     meta: { ...incoming.meta, tag: [...(incoming.meta?.tag ?? []), ...kept] },
-    extension: [...(incoming.extension ?? []), ...dupOf],
+    extension: [...(incoming.extension ?? []), ...carried],
   } as Resource);
 }
 
