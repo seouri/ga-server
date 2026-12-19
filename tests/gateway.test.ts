@@ -542,6 +542,16 @@ test('setup code: its enroll token is refused once a passkey exists, and lasts 1
   expect((await fetch(`${base}${redirect}`)).status).toBe(404);
 });
 
+test('setup code: its enroll token stays first-sign-up only across a gateway restart', async () => {
+  setupCode = CODE;
+  await start();
+  const { redirect } = await (await setup(CODE)).json();
+  await new Promise((ok) => server.close(ok));
+  await start();
+  writeJson(dir, 'passkeys.json', [{ id: 'AAAA', publicKey: 'AAAA', counter: 0 }]);
+  expect((await fetch(`${base}${redirect}`)).status).toBe(404);
+});
+
 test('OAuth failures are logged by reason, never with a token', async () => {
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   try {

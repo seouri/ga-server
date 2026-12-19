@@ -33,7 +33,8 @@ import { inSleep } from '../notify/select.ts';
 import { tick } from '../notify/tick.ts';
 import { createReplier } from '../notify/reply.ts';
 import { logRemote, remoteTools } from './remote-log.ts';
-import { gatewayDir, readJson } from './store.ts';
+import { gatewayDir, readJson, writeJson } from './store.ts';
+import { sha256 } from '../identity.ts';
 import { sweepExpired } from './adapter.ts';
 import { exitOnStop, resumeJobs } from '../import-jobs.ts';
 import { MAX_UPLOAD, UploadTooLarge, acceptUpload, cleanUploads, uploadLinkValid } from './uploads.ts';
@@ -304,7 +305,9 @@ export function createGateway(deps: GatewayDeps): http.Server {
   // Showing the page never uses the token (link-preview bots); saving a passkey does, bound to the challenge shown with it.
   // First sign-up on a cloud install: active only with a setup code and no passkey yet.
   const setupOpen = (): boolean => !!deps.setupCode && !readJson<unknown[]>(deps.dir, 'passkeys.json', []).length;
-  const setupTokens = new Map<string, number>(); // in memory: a restart drops them, which only shortens their 10 minutes
+  // On disk (hashes, like enroll.json): a token kept only in memory would become an ordinary enroll token after a restart.
+  const setupTokens = (): Record<string, number> => readJson<Record<string, number>>(deps.dir, 'setup-tokens.json', {});
+  const isSetupToken = (token: string): boolean => sha256(token) in setupTokens();
   async function setup(req: Req, res: Res, ip: string): Promise<void> {
     if (setups.fail('setup', Date.now())) return json(res, 429, { done: 'Too many tries. Wait an hour, then try again.' });
     const code = (parse(await body(req)) as { code?: unknown } | undefined)?.code;
@@ -313,13 +316,13 @@ export function createGateway(deps: GatewayDeps): http.Server {
     }
     // Short-lived, and refused once a passkey exists (see enroll): the code opens first sign-up only.
     const link = new URL(enrollLink(deps.dir, pub!, Date.now(), SETUP_TOKEN_MS));
-    for (const [t, exp] of setupTokens) if (exp < Date.now()) setupTokens.delete(t);
-    setupTokens.set(link.pathname.slice('/enroll/'.length), Date.now() + SETUP_TOKEN_MS);
+    const live = Object.fromEntries(Object.entries(setupTokens()).filter(([, exp]) => exp >= Date.now()));
+    writeJson(deps.dir, 'setup-tokens.json', { ...live, [sha256(link.pathname.slice('/enroll/'.length))]: Date.now() + SETUP_TOKEN_MS });
     json(res, 200, { redirect: link.pathname });
   }
 
   async function enroll(req: Req, res: Res, ip: string, token: string): Promise<void> {
-    if (setupTokens.has(token) && !setupOpen()) return send(res, 404, pages.enrollInvalid());
+    if (isSetupToken(token) && !setupOpen()) return send(res, 404, pages.enrollInvalid());
     if (req.method === 'GET') {
       if (!enrollTokenValid(deps.dir, token)) return send(res, 404, pages.enrollInvalid());
       const options = await registrationOptions(deps.dir, pub!);
@@ -329,7 +332,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
     }
     const challenge = takeChallenge(`enroll:${token}`);
     const response = parse(req.method === 'POST' ? await body(req) : undefined) as RegistrationResponseJSON | undefined;
-    if (!challenge || !response || !(await verifyRegistration(deps.dir, pub!, token, response, challenge, setupTokens.has(token)))) {
+    if (!challenge || !response || !(await verifyRegistration(deps.dir, pub!, token, response, challenge, isSetupToken(token)))) {
       return failed(res, ip, () => json(res, 400, { done: 'The passkey was not saved. Reload the page to try again.' }));
     }
     json(res, 200, { done: 'Passkey saved. You can close this window.' }, { 'Set-Cookie': ownerCookie(deps.dir) });
