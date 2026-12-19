@@ -226,6 +226,8 @@ test('/ask: empty, too long, oversized body, answer error, not set up', async ()
   const { token } = share();
   expect(await (await ask(token, '   ')).text()).toContain('Please enter a question');
   expect(await (await ask(token, 'x'.repeat(2001))).text()).toContain('2000 characters');
+  // Each refusal still showed the page with the records: logged as a view.
+  expect(logs.map((l) => l.e.kind)).toEqual(['view', 'view']);
   const big = await fetch(`${base}/s/${token}/ask`, { method: 'POST', body: 'q=' + 'x'.repeat(21 * 1024) });
   expect(big.status).toBe(413);
   expectHeaders(big);
@@ -241,6 +243,7 @@ test('/ask: empty, too long, oversized body, answer error, not set up', async ()
   await new Promise((ok) => server.close(ok));
   await start({ ask: undefined });
   expect(await (await ask(token, 'hi')).text()).toContain('Questions are not set up');
+  expect(logs.map((l) => l.e.kind)).toEqual(['view', 'view', 'view', 'view', 'question', 'view']);
 });
 
 test('rate limit: 21 bad tokens from one IP give 429; a valid token still works; the limit lifts after the window', async () => {

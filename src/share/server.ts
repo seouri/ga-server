@@ -250,15 +250,17 @@ export function shareHandler(deps: ShareDeps): (req: http.IncomingMessage, res: 
       const s = await deps.load(share);
       const page = (o: { answer?: { q: string; a: string }; notice?: string }, status = 200, extra: Record<string, string> = {}): void =>
         send(res, status, renderPage(share, summarize(s), recordRows(s), { base: pageBase, tab: 'ask', askEnabled: !!deps.ask, ...o }), HTML, extra);
+    // A question that is not asked still shows the page and its records: logged as a view.
+    const refused = (notice?: string, status?: number, extra?: Record<string, string>): void => (log({ kind: 'view' }), page(notice ? { notice } : {}, status, extra));
       if (body === undefined) {
         res.on('finish', () => req.destroy());
-        return page({ notice: 'Question too long' }, 413, { Connection: 'close' });
+        return refused('Question too long', 413, { Connection: 'close' });
       }
       const q = (new URLSearchParams(body).get('q') ?? '').trim();
-      if (!deps.ask) return page({});
-      if (!q) return page({ notice: 'Please enter a question.' });
-      if (q.length > MAX_Q) return page({ notice: `Questions are limited to ${MAX_Q} characters.` });
-      if (!takeQuestion(deps.dir, share.id, t)) return page({ notice: 'Question limit reached for today' });
+      if (!deps.ask) return refused();
+      if (!q) return refused('Please enter a question.');
+      if (q.length > MAX_Q) return refused(`Questions are limited to ${MAX_Q} characters.`);
+      if (!takeQuestion(deps.dir, share.id, t)) return refused('Question limit reached for today');
       let a: string;
       try { a = await deps.ask(q, s, share); } catch {
         log({ kind: 'question', detail: q });
