@@ -2,15 +2,17 @@
 
 [![test](https://github.com/seouri/ga-server/actions/workflows/test.yml/badge.svg)](https://github.com/seouri/ga-server/actions/workflows/test.yml) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE) ![Node 26](https://img.shields.io/badge/node-26-339933.svg)
 
-**All of your health records in one place, on your own computer, for your AI agent.** GA keeps one person's records in a local FHIR server and lets Claude Code, or any MCP agent, read them, import into them and share them. Hospital portals (Epic with no app registration; Oracle Health with your own free app for now: [which hospitals GA can reach](docs/ehr-coverage.md)), Epic exports, Apple Health and lab PDFs land in one deduplicated record.
+**All of your health records in one place, on your own computer, for your AI agent.** GA keeps one person's records in a private database and lets an AI assistant (Claude Code, claude.ai, ChatGPT, Gemini, Grok or any MCP client) read them, add to them and share them. Hospital portals (Epic with no app registration; Oracle Health with your own free app for now: [which hospitals GA can reach](docs/ehr-coverage.md)), Epic exports, Apple Health and lab PDFs land in one deduplicated record.
 
 GA is a working implementation of [Guardian Angel](https://guardian.ga.org): the patient's own decision-making layer on top of the health record, which the EHR itself cannot become.
+
+**Why GA:** your records stay on a computer or cloud account you control; you choose the AI; every answer names the record it came from; and the same result from two hospitals counts once.
 
 > **Not medical advice.** GA is not a medical device. Answers support a conversation with your clinician; they don't replace one. See [TERMS.md](TERMS.md).
 
 ## Quick start
 
-You need [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/), [Node 26](https://nodejs.org/en/download) and [Claude Code](https://docs.anthropic.com/en/docs/claude-code/setup).
+**On your own computer.** You need [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/), [Node 26](https://nodejs.org/en/download) and [Claude Code](https://docs.anthropic.com/en/docs/claude-code/setup).
 
 ```sh
 git clone https://github.com/seouri/ga-server.git && cd ga-server
@@ -26,6 +28,10 @@ Then bring in your records and ask, in plain words:
 > Anything due for my health?
 > Share my labs from the last 2 years with Dr. Kim for a week.
 ```
+
+**In the cloud, no install.** [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/seouri/ga-server) Then connect it to claude.ai, ChatGPT, Gemini or Grok ([guide](docs/deploy-render.md)).
+
+**Cost.** GA is free. You also need an AI: Claude Code (a Claude subscription or API key) or a chat app account, and some free plans work ([chat apps](docs/chat-apps.md)). In the cloud, Render costs about $7 a month plus about $1.25 for storage ([guide](docs/deploy-render.md)).
 
 ## What GA does
 
@@ -47,19 +53,17 @@ Share links, chat apps and hospital portal logins need [Tailscale](https://tails
 ```mermaid
 flowchart LR
   you([You]) --> agent["Claude Code or any MCP agent<br/>/ga, /ga-import, /ga-lipids"]
-  agent -- "stdio MCP: health_summary, lab_results, vitals, current meds/problems/allergies,<br/>notes_search, fhir_search, ga_import, whats_new, health_maintenance, cardiovascular risk" --> mcp["ga mcp"]
+  agent -- "MCP tools: read, search, import,<br/>what's new, what's due, risk scores" --> mcp["ga mcp"]
   apps(["claude.ai, ChatGPT,<br/>Gemini, Grok"]) -- "Tailscale Funnel, /mcp" --> gateway
   agent -- "runs CLI: ga import, ga share" --> cli["ga CLI"]
-  mcp --> fhir[("GA's FHIR store<br/>SQLite file, on this Mac")]
+  mcp --> fhir[("GA's FHIR store<br/>SQLite file, on your computer")]
   cli -- "dedup engine" --> fhir
   files["C-CDA, Epic EHI,<br/>Apple Health, PDFs"] --> cli
-  epic["Epic portals<br/>(SMART on FHIR, read-only)"] -- "daily" --> sync["ga-sync"] --> fhir
+  epic["Epic and Oracle Health portals<br/>(SMART on FHIR, read-only)"] -- "daily" --> sync["ga-sync"] --> fhir
   fhir --> gateway["ga-gateway<br/>127.0.0.1:8110"] -- "Tailscale Funnel" --> people(["Doctors, family,<br/>your calendar"])
 ```
 
 Everything runs on your computer. It talks only to your own hospitals (to fetch your records), and your records leave it only for the people you share a link with and for your own AI provider (the agent or chat app you connect, and share-link questions if you turn them on). The agent never talks to the FHIR server directly: it goes through GA's MCP tools and CLI, which add provenance, deduplication and scope checks.
-
-Or run it in the cloud, with no computer of your own: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/seouri/ga-server) ([guide](docs/deploy-render.md)).
 
 ## Documentation
 
@@ -82,7 +86,7 @@ Or run it in the cloud, with no computer of your own: [![Deploy to Render](https
 
 ## Status and limits
 
-Early, and built for one person's own use. One patient per install. Runs on macOS; Linux should work (Docker plus Node 26) but is less tested. Hospital sync is tested with Epic only. Share links and daily sync work only while the computer running GA is awake and online.
+Early, and built for one person's own use. One patient per install. Runs on macOS, and in the cloud on Render; Linux should work (Docker plus Node 26) but is less tested. Hospital sync is tested at Epic hospitals and in Oracle Health's sandbox ([coverage](docs/ehr-coverage.md)). Share links and daily sync work only while the computer running GA is awake and online.
 
 ## Contributing and security
 
