@@ -204,13 +204,16 @@ export async function runJob(dir: string, id: string, deps: { importAny?: typeof
   try {
     j = jobStatus(dir, id); // as saved by the attempt before ours, which may have ended since the read above
     if (j?.status !== 'running') return;
+    // The gateway saves attempts, notes and messages while this attempt runs: each save here starts from the record on disk and
+    // changes only this attempt's fields, so it never writes back an older copy of theirs.
+    const upd = (patch: Partial<JobRecord>): JobRecord => (j = save(dir, { ...jobStatus(dir, id)!, ...patch }));
     const into = join(jobDir(dir, id), 'root');
     if (!j.root) {
       rmSync(into, { recursive: true, force: true }); // a crash mid-unzip
-      j = save(dir, { ...j, root: /\.zip$/i.test(j.upload) ? await unzipSafe(j.upload, into) : j.upload });
+      upd({ root: /\.zip$/i.test(j.upload) ? await unzipSafe(j.upload, into) : j.upload });
     }
     if (/\.zip$/i.test(j.upload)) rmSync(j.upload, { force: true }); // unzipped: the folder is enough to resume
-    j = save(dir, { ...j, kind: detectKind(j.root!) });
+    upd({ kind: detectKind(j.root!) });
     if (j.kind === 'fhir-export' || j.kind === 'dicom') throw new GaError(CLI_ONLY); // inside a zip: seen only after unzipping
     // A zipped Epic FHIR export reads as C-CDA (a folder) and would finish with nothing imported.
     if (j.kind === 'ccda' && statSync(j.root!).isDirectory()) {
@@ -223,20 +226,20 @@ export async function runJob(dir: string, id: string, deps: { importAny?: typeof
     const mine = { ...cfg, patientId: j.patientId ?? cfg.patientId };
     const result = await (deps.importAny ?? importAny)(client, mine, j.root!, {
       tz: j.tz, timeZone: j.timeZone, batchSize: j.batchSize, skipThrough: j.lastBatch, redo: j.pending,
-      beforeWrite: (pending) => { j = save(dir, { ...j!, pending }); },
+      beforeWrite: (pending) => { upd({ pending }); },
       // An earlier attempt's outcome wins. shortcut: a crash between the archive upload and this save reads 'already-present' on
       // the retry; derive it from the archive's own record if that matters.
-      onArchived: (archived) => { j = save(dir, { archived, ...j! }); },
-      epicOrg: j.epicOrg, onEpicOrg: (epicOrg) => { j = save(dir, { ...j!, epicOrg }); },
-      learned: j.learned, onLearned: (learned) => { j = save(dir, { ...j!, learned }); },
-      onBatch: (index, r) => { j = save(dir, { ...j!, lastBatch: index, report: sum(j!.report as Report | undefined, r), pending: undefined, attempts: 0, note: undefined }); },
+      onArchived: (archived) => { if (!jobStatus(dir, id)!.archived) upd({ archived }); },
+      epicOrg: j.epicOrg, onEpicOrg: (epicOrg) => { upd({ epicOrg }); },
+      learned: j.learned, onLearned: (learned) => { upd({ learned }); },
+      onBatch: (index, r) => { upd({ lastBatch: index, report: sum(j!.report as Report | undefined, r), pending: undefined, attempts: 0, note: undefined }); },
     });
     // The counts are the checkpoint's (every batch once), and so are the skips counted per batch (EHI's linking passes); the rest
     // (other skips, seconds) is this attempt's.
     const r = result as { skips?: object }, c = j.report as Report | undefined;
     const whole = c ? { ...r, ...c, ...((r.skips || c.skips) && { skips: { ...r.skips, ...c.skips } }), ...(j.archived && { archived: j.archived }) } : result;
     const report = await afterImport(client, mine, whole); // on the whole job's terms, not only this attempt's
-    save(dir, { ...j, status: 'done', report, pending: undefined, message: undefined, note: undefined });
+    upd({ status: 'done', report, pending: undefined, message: undefined, note: undefined });
     for (const p of [into, j.upload]) rmSync(p, { recursive: true, force: true });
   } finally {
     rmSync(lock, { force: true });

@@ -420,6 +420,20 @@ test('a crash between the unzip and the zip delete: the next attempt deletes the
   expect(existsSync(job.upload)).toBe(false);
 });
 
+test("the attempt's saves never undo what the gateway saved meanwhile (an attempt given back, a restart note)", async () => {
+  const a = await store();
+  const job = recordJob(a.dir, upload(a.dir, zip), { patientId: a.pid });
+  const path = join(a.dir, 'imports', job.id, 'job.json');
+  const importAny = async (_c: unknown, _cfg: unknown, _root: string, o: { onEpicOrg: (org: string) => void }) => {
+    // The gateway's supervisor writing while this attempt runs (a `ga import-job` beside it).
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), attempts: 2, note: 'resumed' }));
+    o.onEpicOrg('org-1');
+    return {};
+  };
+  await runJob(a.dir, job.id, { importAny: importAny as never, client: {} as MedplumClient, cfg: { patientId: a.pid } as never });
+  expect(jobStatus(a.dir, job.id)).toMatchObject({ status: 'done', attempts: 2, epicOrg: 'org-1' });
+});
+
 test('a zip holding an Epic FHIR export .json (no .xml) fails as CLI only instead of importing nothing', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ga-job-json-'));
   try {
