@@ -18,7 +18,7 @@ ga share --for doctor --label "Dr. Kim"                 # link + QR code, scope 
 ga share --for family --label Mom --scope labs,vitals,medications --since 2y
 ga shares                                               # id, label, audience, scope, expiry, status, last access, accesses
 ga shares show <id>                                     # the link and QR again
-ga revoke <id>                                          # works at once, no restart
+ga revoke <id>                                          # new requests refused at once, no restart; a download under way finishes
 ga share log [<id>]                                     # who opened what, when, from which IP; questions asked
 ga share export <id> [--out dir]                        # <Name>_health-summary_<date_time>.pdf and <Name>_health-records-FHIR_<date_time>.json, mode 0600
 ```

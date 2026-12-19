@@ -99,7 +99,7 @@ export function registerShareTools(server: McpServer, deps: ToolDeps, dir = shar
   );
   server.registerTool(
     'share_revoke',
-    { description: 'Revoke a share link by id; the link stops working immediately.', inputSchema: { id: z.string() }, annotations: { destructiveHint: true } },
+    { description: 'Revoke a share link by id: every request after this is refused (a download already under way finishes).', inputSchema: { id: z.string() }, annotations: { destructiveHint: true } },
     async ({ id }) => {
       try {
         const s = revokeShare(dir, id);
