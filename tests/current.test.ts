@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import type { AllergyIntolerance, Endpoint, MedicationStatement, Observation, Resource } from '@medplum/fhirtypes';
-import { currency, currencyContext } from '../src/current.ts';
+import { currency, currencyContext, explain } from '../src/current.ts';
 
 const T1 = '2026-11-01T00:00:00Z';
 const T0 = '2026-10-01T00:00:00Z';
-const ep = (key: string, last: string, types = 'MedicationRequest,Condition'): Endpoint => ({
+const ep = (key: string, last: string, types = 'MedicationRequest,MedicationStatement,Condition'): Endpoint => ({
   resourceType: 'Endpoint',
   status: 'active',
   connectionType: { code: 'hl7-fhir-rest' },
@@ -92,6 +92,14 @@ test('a linked source without this record type enabled does not make it unconfir
   const c = currencyContext([], [ep('a', '2026-11-03T00:00:00Z', 'Observation'), ep('b', T1)]);
   expect(currency(med({ seen: T1, keys: ['a', 'b'] }), c)).toBe('current');
   expect(currency(med({ seen: T0, keys: ['a', 'b'] }), c)).toBe('unconfirmed'); // b synced after it and dropped it
+});
+
+// GA's advice when a portal refuses MedicationRequest is to sync without it: its MedicationRequests can no longer be confirmed,
+// and the reason must say GA stopped asking, not that the portal stopped returning them.
+test('a portal that no longer syncs a record\'s exact type (MedicationStatement does not stand in for MedicationRequest) has no say', () => {
+  const c = currencyContext([], [ep('a', T1, 'MedicationStatement,Condition')]);
+  const r = { ...med({ seen: T0, keys: ['a'] }), resourceType: 'MedicationRequest', intent: 'order' } as unknown as Resource;
+  expect(explain(r, c)).toEqual({ currency: 'unconfirmed', reason: 'GA no longer syncs this list from the hospital portal (last returned 2026-10-01); it cannot be confirmed' });
 });
 
 test('isActive: a problem that recurred or relapsed is active (FHIR: kinds of active)', async () => {
