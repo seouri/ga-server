@@ -350,10 +350,10 @@ const newNotes = (existing: R, incoming: R): Note[] => {
   return noteList(incoming).filter((n) => !have.has(`${n.time ?? ''}|${n.text ?? ''}`));
 };
 
-// A record's last-seen as a time; none or unreadable: undefined (any real one replaces it).
+// A record's last-seen as a time; none, unreadable or later than now (a clock that ran fast): undefined, so a sync replaces it.
 const lastSeen = (r: R): number | undefined => {
   const t = Date.parse(r.extension?.find((e) => e.url === LAST_SEEN)?.valueDateTime ?? '');
-  return Number.isNaN(t) ? undefined : t;
+  return Number.isNaN(t) || t > Date.now() ? undefined : t;
 };
 
 async function unionUpdate(client: MedplumClient, existing: R, coded: R): Promise<Resource> {

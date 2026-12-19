@@ -496,6 +496,11 @@ test('last-seen only moves forward: a sync that started earlier but writes later
     expect(await lastSeen()).toEqual([{ url: LAST_SEEN, valueDateTime: late }]);
     await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-15T00:00:00Z' }, dosageInstruction: [{ text: 'daily' }] } as Resource], sync(early), pid, 'h3'); // changed: update
     expect(await lastSeen()).toEqual([{ url: LAST_SEEN, valueDateTime: late }]);
+    // A stamp from a clock that ran fast (later than now) is not trusted: the next sync replaces it.
+    const ahead = new Date(Date.now() + 365 * 86400_000).toISOString();
+    await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-15T00:00:00Z' }, dosageInstruction: [{ text: 'daily' }] } as Resource], sync(ahead), pid, 'h4');
+    await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-15T00:00:00Z' }, dosageInstruction: [{ text: 'daily' }] } as Resource], sync(late), pid, 'h5');
+    expect(await lastSeen()).toEqual([{ url: LAST_SEEN, valueDateTime: late }]);
   });
 });
 
