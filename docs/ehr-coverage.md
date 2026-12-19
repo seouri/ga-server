@@ -7,18 +7,18 @@ Figures are from KLAS Research's *US Acute Care EHR Market Share 2026* report (M
 | EHR system | Share of acute care hospitals | Share of beds | Rough hospital count | Portal sync in GA |
 |---|---|---|---|---|
 | Epic | 43.7% | 56.9% | ~2,200–2,400 | ✅ **Supported** |
-| Oracle Health (formerly Cerner) | 21.9% | 20.4% | ~1,100–1,200 | ✅ **Supported** (see note) |
-| MEDITECH | 14.7% | 12.5% | ~750–800 | ❌ Not yet |
+| Oracle Health (formerly Cerner) | 21.9% | 20.4% | ~1,100–1,200 | ✅ **Supported** (tested in Oracle's sandbox only; your own app for now) |
+| MEDITECH | 14.7% | 12.5% | ~730–810 | ❌ Not yet |
 | TruBridge (formerly CPSI) | 7.6% | 2.4% | ~400 | ❌ Not yet |
 | Altera Digital Health (formerly Allscripts) | 2.9% | 2.8% | ~150 | ❌ Not yet |
-| All others, including athenahealth | ~9% | ~5% | ~450 | ❌ Not yet |
+| All others, including athenahealth | ~9% | ~5% | ~460–510 | ❌ Not yet |
 
 Together, the supported systems cover about two thirds of US acute care hospitals and about three quarters of hospital beds.
 
 ## Notes
 
 - **Epic:** connect by hospital name with `ga connect`; no app registration needed ([hospital portals](hospital-portals.md)). GA also imports Epic's EHI export and its FHIR export file ([using GA](usage.md)).
-- **Oracle Health:** sign-in is tested in Oracle's sandbox. The shared app has no production registration yet; until one is added, connect a real Oracle Health hospital with your own free Code Console app ([operators](operators.md), section 2).
+- **Oracle Health:** sign-in is tested in Oracle's sandbox. The shared app has no production registration yet; until one is added, connect a real Oracle Health hospital with your own app: register it in Oracle's free Code Console ([operators](operators.md), section 2), add it as an `oracle` `production` entry to a copy of `config/operator.json` (keep the Epic entries), and pin that copy with `ga operator use <path>` (same page).
 - **athenahealth** is mainly an outpatient (doctor's office) system with few acute care hospitals, so adding it would bring clinic records rather than hospital stays.
 - **Not yet supported** means GA cannot sync that portal. You can still bring the records in another way: if the portal offers a C-CDA download (a health summary as XML files), import that, or import PDFs or photos of your results ([using GA](usage.md)).
 - In 2025 Epic gained 77 acute care hospitals, Oracle Health lost 56 and MEDITECH lost 7, so Epic's share keeps growing.

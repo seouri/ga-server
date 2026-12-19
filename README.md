@@ -29,7 +29,7 @@ Then bring in your records and ask, in plain words:
 
 ## What GA does
 
-- **One record from every source:** Epic patient portals (MyChart, synced daily), Epic and C-CDA exports, Apple Health, and lab PDFs or photos, with duplicates caught and the same test under different names counted as one ([one test, one name](docs/concepts.md)).
+- **One record from every source:** Epic (MyChart) and Oracle Health patient portals (synced daily), Epic and C-CDA exports, Apple Health, and lab PDFs or photos, with duplicates caught and the same test under different names counted as one ([one test, one name](docs/concepts.md)).
 - **Answers with citations:** labs and trends, current medications and problems, vitals, notes and messages, each value with its date and source.
 - **What's new:** what arrived since you last looked, from out-of-range labs to new medications with their FDA label.
 - **What's due:** screenings and vaccines against USPSTF and CDC guidelines, with the reasons, shown next to your doctor's own plan; follow-ups your doctor wrote in a note or message; a "By the way" reminder in chat and a calendar feed of due dates ([methods](docs/clinical-methods.md)).

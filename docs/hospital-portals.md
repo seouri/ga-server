@@ -10,6 +10,8 @@ GA uses its default operator's registration, so you connect a hospital with just
 
 **Optional: your own app registration.** Register GA yourself ([epic-setup.md](epic-setup.md)) if you don't want to use a shared operator. With `.ga/smart/app.json` holding a client ID (or `--client-id`), and no pinned operator, GA uses it as before. You get two client IDs: the **Client ID** for real hospitals and the **Non-Production Client ID** for the sandbox.
 
+**Oracle Health: your own app for now.** The shared app covers Oracle's sandbox only. For a real Oracle Health hospital, register your own app and pin it ([which hospitals GA can reach](ehr-coverage.md) lists the steps).
+
 **Own registration: if Epic issues no refresh tokens.** (With the shared app Epic never issues one, and dynamic registration covers it.) If Epic issues no refresh token or caps access at about an hour, GA fetches only during `ga connect`: log in again whenever you want fresh data. Between logins the source shows `off`.
 
 ## 2. Connect each hospital
