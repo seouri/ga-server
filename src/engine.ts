@@ -350,7 +350,7 @@ const newNotes = (existing: R, incoming: R): Note[] => {
   return noteList(incoming).filter((n) => !have.has(`${n.time ?? ''}|${n.text ?? ''}`));
 };
 
-// A record's last-seen as a time; none, unreadable or later than now (a clock that ran fast): undefined, so a sync replaces it.
+// A stored record's last-seen as a time; none, unreadable or later than now (a clock that ran fast): undefined, so a sync replaces it.
 const lastSeen = (r: R): number | undefined => {
   const t = Date.parse(r.extension?.find((e) => e.url === LAST_SEEN)?.valueDateTime ?? '');
   return Number.isNaN(t) || t > Date.now() ? undefined : t;
@@ -363,7 +363,9 @@ async function unionUpdate(client: MedplumClient, existing: R, coded: R): Promis
   const kept = (existing.meta?.tag ?? []).filter((t) => t.system === TAG && KEPT_TAGS.includes(t.code as string) && !hasTag(incoming, t.code as string));
   // The newer last-seen of the two: a file import never saw the portal, and a sync that started earlier may write after a
   // later one (losing it makes a current medication read unconfirmed).
-  const seen = ((lastSeen(incoming) ?? -Infinity) > (lastSeen(existing) ?? -Infinity) ? incoming : existing).extension?.filter((e) => e.url === LAST_SEEN) ?? [];
+  // The incoming stamp is this sync's own (taken before its fetch), so only the stored one is checked against the clock.
+  const incomingSeen = Date.parse(incoming.extension?.find((e) => e.url === LAST_SEEN)?.valueDateTime ?? '');
+  const seen = (incomingSeen > (lastSeen(existing) ?? -Infinity) ? incoming : existing).extension?.filter((e) => e.url === LAST_SEEN) ?? [];
   const carried = (existing.extension ?? []).filter((e) => e.url === DUP_OF || e.url === ARRIVED);
   return client.updateResource({
     ...incoming,

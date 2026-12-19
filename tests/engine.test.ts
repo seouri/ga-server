@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { MedicationStatement, Observation, Patient, Resource } from '@medplum/fhirtypes';
 import { MedplumClient } from '@medplum/core';
 import { badRequest, OperationOutcomeError, serverError, validationError } from '@medplum/core';
@@ -482,25 +482,32 @@ test("a file import updating a portal record keeps the portal's last-seen: the m
   });
 });
 
-test('last-seen only moves forward: a sync that started earlier but writes later never sets it back', async () => {
-  const { LAST_SEEN } = await import('../src/identity.ts');
-  await onStore(async ({ client }) => {
+describe('last-seen only moves forward', () => {
+  const med = (pid: string, o: object = {}) => ({ resourceType: 'MedicationRequest', id: 'p1', status: 'active', intent: 'order', subject: { reference: `Patient/${pid}` },
+    medicationCodeableConcept: { text: 'amlodipine' }, identifier: [{ system: 'urn:ga-server:id:smart:fhir.example', value: 'MedicationRequest/p1' }],
+    meta: { lastUpdated: '2026-10-01T00:00:00Z' }, ...o }) as Resource;
+  const changed = { meta: { lastUpdated: '2026-10-15T00:00:00Z' }, dosageInstruction: [{ text: 'daily' }] };
+  const sync = (seenAt: string): SourceInfo => ({ kind: 'smart', file: 'https://fhir.example/api', date: seenAt, writer: 'importer', dateOf: (r: Resource) => r.meta?.lastUpdated, seenAt } as SourceInfo);
+  const [early, late] = ['2026-11-01T00:00:00.000Z', '2026-11-01T00:05:00.000Z'];
+  // Two syncs in the order a race leaves them, then the stored last-seen.
+  const run = (first: [string, object], second: [string, object]) => onStore(async ({ client }) => {
+    const { LAST_SEEN } = await import('../src/identity.ts');
     const pid = (await client.createResource({ resourceType: 'Patient' })).id as string;
-    const med = { resourceType: 'MedicationRequest', id: 'p1', status: 'active', intent: 'order', subject: { reference: `Patient/${pid}` }, medicationCodeableConcept: { text: 'amlodipine' },
-      identifier: [{ system: 'urn:ga-server:id:smart:fhir.example', value: 'MedicationRequest/p1' }] };
-    const sync = (seenAt: string): SourceInfo => ({ kind: 'smart', file: 'https://fhir.example/api', date: seenAt, writer: 'importer', dateOf: (r: Resource) => r.meta?.lastUpdated, seenAt } as SourceInfo);
-    const lastSeen = async () => (await client.searchResources('MedicationRequest', { subject: `Patient/${pid}` }))[0].extension?.filter((e) => e.url === LAST_SEEN);
-    const [early, late] = ['2026-11-01T00:00:00.000Z', '2026-11-01T00:05:00.000Z'];
-    await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-01T00:00:00Z' } } as Resource], sync(late), pid, 'h1');
-    await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-01T00:00:00Z' } } as Resource], sync(early), pid, 'h2'); // unchanged: keep
-    expect(await lastSeen()).toEqual([{ url: LAST_SEEN, valueDateTime: late }]);
-    await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-15T00:00:00Z' }, dosageInstruction: [{ text: 'daily' }] } as Resource], sync(early), pid, 'h3'); // changed: update
-    expect(await lastSeen()).toEqual([{ url: LAST_SEEN, valueDateTime: late }]);
-    // A stamp from a clock that ran fast (later than now) is not trusted: the next sync replaces it.
+    await importResources(client, [med(pid, first[1])], sync(first[0]), pid, 'h1');
+    await importResources(client, [med(pid, second[1])], sync(second[0]), pid, 'h2');
+    return (await client.searchResources('MedicationRequest', { subject: `Patient/${pid}` }))[0].extension?.filter((e) => e.url === LAST_SEEN).map((e) => e.valueDateTime);
+  });
+
+  test('an earlier sync writing later, record unchanged, never sets it back', async () => {
+    expect(await run([late, {}], [early, {}])).toEqual([late]);
+  });
+  test('an earlier sync writing later, record changed, never sets it back', async () => {
+    expect(await run([late, {}], [early, changed])).toEqual([late]);
+  });
+  test('a stored stamp later than now (a clock that ran fast) is replaced by the next sync', async () => {
     const ahead = new Date(Date.now() + 365 * 86400_000).toISOString();
-    await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-15T00:00:00Z' }, dosageInstruction: [{ text: 'daily' }] } as Resource], sync(ahead), pid, 'h4');
-    await importResources(client, [{ ...med, meta: { lastUpdated: '2026-10-15T00:00:00Z' }, dosageInstruction: [{ text: 'daily' }] } as Resource], sync(late), pid, 'h5');
-    expect(await lastSeen()).toEqual([{ url: LAST_SEEN, valueDateTime: late }]);
+    expect(await run([ahead, {}], [late, {}])).toEqual([late]);
+    expect(await run([ahead, {}], [late, changed])).toEqual([late]);
   });
 });
 
