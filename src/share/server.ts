@@ -250,8 +250,8 @@ export function shareHandler(deps: ShareDeps): (req: http.IncomingMessage, res: 
       const s = await deps.load(share);
       const page = (o: { answer?: { q: string; a: string }; notice?: string }, status = 200, extra: Record<string, string> = {}): void =>
         send(res, status, renderPage(share, summarize(s), recordRows(s), { base: pageBase, tab: 'ask', askEnabled: !!deps.ask, ...o }), HTML, extra);
-    // A question that is not asked still shows the page and its records: logged as a view.
-    const refused = (notice?: string, status?: number, extra?: Record<string, string>): void => (log({ kind: 'view' }), page(notice ? { notice } : {}, status, extra));
+      // A question that is not asked still shows the page and its records: logged as a view.
+      const refused = (notice?: string, status?: number, extra?: Record<string, string>): void => (log({ kind: 'view' }), page(notice ? { notice } : {}, status, extra));
       if (body === undefined) {
         res.on('finish', () => req.destroy());
         return refused('Question too long', 413, { Connection: 'close' });

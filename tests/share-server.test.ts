@@ -219,6 +219,7 @@ test('/ask: cap of 1 answers once, then the limit notice; question logged with a
   const b = await ask(token, 'again?');
   expect(await b.text()).toContain('Question limit reached for today');
   expect(asked).toHaveLength(1);
+  expect(logs.map((l) => l.e.kind)).toEqual(['question', 'view']); // the refused question still showed the records
 });
 
 test('/ask: empty, too long, oversized body, answer error, not set up', async () => {
