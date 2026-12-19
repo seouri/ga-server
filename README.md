@@ -31,7 +31,7 @@ Then bring in your records and ask, in plain words:
 
 **In the cloud, no install.** [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/seouri/ga-server) Then connect it to claude.ai, ChatGPT, Gemini or Grok ([guide](docs/deploy-render.md)).
 
-**Cost.** GA is free. You also need an AI: Claude Code (a Claude subscription or API key) or a chat app account, and some free plans work, such as Grok's ([chat apps](docs/chat-apps.md)). In the cloud, Render costs about $7 a month plus about $1.25 for storage ([guide](docs/deploy-render.md)).
+**Cost.** GA is free. You also need an AI: Claude Code (a Claude subscription or API key) or a chat app account, and some free plans work, such as Grok's ([chat apps](docs/chat-apps.md)). In the cloud, Render costs about $7 a month plus about $1.25 a month for storage ([guide](docs/deploy-render.md)).
 
 ## What GA does
 
@@ -70,7 +70,7 @@ Everything runs on your computer, or on your own Render account. It talks only t
 | Guide | What's in it |
 |---|---|
 | [Using GA](docs/usage.md) | Slash commands and example prompts, other MCP agents, importing C-CDA, Epic EHI, Apple Health and PDFs, review flags |
-| [Hospital portals](docs/hospital-portals.md) | Connecting Epic patient portals (MyChart) for daily automatic sync |
+| [Hospital portals](docs/hospital-portals.md) | Connecting Epic (MyChart) and Oracle Health patient portals for daily automatic sync |
 | [Which hospitals GA can reach](docs/ehr-coverage.md) | Hospital EHR systems by market share, and which ones GA syncs today |
 | [Registering GA with Epic](docs/epic-setup.md) | Optional: your own Epic app registration, field by field |
 | [Operators](docs/operators.md) | Running a shared registration and relay so others can connect without registering an app |
