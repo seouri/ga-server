@@ -305,7 +305,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
   // Showing the page never uses the token (link-preview bots); saving a passkey does, bound to the challenge shown with it.
   // First sign-up on a cloud install: active only with a setup code and no passkey yet.
   const setupOpen = (): boolean => !!deps.setupCode && !readJson<unknown[]>(deps.dir, 'passkeys.json', []).length;
-  // On disk (hashes, like enroll.json): a token kept only in memory would become an ordinary enroll token after a restart.
+  // On disk (hashes, like the enroll links): a token kept only in memory would become an ordinary enroll token after a restart.
   const setupTokens = (): Record<string, number> => readJson<Record<string, number>>(deps.dir, 'setup-tokens.json', {});
   const isSetupToken = (token: string): boolean => sha256(token) in setupTokens();
   async function setup(req: Req, res: Res, ip: string): Promise<void> {

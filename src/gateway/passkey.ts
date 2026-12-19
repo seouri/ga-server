@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   generateAuthenticationOptions,
@@ -17,27 +17,36 @@ const COOKIE_MS = 12 * 3600_000;
 const rp = (publicUrl: string) => ({ rpID: new URL(publicUrl).hostname, origin: publicUrl });
 const keys = (dir: string): Passkey[] => readJson<Passkey[]>(dir, 'passkeys.json', []);
 
-// Only hashes are stored; the link itself is shown once.
+// One file per link, named by its hash (the link itself is shown once): using a link deletes its file, and only one delete
+// succeeds, so the CLI making a link while the gateway uses another never rewrites a shared file (which could revive a used one).
+const enrollDir = (dir: string): string => join(dir, 'enroll');
+const expiryOf = (dir: string, h: string): number => {
+  try {
+    return Number(readFileSync(join(enrollDir(dir), h), 'utf8')) || 0;
+  } catch {
+    return 0;
+  }
+};
+const expiry = (dir: string, token: string): number => expiryOf(dir, hash(token));
+
 export function enrollLink(dir: string, publicUrl: string, now = Date.now(), ttl = DAY): string {
   const token = randomBytes(32).toString('base64url');
-  const live = readJson<Record<string, number>>(dir, 'enroll.json', {});
-  for (const h of Object.keys(live)) if (live[h] <= now) delete live[h];
-  live[hash(token)] = now + ttl;
-  writeJson(dir, 'enroll.json', live);
+  mkdirSync(enrollDir(dir), { recursive: true, mode: 0o700 });
+  // Expired links go; an empty file may be another process's link mid-write, so it stays.
+  for (const h of readdirSync(enrollDir(dir))) if (expiryOf(dir, h) && expiryOf(dir, h) <= now) rmSync(join(enrollDir(dir), h), { force: true });
+  writeFileSync(join(enrollDir(dir), hash(token)), String(now + ttl), { mode: 0o600 });
   return `${publicUrl}/enroll/${token}`;
 }
 
 // Non-consuming, so a link-preview bot opening the URL does not burn the token.
-export const enrollTokenValid = (dir: string, token: string, now = Date.now()): boolean =>
-  (readJson<Record<string, number>>(dir, 'enroll.json', {})[hash(token)] ?? 0) > now;
+export const enrollTokenValid = (dir: string, token: string, now = Date.now()): boolean => expiry(dir, token) > now;
 
 export function takeEnrollToken(dir: string, token: string, now = Date.now()): boolean {
-  const live = readJson<Record<string, number>>(dir, 'enroll.json', {}); // shortcut: read-modify-write can race the CLI, one owner makes it rare
-  const h = hash(token);
-  const ok = (live[h] ?? 0) > now;
-  if (h in live) {
-    delete live[h];
-    writeJson(dir, 'enroll.json', live);
+  const ok = expiry(dir, token) > now;
+  try {
+    unlinkSync(join(enrollDir(dir), hash(token)));
+  } catch {
+    return false; // never existed, or another request used it first
   }
   return ok;
 }

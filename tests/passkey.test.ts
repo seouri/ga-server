@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -14,6 +14,15 @@ describe('enrollment token', () => {
     const t = tokenOf(enrollLink(d, url));
     expect(takeEnrollToken(d, t)).toBe(true);
     expect(takeEnrollToken(d, t)).toBe(false);
+  });
+  it('each link is its own file: using one deletes only that file, so a link made at the same moment (the CLI) is never lost or revived', () => {
+    const d = dir();
+    const [a, b] = [tokenOf(enrollLink(d, url)), tokenOf(enrollLink(d, url))];
+    expect(readdirSync(join(d, 'enroll'))).toHaveLength(2);
+    expect(takeEnrollToken(d, a)).toBe(true);
+    expect(readdirSync(join(d, 'enroll'))).toHaveLength(1);
+    expect(existsSync(join(d, 'enroll.json'))).toBe(false); // no shared file to read, change and write back
+    expect(enrollTokenValid(d, b)).toBe(true);
   });
   it('fails after 24 hours and for unknown tokens', () => {
     const d = dir();
