@@ -8,6 +8,10 @@ GA is a working implementation of [Guardian Angel](https://guardian.ga.org): the
 
 **Why GA:** your records stay on a computer or cloud account you control; every answer names the record it came from; and the same result from two hospitals counts once.
 
+![GA's timeline page for a fictional patient: problems, medications, procedures, vaccines, notes, lab trends and measurements over ten years](docs/images/timeline.png)
+
+*The timeline page (`ga ui`), here for a fictional patient. Red dots are results outside their range; hollow marks are screenings and vaccines that are due.*
+
 > **Not medical advice.** GA is not a medical device. Answers support a conversation with your clinician; they don't replace one. See [TERMS.md](TERMS.md).
 
 ## Quick start
