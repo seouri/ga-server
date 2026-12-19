@@ -2,7 +2,7 @@
 
 [![test](https://github.com/seouri/ga-server/actions/workflows/test.yml/badge.svg)](https://github.com/seouri/ga-server/actions/workflows/test.yml) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE) ![Node 26](https://img.shields.io/badge/node-26-339933.svg)
 
-**All of your health records in one place, on your own computer, for your AI agent.** GA keeps one person's records in a local FHIR server and lets Claude Code, or any MCP agent, read them, import into them and share them. Hospital portals (no app registration needed; the shared app's production sign-in is not confirmed yet, so if it fails, wait or [register your own](docs/epic-setup.md)), Epic exports, Apple Health and lab PDFs land in one deduplicated record.
+**All of your health records in one place, on your own computer, for your AI agent.** GA keeps one person's records in a local FHIR server and lets Claude Code, or any MCP agent, read them, import into them and share them. Hospital portals (Epic with no app registration; Oracle Health with your own free app for now: [which hospitals GA can reach](docs/ehr-coverage.md)), Epic exports, Apple Health and lab PDFs land in one deduplicated record.
 
 GA is a working implementation of [Guardian Angel](https://guardian.ga.org): the patient's own decision-making layer on top of the health record, which the EHR itself cannot become.
 
@@ -67,6 +67,7 @@ Or run it in the cloud, with no computer of your own: [![Deploy to Render](https
 |---|---|
 | [Using GA](docs/usage.md) | Slash commands and example prompts, other MCP agents, importing C-CDA, Epic EHI, Apple Health and PDFs, review flags |
 | [Hospital portals](docs/hospital-portals.md) | Connecting Epic patient portals (MyChart) for daily automatic sync |
+| [Which hospitals GA can reach](docs/ehr-coverage.md) | Hospital EHR systems by market share, and which ones GA syncs today |
 | [Registering GA with Epic](docs/epic-setup.md) | Optional: your own Epic app registration, field by field |
 | [Operators](docs/operators.md) | Running a shared registration and relay so others can connect without registering an app |
 | [Deploy to Render](docs/deploy-render.md) | Run GA in the cloud on your own Render account: cost, sign-up, backups, restore |
