@@ -6,7 +6,7 @@
 
 GA is a working implementation of [Guardian Angel](https://guardian.ga.org): the patient's own decision-making layer on top of the health record, which the EHR itself cannot become.
 
-**Why GA:** your records stay on a computer or cloud account you control; you choose the AI; every answer names the record it came from; and the same result from two hospitals counts once.
+**Why GA:** your records stay on a computer or cloud account you control; every answer names the record it came from; and the same result from two hospitals counts once.
 
 > **Not medical advice.** GA is not a medical device. Answers support a conversation with your clinician; they don't replace one. See [TERMS.md](TERMS.md).
 
@@ -31,7 +31,7 @@ Then bring in your records and ask, in plain words:
 
 **In the cloud, no install.** [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/seouri/ga-server) Then connect it to claude.ai, ChatGPT, Gemini or Grok ([guide](docs/deploy-render.md)).
 
-**Cost.** GA is free. You also need an AI: Claude Code (a Claude subscription or API key) or a chat app account, and some free plans work ([chat apps](docs/chat-apps.md)). In the cloud, Render costs about $7 a month plus about $1.25 for storage ([guide](docs/deploy-render.md)).
+**Cost.** GA is free. You also need an AI: Claude Code (a Claude subscription or API key) or a chat app account, and some free plans work, such as Grok's ([chat apps](docs/chat-apps.md)). In the cloud, Render costs about $7 a month plus about $1.25 for storage ([guide](docs/deploy-render.md)).
 
 ## What GA does
 
@@ -46,7 +46,7 @@ Then bring in your records and ask, in plain words:
 
 More examples: [Using GA](docs/usage.md).
 
-Share links, chat apps and hospital portal logins need [Tailscale](https://tailscale.com/download) (free for personal use) to reach GA over the internet.
+On your own computer, share links, chat apps and hospital portal logins need [Tailscale](https://tailscale.com/download) (free for personal use) to reach GA over the internet.
 
 ## How it works
 
@@ -63,7 +63,7 @@ flowchart LR
   fhir --> gateway["ga-gateway<br/>127.0.0.1:8110"] -- "Tailscale Funnel" --> people(["Doctors, family,<br/>your calendar"])
 ```
 
-Everything runs on your computer. It talks only to your own hospitals (to fetch your records), and your records leave it only for the people you share a link with and for your own AI provider (the agent or chat app you connect, and share-link questions if you turn them on). The agent never talks to the FHIR server directly: it goes through GA's MCP tools and CLI, which add provenance, deduplication and scope checks.
+Everything runs on your computer, or on your own Render account. It talks only to your own hospitals (to fetch your records), and your records leave it only for the people you share a link with and for your own AI provider (the agent or chat app you connect, and share-link questions if you turn them on). The agent never talks to the FHIR server directly: it goes through GA's MCP tools and CLI, which add provenance, deduplication and scope checks.
 
 ## Documentation
 
