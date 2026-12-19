@@ -509,6 +509,26 @@ test('setup code: 10 attempts an hour in all, from any address, even with the ri
   expect(await r.json()).toEqual({ done: 'Too many tries. Wait an hour, then try again.' });
 });
 
+test('setup code: the 10 tries count the last 60 minutes, and a restart does not reset them', async () => {
+  setupCode = CODE;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const t0 = Date.now();
+    await start();
+    expect((await setup('wrong code entirely')).status).toBe(400);
+    vi.setSystemTime(t0 + 59 * 60_000);
+    for (let i = 0; i < 9; i++) expect((await setup('wrong code entirely')).status).toBe(400);
+    await new Promise((ok) => server.close(ok));
+    await start(); // a restart
+    expect((await setup(CODE)).status).toBe(429);
+    vi.setSystemTime(t0 + 61 * 60_000); // the first try is over an hour old; the nine are not
+    expect((await setup('wrong code entirely')).status).toBe(400);
+    expect((await setup(CODE)).status).toBe(429);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test('setup code: shorter than 12 characters is unavailable', async () => {
   setupCode = 'short';
   await start();

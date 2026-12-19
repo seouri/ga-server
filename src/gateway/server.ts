@@ -97,7 +97,6 @@ export function createGateway(deps: GatewayDeps): http.Server {
   const fails = failLimiter();
   const registrations = failLimiter();
   const authorizations = failLimiter(undefined, 300);
-  const setups = failLimiter(1, 10, 3600_000); // all addresses together: the code is the only guard of the first sign-up
   const digest = (v: string): Buffer => createHash('sha256').update(v).digest();
 
   // WebAuthn challenges, server side only: one per interaction or enroll token, single use, short-lived.
@@ -308,8 +307,16 @@ export function createGateway(deps: GatewayDeps): http.Server {
   // On disk (hashes, like the enroll links): a token kept only in memory would become an ordinary enroll token after a restart.
   const setupTokens = (): Record<string, number> => readJson<Record<string, number>>(deps.dir, 'setup-tokens.json', {});
   const isSetupToken = (token: string): boolean => sha256(token) in setupTokens();
+  // 10 tries in the last 60 minutes, from all addresses together (the code is the only guard of the first sign-up). On disk, so
+  // a restart does not reset them; a refused try is not counted. True: over the limit.
+  const setupTried = (now: number): boolean => {
+    const recent = readJson<number[]>(deps.dir, 'setup-tries.json', []).filter((t) => t > now - 3600_000);
+    if (recent.length >= 10) return true;
+    writeJson(deps.dir, 'setup-tries.json', [...recent, now]);
+    return false;
+  };
   async function setup(req: Req, res: Res, ip: string): Promise<void> {
-    if (setups.fail('setup', Date.now())) return json(res, 429, { done: 'Too many tries. Wait an hour, then try again.' });
+    if (setupTried(Date.now())) return json(res, 429, { done: 'Too many tries. Wait an hour, then try again.' });
     const code = (parse(await body(req)) as { code?: unknown } | undefined)?.code;
     if (typeof code !== 'string' || !timingSafeEqual(digest(code), digest(deps.setupCode!))) {
       return failed(res, ip, () => json(res, 400, { done: 'That setup code is not right.' }));
