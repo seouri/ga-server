@@ -23,8 +23,10 @@ sqlite_files() {
     db.exec("pragma busy_timeout=5000");
     db.prepare("VACUUM INTO ?").run(process.argv[2]);
     db.close();' "$GA/store/ga.db" "$1/ga.db" &&
-  # after the snapshot: a binary file is in place before its row is written, so every row in the copy has its file
-  mkdir -p "$GA/store/binary" && tar czf "$1/ga-binary.tgz" -C "$GA/store/binary" . &&
+  # after the snapshot: a binary file is in place before its row is written, so every row in the copy has its file. A file being
+  # written is a .<uuid>.tmp the store renames when done: no row names it, and one vanishing under tar would fail the run.
+  # shortcut: a Binary deleted while tar runs still fails the run (retried in 24 hours); rare: only a failed upload or transaction deletes one
+  mkdir -p "$GA/store/binary" && tar czf "$1/ga-binary.tgz" --exclude='./.*.tmp' -C "$GA/store/binary" . &&
   tar czf "$1/dot-ga.tgz" --exclude=./store/ga.db --exclude='./store/ga.db-*' --exclude=./store/binary -C "$GA" .
 }
 

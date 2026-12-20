@@ -35,6 +35,8 @@ test('SQLite store: online snapshot during writes passes integrity_check; binari
     }`, join(ga, 'store', 'ga.db')]);
   await new Promise((ok, fail) => { writer.stdout.once('data', ok); writer.once('exit', (c) => fail(new Error(`writer exited ${c}`))); });
   await new Promise((r) => setTimeout(r, 300));
+  // a Binary mid-write: its temp file is renamed (or removed) under tar, which fails the run; a temp is never a row's file
+  writeFileSync(join(ga, 'store', 'binary', '.in-flight.tmp'), 'partial');
   try {
     const out = run({});
     expect(out).toMatch(/backup ok/);
@@ -53,6 +55,7 @@ test('SQLite store: online snapshot during writes passes integrity_check; binari
   const files = execFileSync('tar', ['tzf', join(b, 'ga-binary.tgz')], { encoding: 'utf8' });
   expect(binIds.length).toBeGreaterThan(0);
   for (const id of binIds) expect(files).toContain(id);
+  expect(files).not.toContain('.tmp');
   const dotGa = execFileSync('tar', ['tzf', join(b, 'dot-ga.tgz')], { encoding: 'utf8' });
   expect(dotGa).toContain('config.json');
   expect(dotGa).not.toMatch(/ga\.db|binary/);
