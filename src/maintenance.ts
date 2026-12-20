@@ -1,12 +1,15 @@
 // Health maintenance list: guideline screenings, vaccines, Epic's plan and the person's reminders merged into Items; healthMaintenance loads them.
 import type { MedplumClient } from '@medplum/core';
-import type { Basic, Extension, Observation, Patient, Resource, ResourceType } from '@medplum/fhirtypes';
+import type { Basic, Endpoint, Extension, Observation, Patient, Resource, ResourceType } from '@medplum/fhirtypes';
 import { eachObservation, eachPage, searchAll } from './labs.ts';
 import { GaError } from './config.ts';
 import { loadRules, screenings, SOON_DAYS, TOLD } from './screenings.ts';
-import { SRC_DATE } from './identity.ts';
+import { NEWEST_IMPORT, SRC_DATE } from './identity.ts';
 import type { GuidelineItem, Rules, Status } from './screenings.ts';
 import { addDays, addMonths, type Evidence, immunityOf, loadSchedule, vaccineGaps } from './vaccines.ts';
+import { currencyContext, explain } from './current.ts';
+import { medCode, medMap } from './lists.ts';
+import { forPatient, SOURCE_ID } from './smart/sync.ts';
 
 export const REMINDER = 'urn:ga-server:reminder'; // Basic.code system; codes not-now, postpone, dismiss, done, followup
 export const X = { topic: 'urn:ga-server:ext:topic', until: 'urn:ga-server:ext:until', due: 'urn:ga-server:ext:due', quote: 'urn:ga-server:ext:quote', ai: 'urn:ga-server:ext:extracted-by-llm', doneDate: 'urn:ga-server:ext:done-date', method: 'urn:ga-server:ext:method', where: 'urn:ga-server:ext:where' };
@@ -15,7 +18,7 @@ export const fullDay = (d: string) => `${d}${'-01-01'.slice(d.length - 4)}`; // 
 export type Plan = { topic?: string; due?: string; status?: string; asOf: string; from: 'epic' | 'agent'; source?: string; id?: string; quote?: string; last?: string; flags?: string[] };
 type Importance = 'high' | 'medium' | 'low';
 export type Item = {
-  topic: string; name: string; kind: 'screening' | 'vaccine' | 'follow-up'; status: Status; importance: Importance; dueDate?: string;
+  topic: string; name: string; kind: 'screening' | 'monitoring' | 'vaccine' | 'follow-up'; status: Status; importance: Importance; dueDate?: string;
   guideline?: { dueDate?: string; grade?: string; citation: string; reason: string }; doctorsPlan?: Plan;
   evidence: { date: string; by: string; source?: string; id?: string }[]; why?: string; cost?: string; nextMention?: string | null;
 };
@@ -95,7 +98,8 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
   const day = asOf.slice(0, 10);
   const items: Item[] = [
     ...guideline.map((g): Item => ({
-      topic: g.topic, name: g.name, kind: 'screening', status: g.status, ...(g.dueDate && { dueDate: g.dueDate }), importance: g.grade === 'C' ? 'low' : 'high', why: g.why, cost: g.cost,
+      topic: g.topic, name: g.name, kind: g.kind ?? 'screening', status: g.status, ...(g.dueDate && { dueDate: g.dueDate }),
+      importance: g.kind ? 'medium' : g.grade === 'C' ? 'low' : 'high', why: g.why, ...(g.cost && { cost: g.cost }),
       guideline: { ...(g.dueDate && { dueDate: g.dueDate }), grade: g.grade, citation: g.citation, reason: g.reason },
       evidence: g.last ? [g.last] : [],
     })),
@@ -135,7 +139,11 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
     if (plan.last && !item.evidence.some((e) => e.date === plan.last)) item.evidence.push({ date: plan.last, by: "completed (doctor's plan)", ...(plan.id && { id: plan.id }) });
     const r = item.kind === 'follow-up' ? doneBy.get(plan) : undefined;
     if (r && !item.evidence.some((e) => e.id === r.id)) item.evidence.push({ date: r.date, by: r.name, id: r.id });
-    if (!r) doneBy.delete(plan); // joined to a screening: its rule reads the records itself
+    // Joined to a screening or monitoring item: that rule reads the records itself, and its evidence dated from the day the
+    // follow-up was recorded to asOf completes the follow-up.
+    const e = !r && plan.from === 'agent' && item.kind !== 'follow-up' ? item.evidence.find((x) => x.date >= plan.asOf && x.date <= day) : undefined;
+    if (e) doneBy.set(plan, { name: e.by, date: e.date, id: e.id ?? '' });
+    else if (!r) doneBy.delete(plan);
     if (!item.doctorsPlan || (rank(plan) && (!rank(item.doctorsPlan) || rank(plan)! < rank(item.doctorsPlan)!))) item.doctorsPlan = plan;
   }
 
@@ -195,6 +203,15 @@ export async function healthMaintenance(client: MedplumClient, patientId: string
     for (const r of page) { screen.add(r, type * 2 ** 32 + seq[type]++); const d = type < 2 && performedOf(r); if (d) performed.push(d); }
   };
   const each = (type: ResourceType, n: number) => eachPage(client, type, { subject: ref }, fold(n));
+  // Active problem-list problems and medications (with their Medications), for the monitoring rules; the currency rule picks the current ones.
+  const listed: Resource[] = [];
+  const keep = (page: Resource[]) => listed.push(...page.filter((r) => r.resourceType === 'Medication'
+    || (r.resourceType === 'Condition' ? r.category?.some((c) => c.coding?.some((x) => x.code === 'problem-list-item')) : true)));
+  const meds = (type: 'MedicationStatement' | 'MedicationRequest') => eachPage(client, type, { subject: ref, _include: `${type}:medication` }, keep);
+  // shortcut: the newest Epic import as stored on the Patient (no scan of the record for installs that predate it); the list tools seed it.
+  const newest = Date.parse(p.extension?.find((e) => e.url === NEWEST_IMPORT)?.valueDateTime ?? '');
+  const ctxP = searchAll(client, 'Endpoint', { identifier: `${SOURCE_ID}|` })
+    .then((eps) => currencyContext([], (eps as Endpoint[]).filter(forPatient(patientId)), Number.isNaN(newest) ? -Infinity : newest));
   const immunity: Evidence[] = [];
   const schedule = loadSchedule();
   // One read of the non-Apple Observations (Apple readings are numerous and never evidence) serves screening evidence and vaccine immunity.
@@ -208,10 +225,14 @@ export async function healthMaintenance(client: MedplumClient, patientId: string
     };
     return eachObservation(client, patientId, page);
   });
-  const [hm, basics] = await Promise.all([
-    hmP, searchAll(client, 'Basic', { subject: ref, code: `${REMINDER}|` }) as Promise<Basic[]>,
-    each('Procedure', 0), each('DiagnosticReport', 1), observations, each('Condition', 3),
+  const [hm, basics, ctx] = await Promise.all([
+    hmP, searchAll(client, 'Basic', { subject: ref, code: `${REMINDER}|` }) as Promise<Basic[]>, ctxP,
+    each('Procedure', 0), each('DiagnosticReport', 1), observations, eachPage(client, 'Condition', { subject: ref }, (p) => { fold(3)(p); keep(p); }),
+    meds('MedicationStatement'), meds('MedicationRequest'),
   ]);
+  const drugs = medMap(listed);
+  screen.current(listed.filter((r) => r.resourceType !== 'Medication' && explain(r, ctx)?.currency === 'current')
+    .map((r) => (r.resourceType === 'Condition' ? r : { ...r, medicationCodeableConcept: medCode(r, drugs).cc } as Resource)));
   const vaccines = await vaccineGaps(client, patientId, asOf, immunity);
   // "I already did this" (done) for a screening becomes a record the rule's own text match and interval read.
   fold(4)(basics.flatMap((b): Resource[] => {

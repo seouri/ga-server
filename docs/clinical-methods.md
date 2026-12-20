@@ -185,9 +185,9 @@ Code: `src/maintenance.ts`. Epic health maintenance from an Epic EHI export is t
 - Epic's "Not Due" with a date on or before the export date, and any date on or before birth, are placeholders and are ignored. Epic "Aged Out" changes nothing.
 - When the person tells GA a topic is done, plans dated on or before that day stop driving the status (they stay visible). "Done" for a screening becomes a synthetic record that the rule's own matching and interval read.
 - A follow-up recorded without a date is due on the day it was recorded and stays listed until done.
-- A recorded follow-up is done when the person says so, or when GA holds a finished report or procedure (a lab order's report does not count) dated on or after the day it was recorded with the follow-up's topic as its name (case and punctuation aside; a knee MRI does not complete a brain "MRI" follow-up); another plan for the topic, such as Epic's yearly one, then sets its next date.
+- A recorded follow-up is done when the person says so, or when GA holds a finished report or procedure (a lab order's report does not count) dated on or after the day it was recorded with the follow-up's topic as its name (case and punctuation aside; a knee MRI does not complete a brain "MRI" follow-up); another plan for the topic, such as Epic's yearly one, then sets its next date. A follow-up joined to a screening or monitoring item is done by that item's own evidence dated on or after the day it was recorded.
 
-**Importance and when items come back.** Screenings are high importance, grade C low. Vaccines are high when overdue with earlier doses on record, medium when due or overdue, otherwise low. Follow-ups are high when overdue, otherwise medium. After "not now", an item comes back after 14 days (high), 60 days (medium) or 365 days (low). "Postpone until" holds it until that date. "Dismiss" works only for low-importance items and stops it for good.
+**Importance and when items come back.** Screenings are high importance, grade C low; monitoring items are medium. Vaccines are high when overdue with earlier doses on record, medium when due or overdue, otherwise low. Follow-ups are high when overdue, otherwise medium. After "not now", an item comes back after 14 days (high), 60 days (medium) or 365 days (low). "Postpone until" holds it until that date. "Dismiss" works only for low-importance items and stops it for good.
 
 ### Validation in GA
 
@@ -216,6 +216,29 @@ Code: `src/maintenance.ts`. Epic health maintenance from an Epic EHI export is t
 | HIV screening | 2019-06-11 | <https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/human-immunodeficiency-virus-hiv-infection-screening> |
 | Prediabetes and type 2 diabetes screening | 2021-08-24 | <https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/screening-for-prediabetes-and-type-2-diabetes> |
 | Hypertension screening | 2021-04-27 | <https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/hypertension-in-adults-screening> |
+
+## Monitoring: conditions and medicines on the record
+
+Code: `src/schedules/monitoring.json` (rules), `src/screenings.ts` (the same evaluator as the screenings), `src/maintenance.ts` (which records are current). The items appear in `health_maintenance` with `kind` `monitoring`.
+
+### What it estimates
+
+For a condition on the problem list or a medicine on the medication list, whether the record shows the check its guideline asks for, recently enough. A rule applies only while a matching record is current by the currency rule that `current_problems` and `current_medications` use (an unconfirmed record does not count). The rule file edition is "Monitoring for conditions and medicines on your record, as of 2026-12-20".
+
+### Topics
+
+| Topic | Applies with | Done by | Interval | Source |
+|---|---|---|---|---|
+| Lipid panel while on a statin | a current statin (generic or brand name) | a lipid panel or LDL result | first within 12 weeks (84 days) of the earliest current statin record's start when none is on record since, then yearly | 2026 ACC/AHA dyslipidemia guideline, Class 1, Level A (ref. 13) |
+| FIB-4 liver scarring check with fatty liver | fatty liver, MASLD, NAFLD, NASH or MASH on the problem list | AST, ALT and a platelet count from the same day (the inputs of FIB-4) | 2 years | 2026 AGA MASLD care pathway (ref. 14) |
+
+The `why` texts quote the recommendation as published summaries word it: the statin rule from the AAFP editorial's table of the guideline's recommendations, the FIB-4 rule from AGA's news summary of the pathway. The full texts were not reachable when the rules were written.
+
+### Limits
+
+- The FIB-4 interval is for a low score (below 1.3, or below 2 from age 65). GA does not compute the score in this rule; when the last score was not low, the doctor's plan applies, and the item says so.
+- The pathway gives 1 to 2 years; GA uses 2. The guideline's 12-week first check counts from the earliest current statin record, so a dose change or a switch to another statin does not restart it.
+- A statin is recognized by name; a combination product not in the list is missed.
 
 ## Vaccines: CDC adult immunization schedule
 
@@ -293,6 +316,8 @@ The RxNorm code of each medication that arrived since the person last looked.
 
 11. U.S. Food and Drug Administration. openFDA drug product labeling API. <https://open.fda.gov/apis/drug/label/>.
 12. National Library of Medicine. RxNav RxNorm API. <https://lhncbc.nlm.nih.gov/RxNav/APIs/RxNormAPIs.html>.
+13. Blumenthal RS, Morris PB, Gaudino M, et al. 2026 ACC/AHA/AACVPR/ABC/ACPM/ADA/AGS/APhA/ASPC/NLA/PCNA Guideline on the Management of Dyslipidemia. *Circulation*. 2026;153(17):e1154-e1276. doi:[10.1161/CIR.0000000000001423](https://doi.org/10.1161/CIR.0000000000001423). PMID 41824552. Recommendation as worded in Reamy BV, *Am Fam Physician*. 2026;114(5):449-452.
+14. Kanwal F, Bril F, Wong VW, et al. Clinical Care Pathway for the Risk Stratification and Management of Patients With Metabolic Dysfunction-Associated Steatotic Liver Disease. *Gastroenterology*. 2026;171(1):164-183. doi:[10.1053/j.gastro.2026.01.047](https://doi.org/10.1053/j.gastro.2026.01.047). PMID 41812830.
 
 ## General limits
 

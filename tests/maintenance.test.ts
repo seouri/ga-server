@@ -251,8 +251,11 @@ const doneBasic = (topic: string, date: string, method?: string): Basic => ({
 });
 const withBasics = (basics: Basic[], birthDate = '1971-01-01', gender = 'female', asOf = '2026-11-03') => healthMaintenance({
   readResource: async () => ({ resourceType: 'Patient', birthDate, gender }),
-  searchResourcePages: async function* (type: string) { yield type === 'Basic' ? basics : []; },
+  // a current statin and fatty liver, so the monitoring rules apply too
+  searchResourcePages: async function* (type: string) { yield type === 'Basic' ? basics : type === 'MedicationRequest' ? [onStatin] : type === 'Condition' ? [fattyLiver] : []; },
 } as unknown as MedplumClient, 'p', asOf);
+const onStatin = { resourceType: 'MedicationRequest', id: 'm1', status: 'active', medicationCodeableConcept: { text: 'atorvastatin 40 mg tablet' }, authoredOn: '2020-01-01' };
+const fattyLiver = { resourceType: 'Condition', id: 'c1', clinicalStatus: { coding: [{ code: 'active' }] }, category: [{ coding: [{ code: 'problem-list-item' }] }], code: { text: 'Fatty liver' } };
 
 test('combine: a done reminder counts as evidence', async () => {
   const c = (await withBasics([doneBasic('colorectal', '2024-05', 'colonoscopy')])).items.find((i) => i.topic === 'colorectal');
@@ -344,4 +347,23 @@ test('a recorded follow-up: a finished procedure completes it; a later record do
   expect(at('COLONOSCOPY', [{ ...proc, status: 'not-done' }])?.status).toBe('overdue');
   expect(at('COLONOSCOPY', [proc], '2026-11-30')?.status).not.toBe('done'); // the procedure is after that day
   expect(at('MRI', [{ ...proc, code: { text: 'MRI KNEE' } }])?.status).toBe('overdue');
+});
+
+test('monitoring: a current statin brings the lipid item, done by a lipid panel; a stopped one does not', async () => {
+  const fu = rem('followup', 'LIPID PROFILE', '2026-11-07', [{ url: 'urn:ga-server:ext:due', valueDate: '2026-12-15' }]);
+  const lipid = { resourceType: 'DiagnosticReport', id: 'r1', status: 'final', code: { text: 'LIPID PROFILE' }, effectiveDateTime: '2026-12-14T21:36:00Z' };
+  const load = (med: object) => healthMaintenance({
+    readResource: async () => ({ resourceType: 'Patient', birthDate: '1976-01-01', gender: 'male' }),
+    searchResourcePages: async function* (type: string) {
+      yield type === 'Basic' ? [fu] : type === 'DiagnosticReport' ? [lipid] : type === 'MedicationRequest' ? [med] : type === 'Condition' ? [fattyLiver] : [];
+    },
+  } as unknown as MedplumClient, 'p', '2026-12-20').then((r) => r.items);
+  const items = await load({ ...onStatin, authoredOn: '2026-11-03' });
+  // the recorded follow-up joins the statin item, and the panel after it completes it
+  expect(items.filter((i) => /lipid/i.test(i.name))).toHaveLength(1);
+  expect(items.find((i) => i.topic === 'statin-lipids')).toMatchObject({ kind: 'monitoring', importance: 'medium', status: 'done', dueDate: '2027-12-14',
+    evidence: [{ date: '2026-12-14', by: 'lipid panel', id: 'DiagnosticReport/r1' }], guideline: { citation: expect.stringContaining('10.1161/CIR.0000000000001423') } });
+  expect(items.find((i) => i.topic === 'fatty-liver-fib4')).toMatchObject({ kind: 'monitoring', status: 'due' });
+  const stopped = await load({ ...onStatin, status: 'stopped' });
+  expect(stopped.find((i) => i.topic === 'statin-lipids')).toBeUndefined();
 });

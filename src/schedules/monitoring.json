@@ -1,0 +1,48 @@
+{
+ "edition": "Monitoring for conditions and medicines on your record, as of 2026-12-20",
+ "_source": "Each topic applies only while a record matching `when` is on the current problem list or medication list (the currency rule). why quotes the recommendation as its cited summary words it: the statin rule from Table 1 of Reamy BV, Am Fam Physician 2026;114(5):449-452 (https://www.aafp.org/afp/2026/1100/editorials-assessing-acc-aha-dyslipidemia-guideline), the fatty liver rule from AGA's news summary of the pathway (https://news.gastro.org/issues/2026/march/aga-updates-masld-care-pathway/); the full texts were not reachable. Citations and DOIs from PubMed. LOINC codes as in uspstf-screening.json and config/concepts.json. afterStart: days after the earliest current matching record's start by which a first check is due when none is on record since. allOf: a day counts when each listed method matches a record of that day.",
+ "topics": [
+  {
+   "id": "statin-lipids",
+   "kind": "monitoring",
+   "name": "Lipid panel while on a statin",
+   "grade": "Class 1, Level A",
+   "citation": "2026 ACC/AHA Guideline on the Management of Dyslipidemia, Circulation 2026;153(17):e1154-e1276, Class 1, Level A: https://doi.org/10.1161/CIR.0000000000001423",
+   "source": "https://doi.org/10.1161/CIR.0000000000001423",
+   "published": "2026-03-13",
+   "ages": [18, 120],
+   "when": [
+    { "name": "a statin", "types": ["MedicationStatement", "MedicationRequest"], "codes": [], "text": ["atorvastatin", "rosuvastatin", "simvastatin", "pravastatin", "lovastatin", "fluvastatin", "pitavastatin", "lipitor", "crestor", "zocor", "pravachol", "mevacor", "altoprev", "lescol", "livalo", "zypitamag", "ezallor", "vytorin", "caduet", "roszet", "flolipid", "atorvaliq"] }
+   ],
+   "afterStart": 84,
+   "doneBy": [
+    { "name": "lipid panel", "types": ["Observation", "DiagnosticReport"], "codes": ["http://loinc.org|24331-1", "http://loinc.org|57698-3", "http://loinc.org|13457-7", "http://loinc.org|18262-6", "http://loinc.org|2089-1"], "text": ["lipid panel", "lipid profile", "ldl"], "years": 1, "not": ["ratio", "particle*", "receptor"] }
+   ],
+   "why": "Ensure response to lipid-lowering therapy with a lipid profile within 12 weeks of initiation and annually thereafter.",
+   "epic": ["LIPID PROFILE", "LIPID PANEL"]
+  },
+  {
+   "id": "fatty-liver-fib4",
+   "kind": "monitoring",
+   "name": "FIB-4 liver scarring check with fatty liver",
+   "grade": "care pathway",
+   "citation": "AGA Clinical Care Pathway for the Risk Stratification and Management of Patients With Metabolic Dysfunction-Associated Steatotic Liver Disease, Gastroenterology 2026;171(1):164-183: https://doi.org/10.1053/j.gastro.2026.01.047",
+   "source": "https://doi.org/10.1053/j.gastro.2026.01.047",
+   "published": "2026-03-09",
+   "ages": [18, 120],
+   "when": [
+    { "name": "fatty liver", "types": ["Condition"], "codes": ["http://hl7.org/fhir/sid/icd-10-cm|K76.0", "http://hl7.org/fhir/sid/icd-10-cm|K75.81"], "text": ["fatty liver", "hepatic steatosis", "liver steatosis", "steatosis liver", "steatotic liver", "steatohepatitis", "nafld", "masld", "nash", "mash"] }
+   ],
+   "doneBy": [
+    { "name": "FIB-4 labs (AST, ALT and platelets on one day)", "types": ["Procedure"], "codes": [], "text": ["fib 4 labs"], "years": 2,
+      "allOf": [
+       { "name": "AST", "types": ["Observation", "DiagnosticReport"], "codes": ["http://loinc.org|1920-8"], "text": ["ast", "sgot", "aspartate aminotransferase"] },
+       { "name": "ALT", "types": ["Observation", "DiagnosticReport"], "codes": ["http://loinc.org|1742-6"], "text": ["alt", "sgpt", "alanine aminotransferase"] },
+       { "name": "platelets", "types": ["Observation", "DiagnosticReport"], "codes": ["http://loinc.org|777-3", "http://loinc.org|26515-7"], "text": ["platelet*"], "not": ["volume", "width", "antibod*", "aggregat*", "function", "large", "mean", "clump*", "plateletcrit", "crit"] }
+      ] }
+   ],
+   "why": "Patients with low scores can remain in primary care with repeat testing every one to two years.",
+   "reasonNote": "For a low FIB-4 score; when your last score was not low, your doctor's plan applies."
+  }
+ ]
+}

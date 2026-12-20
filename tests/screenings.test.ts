@@ -96,10 +96,12 @@ test('grade C reads worth discussing', () => {
 
 test('every topic cites its source', () => {
   for (const t of rules.topics) {
-    expect(t.source).toMatch(/^https:\/\/www\.uspreventiveservicestaskforce\.org\//);
+    // a monitoring rule cites its society's guideline by DOI, and says so in its citation
+    if (t.kind) expect(t.citation).toContain(t.source);
+    expect(t.source).toMatch(t.kind ? /^https:\/\/doi\.org\// : /^https:\/\/www\.uspreventiveservicestaskforce\.org\//);
     expect(t.published).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(t.why).not.toBe('');
-    expect(t.cost).not.toBe('');
+    if (!t.kind) expect(t.cost).not.toBe('');
   }
   expect(item([], 'hiv').citation).toContain(rules.topics.find((t) => t.id === 'hiv')!.source);
 });
@@ -202,4 +204,28 @@ test('blood pressure: every 3 years under 40, every year from 40', () => {
   expect(at(45, 'blood-pressure-40', '2024-11-01')).toBe('overdue');
   expect(at(45, 'blood-pressure-40', '2026-06-01')).toBe('done');
   expect(at(45, 'blood-pressure', '2026-06-01')).toBe('not for you');
+});
+
+// Monitoring rules (src/schedules/monitoring.json): they apply while a matching record is on the current lists.
+const statin = { resourceType: 'MedicationRequest', id: 'm1', status: 'active', medicationCodeableConcept: { text: 'atorvastatin 40 mg tablet' }, authoredOn: '2026-11-03' } as Resource;
+const liver = { resourceType: 'Condition', id: 'c1', code: { text: 'Fatty liver' }, recordedDate: '2026-11-03' } as Resource;
+const lab = (text: string, date: string): Observation => ({ resourceType: 'Observation', id: `${text}-${date}`, status: 'final', code: { text }, effectiveDateTime: date });
+const mon = (records: Resource[], current: Resource[], id: string, asOf: string) =>
+  evaluateScreenings(rules, { ...base, records, current }, asOf).find((x) => x.topic === id)!;
+
+test('on a statin: a lipid panel within 12 weeks of the start, then yearly', () => {
+  expect(mon([lab('LIPID PROFILE', '2026-12-14')], [statin], 'statin-lipids', '2026-12-20')).toMatchObject({ status: 'done', dueDate: '2027-12-14', last: { date: '2026-12-14', by: 'lipid panel' } });
+  expect(mon([lab('LDL Cholesterol', '2026-01-10')], [statin], 'statin-lipids', '2026-12-20')).toMatchObject({ status: 'due soon', dueDate: '2027-01-26' });
+  expect(mon([], [statin], 'statin-lipids', '2027-02-01')).toMatchObject({ status: 'overdue', dueDate: '2027-01-26' });
+  expect(mon([lab('LIPID PROFILE', '2026-12-14')], [], 'statin-lipids', '2026-12-20').status).toBe('not for you');
+  expect(mon([lab('LIPID PROFILE', '2026-12-14')], [{ ...liver }], 'statin-lipids', '2026-12-20').status).toBe('not for you');
+});
+
+test('with fatty liver: FIB-4 labs count only when AST, ALT and platelets share a day', () => {
+  const day = (d: string) => [lab('AST', d), lab('ALT (SGPT)', d), lab('Platelet count', d)];
+  expect(mon(day('2026-11-03'), [liver], 'fatty-liver-fib4', '2026-12-20')).toMatchObject({ status: 'done', dueDate: '2028-11-03', last: { date: '2026-11-03' } });
+  expect(mon([...day('2026-11-03'), ...day('2024-01-05')], [liver], 'fatty-liver-fib4', '2026-12-20').dueDate).toBe('2028-11-03');
+  expect(mon([lab('AST', '2026-11-03'), lab('ALT', '2026-11-03'), lab('Platelet count', '2026-11-04')], [liver], 'fatty-liver-fib4', '2026-12-20').status).toBe('due');
+  expect(mon([lab('AST', '2026-11-03'), lab('ALT', '2026-11-03'), lab('Mean platelet volume', '2026-11-03')], [liver], 'fatty-liver-fib4', '2026-12-20').status).toBe('due');
+  expect(mon(day('2026-11-03'), [statin], 'fatty-liver-fib4', '2026-12-20').status).toBe('not for you');
 });

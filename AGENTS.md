@@ -71,7 +71,7 @@ GA codes records from every source to standard codes (LOINC, CVX, RxNorm, SNOMED
 
 ## Health maintenance
 
-`health_maintenance` (CLI `ga maintenance [--as-of YYYY-MM-DD]`; optional `asOf`) lists screenings (shipped USPSTF rules), vaccines (`vaccine_gaps`) and doctor-planned follow-ups: status, importance, the guideline date and the doctor's plan (Epic health maintenance or a recorded follow-up) each with its label and as-of date, evidence, `why` and `cost` quoted from the guideline source, and `nextMention` (`null`: never raise again).
+`health_maintenance` (CLI `ga maintenance [--as-of YYYY-MM-DD]`; optional `asOf`) lists screenings (shipped USPSTF rules), monitoring for conditions and medicines on the current lists (`kind` `monitoring`: a lipid panel on a statin, FIB-4 labs with fatty liver; docs/clinical-methods.md), vaccines (`vaccine_gaps`) and doctor-planned follow-ups: status, importance, the guideline date and the doctor's plan (Epic health maintenance or a recorded follow-up) each with its label and as-of date, evidence, `why` and `cost` quoted from the guideline source, and `nextMention` (`null`: never raise again).
 
 - An undated Epic "Overdue" or "Due" means Epic has no completion on file: a dated record GA holds that keeps the guideline current wins (both are shown); an Epic plan with its own due date still drives the date.
 - Relay what it says; never judge a guideline or add advice. Raise only items whose `nextMention` is absent or past. Grade C: "worth discussing with your doctor". `discuss` means GA cannot tell eligibility (sex or history): say so.
