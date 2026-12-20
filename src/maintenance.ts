@@ -80,7 +80,16 @@ export function newestReminders(reminders: Basic[]): Map<string, Basic> {
   return newest;
 }
 
-export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Plan[], reminders: Basic[], rules: Rules, asOf: string): Item[] {
+// A finished report or procedure: it can complete a follow-up an agent recorded (an order's report is not finished).
+export type Performed = { name: string; date: string; id: string };
+export function performedOf(r: Resource): Performed | undefined {
+  const done = r.resourceType === 'Procedure' ? r.status === 'completed' : r.resourceType === 'DiagnosticReport' && ['final', 'amended', 'corrected', 'appended'].includes(r.status);
+  const date = r.resourceType === 'Procedure' ? r.performedDateTime ?? r.performedPeriod?.start : r.resourceType === 'DiagnosticReport' ? r.effectiveDateTime ?? r.effectivePeriod?.start : undefined;
+  const name = r.resourceType === 'Procedure' || r.resourceType === 'DiagnosticReport' ? r.code?.text ?? r.code?.coding?.[0]?.display : undefined;
+  return done && date && name && r.id ? { name, date: date.slice(0, 10), id: `${r.resourceType}/${r.id}` } : undefined;
+}
+
+export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Plan[], reminders: Basic[], rules: Rules, asOf: string, performed: Performed[] = []): Item[] {
   const day = asOf.slice(0, 10);
   const items: Item[] = [
     ...guideline.map((g): Item => ({
@@ -105,6 +114,14 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
   // Several plans for one topic: the earliest is kept; an Epic "Overdue" without a date counts as earliest, so a dated plan never hides it.
   // An undated "Due" ranks as today, after an undated Overdue and before any later date.
   const when = (x: Plan) => x.due ?? (x.status?.toLowerCase() === 'overdue' ? '0000-00-00' : /^due/i.test(x.status ?? '') ? day : undefined);
+  // A follow-up an agent recorded is one-off ("repeat the lipid profile in 6 weeks"): a finished record of that name dated on or after it
+  // completes it, and another plan for the topic (Epic's yearly one) drives the item instead.
+  const doneBy = new Map<Plan, Performed>();
+  for (const plan of agent) {
+    const r = performed.filter((x) => x.date >= plan.asOf && hasWord(x.name, plan.topic ?? '')).sort((a, b) => a.date.localeCompare(b.date)).pop();
+    if (r) doneBy.set(plan, r);
+  }
+  const rank = (x: Plan) => doneBy.has(x) ? undefined : when(x);
   for (const plan of [...plans, ...agent]) {
     const topic = plan.topic ?? '';
     let item = byTopic(topic) ?? items.find((i) => i.kind === 'follow-up' && i.topic.toLowerCase() === topic.toLowerCase());
@@ -113,14 +130,17 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
       items.push(item);
     }
     if (plan.last && !item.evidence.some((e) => e.date === plan.last)) item.evidence.push({ date: plan.last, by: "completed (doctor's plan)", ...(plan.id && { id: plan.id }) });
-    if (!item.doctorsPlan || (when(plan) && (!when(item.doctorsPlan) || when(plan)! < when(item.doctorsPlan)!))) item.doctorsPlan = plan;
+    const r = item.kind === 'follow-up' ? doneBy.get(plan) : undefined;
+    if (r && !item.evidence.some((e) => e.id === r.id)) item.evidence.push({ date: r.date, by: r.name, id: r.id });
+    if (!r) doneBy.delete(plan); // joined to a screening: its rule reads the records itself
+    if (!item.doctorsPlan || (rank(plan) && (!rank(item.doctorsPlan) || rank(plan)! < rank(item.doctorsPlan)!))) item.doctorsPlan = plan;
   }
 
   // A done reminder clears a plan written on or before the day the person told GA; the plan stays visible but no longer drives status or dueDate.
   const doneAt = (i: Item) => reminders.filter((b) => b.code?.coding?.[0]?.code === 'done' && cleanName(text(b.extension?.find((e) => e.url === X.topic)) ?? '').toLowerCase() === i.topic.toLowerCase())
     .map((b) => (b.created ?? '').slice(0, 10)).sort().pop();
   const out = items.flatMap((i) => {
-    const cleared = !!i.doctorsPlan && i.doctorsPlan.asOf <= (doneAt(i) ?? '');
+    const cleared = !!i.doctorsPlan && (doneBy.has(i.doctorsPlan) || i.doctorsPlan.asOf <= (doneAt(i) ?? ''));
     if (cleared && i.kind === 'follow-up') i.nextMention = null;
     const p = cleared ? undefined : i.doctorsPlan;
     // Epic's "Aged Out" says not for you: it changes nothing on a joined item and a follow-up of its own is dropped.
@@ -167,7 +187,10 @@ export async function healthMaintenance(client: MedplumClient, patientId: string
   // Records are folded as their pages arrive and dropped. Their place in [procedures, reports, evidence, conditions, told] (type,
   // then page order) breaks ties, as when they were one array.
   const seq = [0, 0, 0, 0, 0];
-  const fold = (type: number) => (page: Resource[]) => { for (const r of page) screen.add(r, type * 2 ** 32 + seq[type]++); };
+  const performed: Performed[] = [];
+  const fold = (type: number) => (page: Resource[]) => {
+    for (const r of page) { screen.add(r, type * 2 ** 32 + seq[type]++); const d = type < 2 && performedOf(r); if (d) performed.push(d); }
+  };
   const each = (type: ResourceType, n: number) => eachPage(client, type, { subject: ref }, fold(n));
   const immunity: Evidence[] = [];
   const schedule = loadSchedule();
@@ -199,7 +222,7 @@ export async function healthMaintenance(client: MedplumClient, patientId: string
   }));
   const guideline = screen.result();
   for (const g of guideline) if (g.last?.source === TOLD && g.last.id) g.last.id = g.last.id.replace(/^\w+\//, 'Basic/'); // the synthetic record is the Basic
-  const items = combine(guideline, vaccineItems(vaccines), epicPlans(hm, p.birthDate), basics, rules, asOf);
+  const items = combine(guideline, vaccineItems(vaccines), epicPlans(hm, p.birthDate), basics, rules, asOf, performed);
   return { asOf, edition: rules.edition, items, upcoming: upcoming(items, asOf, months), byTheWay: byTheWay(items, asOf), note: NOTE };
 }
 

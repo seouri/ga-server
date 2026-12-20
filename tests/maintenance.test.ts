@@ -315,3 +315,23 @@ test('healthMaintenance: one non-Apple Observation load', async () => {
   await healthMaintenance(client, 'p', '2026-11-07');
   expect(qs.length).toBeLessThanOrEqual(2); // the plan read and one load; was 4
 });
+
+test('a follow-up an agent recorded is done once GA holds a finished report or procedure of that name dated on or after it', async () => {
+  const fu = rem('followup', 'LIPID PROFILE', '2026-11-07', [{ url: 'urn:ga-server:ext:due', valueDate: '2026-12-15' }]);
+  const report = (status: string, date: string) => ({ resourceType: 'DiagnosticReport', id: `r-${status}-${date}`, status, code: { text: 'LIPID PROFILE' }, effectiveDateTime: `${date}T21:36:00Z` });
+  const load = (reports: object[]) => healthMaintenance({
+    readResource: async () => ({ resourceType: 'Patient', birthDate: '1976-01-01', gender: 'male' }),
+    searchResourcePages: async function* (type: string) { yield type === 'Basic' ? [fu] : type === 'DiagnosticReport' ? reports : []; },
+  } as unknown as MedplumClient, 'p', '2026-12-20').then((r) => r.items.find((i) => i.name === 'LIPID PROFILE'));
+  expect(await load([report('final', '2026-12-14')])).toMatchObject({ status: 'done', nextMention: null, evidence: [{ date: '2026-12-14', by: 'LIPID PROFILE', id: 'DiagnosticReport/r-final-2026-12-14' }] });
+  // an order (status unknown) or a report from before the plan was written does not count
+  expect(await load([report('unknown', '2026-12-14'), report('final', '2026-11-03')])).toMatchObject({ status: 'overdue' });
+});
+
+test("once a recorded follow-up is done, Epic's plan for the same topic drives the item again", () => {
+  const fu = rem('followup', 'LIPID PROFILE', '2026-11-07', [{ url: 'urn:ga-server:ext:due', valueDate: '2026-12-15' }]);
+  const plans = epicPlans([hm('* LIPID PROFILE', '2027-11-03', 'Not Due', '2026-11-03', '2026-11-04')]);
+  const [i] = combine([], [], plans, [fu], rules, '2027-11-10', [{ name: 'LIPID PROFILE', date: '2026-12-14', id: 'DiagnosticReport/r' }]);
+  expect(i).toMatchObject({ status: 'overdue', dueDate: '2027-11-03', doctorsPlan: { from: 'epic' } });
+  expect(i.nextMention).toBeUndefined();
+});

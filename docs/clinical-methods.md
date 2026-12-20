@@ -185,6 +185,7 @@ Code: `src/maintenance.ts`. Epic health maintenance from an Epic EHI export is t
 - Epic's "Not Due" with a date on or before the export date, and any date on or before birth, are placeholders and are ignored. Epic "Aged Out" changes nothing.
 - When the person tells GA a topic is done, plans dated on or before that day stop driving the status (they stay visible). "Done" for a screening becomes a synthetic record that the rule's own matching and interval read.
 - A follow-up recorded without a date is due on the day it was recorded and stays listed until done.
+- A recorded follow-up is done when the person says so, or when GA holds a finished report or procedure (a lab order's report does not count) dated on or after the day it was recorded whose name contains the follow-up's topic words; another plan for the topic, such as Epic's yearly one, then sets its next date.
 
 **Importance and when items come back.** Screenings are high importance, grade C low. Vaccines are high when overdue with earlier doses on record, medium when due or overdue, otherwise low. Follow-ups are high when overdue, otherwise medium. After "not now", an item comes back after 14 days (high), 60 days (medium) or 365 days (low). "Postpone until" holds it until that date. "Dismiss" works only for low-importance items and stops it for good.
 
