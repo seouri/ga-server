@@ -1,7 +1,7 @@
 // Shared by tests/import-jobs.test.ts and its Medplum run: a zipped synthetic export, an upload, waiting for a job, a store
 // snapshot, and a job attempt in a CLI child that kills itself mid-batch (a gateway crash).
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MedplumClient } from '@medplum/core';
 import type { Bundle, Resource } from '@medplum/fhirtypes';
@@ -26,7 +26,8 @@ export function upload(dir: string, from: string): string {
 export async function settled(dir: string, id: string, ms = 120_000): Promise<JobRecord> {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
     const j = jobStatus(dir, id)!;
-    if (j.status !== 'running') return j;
+    // and the attempt has ended: it saves done, then removes its files, then frees the job lock (src/import-jobs.ts runJob)
+    if (j.status !== 'running' && !existsSync(join(dir, 'imports', id, 'import.lock'))) return j;
   }
   throw new Error('job never settled');
 }
