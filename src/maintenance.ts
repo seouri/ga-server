@@ -1,4 +1,4 @@
-// Health maintenance list: guideline screenings, vaccines, Epic's plan and the person's reminders merged into Items; healthMaintenance loads them.
+// Health maintenance list: guideline screenings, monitoring for current conditions and medicines, vaccines, Epic's plan and the person's reminders merged into Items; healthMaintenance loads them.
 import type { MedplumClient } from '@medplum/core';
 import type { Basic, Endpoint, Extension, Observation, Patient, Resource, ResourceType } from '@medplum/fhirtypes';
 import { eachObservation, eachPage, searchAll } from './labs.ts';
@@ -233,8 +233,9 @@ export async function healthMaintenance(client: MedplumClient, patientId: string
     meds('MedicationStatement'), meds('MedicationRequest'),
   ]);
   const drugs = medMap(listed);
-  screen.current(listed.filter((r) => r.resourceType !== 'Medication' && explain(r, ctx)?.currency === 'current')
-    .map((r) => (r.resourceType === 'Condition' ? r : { ...r, medicationCodeableConcept: medCode(r, drugs).cc } as Resource)));
+  const named = listed.filter((r) => r.resourceType !== 'Medication')
+    .map((r) => (r.resourceType === 'Condition' ? r : { ...r, medicationCodeableConcept: medCode(r, drugs).cc } as Resource));
+  screen.current(named.filter((r) => explain(r, ctx)?.currency === 'current'), named);
   const vaccines = await vaccineGaps(client, patientId, asOf, immunity);
   // "I already did this" (done) for a screening becomes a record the rule's own text match and interval read.
   fold(4)(basics.flatMap((b): Resource[] => {

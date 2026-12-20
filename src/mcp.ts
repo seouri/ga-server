@@ -347,7 +347,7 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
         'Returns age and sex; problems, medications and allergies (currency "current" or "unconfirmed" by the hospital currency rule; an allergy row with currency "none known" says no known allergies, never an allergy); key labs ' +
         '(A1c, glucose, lipids, creatinine, eGFR, ALT, AST, hemoglobin, platelets, potassium, sodium, TSH, whichever exist: the lab_results summary entry, ' +
         'latest and previous value); latest weight, BMI (clinic: recorded, or computed by GA from weight and height), blood pressure and resting heart rate per setting (clinic/home); health maintenance ' +
-        '(screenings, vaccines and the doctor\'s planned follow-ups worth raising now, upcoming within 6 months, and the byTheWay line (on a cloud install possibly a backup-download reminder; postpone topic "backup" defers it); call health_maintenance for dates, why and citations); the last visit; imported sources with their last import date. Each item has its date and source. ' +
+        '(screenings, monitoring for current conditions and medicines, vaccines and the doctor\'s planned follow-ups worth raising now, upcoming within 6 months, and the byTheWay line (on a cloud install possibly a backup-download reminder; postpone topic "backup" defers it); call health_maintenance for dates, why and citations); the last visit; imported sources with their last import date. Each item has its date and source. ' +
         'Lists and key labs are {rows, total, truncated?}. Flag "read from a document by AI": the value was read from a document by AI; tell the user to check it. ' +
         'A section that failed holds {error}.',
       inputSchema: {},
@@ -531,8 +531,8 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
     'health_maintenance',
     {
       description:
-        'Screenings, vaccines and the doctor\'s planned follow-ups for the user, from GA: per item its status (overdue, due, due soon, discuss, postponed, done, not for you), importance, ' +
-        'the guideline (USPSTF grade or CDC schedule, with citation and its due date) and the doctor\'s plan (Epic health maintenance or a recorded follow-up, with its own as-of date) side by side, the evidence used, ' +
+        'Screenings, monitoring for conditions and medicines on the current lists (kind monitoring: a lipid panel on a statin, FIB-4 labs with fatty liver), vaccines and the doctor\'s planned follow-ups for the user, from GA: per item its status (overdue, due, due soon, discuss, postponed, done, not for you), importance, ' +
+        'the guideline (USPSTF grade, the society guideline and its rating for monitoring, or CDC schedule, with citation and its due date) and the doctor\'s plan (Epic health maintenance or a recorded follow-up, with its own as-of date) side by side, the evidence used, ' +
         'why it matters and what it costs (quoted from the guideline source) and nextMention (null: never raise again). Relay status, both dates with their labels, and why and cost with the citation. ' +
         'Never judge the guideline yourself or add advice; show both dates when they differ. Raise only items whose nextMention is absent or has passed; the person can defer one with postpone. ' +
         'Low importance (grade C): say "worth discussing with your doctor". upcoming: items due within `months` (default 6), soonest first. ' +

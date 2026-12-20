@@ -173,7 +173,7 @@ Risk factors as quoted in the rule file: lung, "20 pack-year smoking history and
 ### How GA computes it
 
 - **Which records count.** Procedures, diagnostic reports, conditions, and observations (lab, vital-sign, questionnaire, social-history or imaging, or uncategorized) from clinic sources, dated on or before the as-of date. Apple Health readings never count. A record does not count if it is marked not done, stopped, cancelled, refuted or entered in error, or if it has a data-absent reason. A date before birth is treated as a placeholder. A blood pressure reading counts only from a hospital source (EHI export, C-CDA, portal sync): a PDF or photo of readings may be home measurements, and the screening calls for an office measurement. What the person tells GA ("done") counts.
-- **Matching.** A record matches a method by an exact standard code (LOINC, SNOMED CT, CPT, HCPCS, ICD-10-CM). It can also match by a text phrase whose words all appear as whole words in the record's name; a trailing `*` matches a prefix, and `FIT` must be in capitals. A text match is rejected when the name contains a word from the method's not-list (for example "virtual" or "ct" for colonoscopy, "diagnostic" for mammogram). It is also rejected when the name contains a word from GA's list of order, refusal and conversation words ("ordered", "declined", "referral", "risk assessment", "due" and similar).
+- **Matching.** A record matches a method by an exact standard code (LOINC, SNOMED CT, CPT, HCPCS, ICD-10-CM). It can also match by a text phrase whose words all appear as whole words in the record's name; a trailing `*` matches a prefix, and `FIT` must be in capitals. A questionnaire or social-history answer (category survey or social-history) matches by text only for the questionnaire methods (PHQ, GAD, AUDIT, tobacco use status): an answer to "Have you ever had a colonoscopy?" names a test, it is not one. A text match is rejected when the name contains a word from the method's not-list (for example "virtual" or "ct" for colonoscopy, "diagnostic" for mammogram). It is also rejected when the name contains a word from GA's list of order, refusal and conversation words ("ordered", "declined", "referral", "risk assessment", "due" and similar).
 - **Interval.** Each record counts by its shortest matching interval; the record that keeps the person covered longest wins. A once-only test, or one whose statement sets no interval, never falls due again.
 - **History exclusions.** A hysterectomy (not supracervical) for cervical screening, or a bilateral mastectomy for breast screening, turns the item into "discuss": GA does not decide that the screening no longer applies.
 - **Statuses.** Outside the age range or the wrong sex: "not for you". Sex-specific topic and no male/female sex in the record: "discuss". No qualifying record: "due". Due date passed: "overdue". Due within 90 days: "due soon". Otherwise "done".
@@ -241,7 +241,7 @@ For a condition on the problem list or a medicine on the medication list, whethe
 
 | Topic | Applies with | Done by | Interval | Source |
 |---|---|---|---|---|
-| Lipid panel while on a statin | a current statin (generic or brand name) | a lipid panel or LDL result | first within 12 weeks (84 days) of the earliest current statin record's start when none is on record since, then yearly | 2026 ACC/AHA dyslipidemia guideline, Class 1, Level A (ref. 13) |
+| Lipid panel while on a statin | a current statin (generic or brand name) | a lipid panel or LDL result | first within 12 weeks (84 days) of the start (the earliest statin record on file) when none is on record after it (a panel the day it started is the baseline), then yearly | 2026 ACC/AHA dyslipidemia guideline, Class 1, Level A (ref. 13) |
 | FIB-4 liver scarring check with fatty liver | fatty liver, MASLD, NAFLD, NASH or MASH on the problem list | AST, ALT and a platelet count from the same day (the inputs of FIB-4) | 2 years | 2026 AGA MASLD care pathway (ref. 14) |
 
 The `why` texts quote the recommendation as published summaries word it: the statin rule from the AAFP editorial's table of the guideline's recommendations, the FIB-4 rule from AGA's news summary of the pathway. The full texts were not reachable when the rules were written.
@@ -249,7 +249,7 @@ The `why` texts quote the recommendation as published summaries word it: the sta
 ### Limits
 
 - The FIB-4 interval is for a low score (below 1.3, or below 2 from age 65). GA does not compute the score in this rule; when the last score was not low, the doctor's plan applies, and the item says so.
-- The pathway gives 1 to 2 years; GA uses 2. The guideline's 12-week first check counts from the earliest current statin record, so a dose change or a switch to another statin does not restart it.
+- The pathway gives 1 to 2 years; GA uses 2. The guideline's 12-week first check counts from the earliest statin record on file, current or not, so a renewed order, a dose change, a switch to another statin or a restart after a pause does not restart it.
 - A statin is recognized by name; a combination product not in the list is missed.
 
 ## Vaccines: CDC adult immunization schedule

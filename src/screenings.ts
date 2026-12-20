@@ -14,10 +14,13 @@ export type Topic = {
   kind?: 'monitoring'; citation?: string; when?: Method[]; afterStart?: number; reasonNote?: string;
 };
 // text: any phrase whose every word is a whole word of the record's name (a trailing * matches a prefix); not: words that rule the name out.
-type Method = { name: string; types: string[]; codes: string[]; text?: string[]; not?: string[]; clinic?: boolean }; // clinic: hospital sources only
+// clinic: hospital sources only; survey: a questionnaire or social-history answer may count (else only by its exact code: an answer
+// to "Have you ever had a colonoscopy?" names a test, it is not one).
+type Method = { name: string; types: string[]; codes: string[]; text?: string[]; not?: string[]; clinic?: boolean; survey?: boolean };
 export type Rules = { edition: string; topics: Topic[] };
-// current: the records on the current problem and medication lists, which monitoring rules apply to.
-export type ScreenInput = { birthDate: string; sex?: 'male' | 'female'; records: Resource[]; current?: Resource[] };
+// current: the records on the current problem and medication lists, which monitoring rules apply to; listed: every problem and
+// medication record, current or not, whose earliest match dates the start (a renewed order is the same treatment).
+export type ScreenInput = { birthDate: string; sex?: 'male' | 'female'; records: Resource[]; current?: Resource[]; listed?: Resource[] };
 export type Status = 'done' | 'due soon' | 'due' | 'overdue' | 'postponed' | 'not for you' | 'discuss';
 export type GuidelineItem = {
   topic: string; name: string; status: Status; grade: string; dueDate?: string; last?: { date: string; by: string; source?: string; id?: string };
@@ -32,7 +35,7 @@ export const loadRules = (): Rules => {
 };
 
 type Rec = Resource & {
-  status?: string; code?: CodeableConcept; medicationCodeableConcept?: CodeableConcept; authoredOn?: string; dataAbsentReason?: CodeableConcept; verificationStatus?: CodeableConcept; performedDateTime?: string; performedPeriod?: { start?: string };
+  status?: string; code?: CodeableConcept; category?: CodeableConcept[]; medicationCodeableConcept?: CodeableConcept; authoredOn?: string; dataAbsentReason?: CodeableConcept; verificationStatus?: CodeableConcept; performedDateTime?: string; performedPeriod?: { start?: string };
   effectiveDateTime?: string; effectivePeriod?: { start?: string }; onsetDateTime?: string; recordedDate?: string;
 };
 const NOT_EVIDENCE = new Set(['not-done', 'stopped', 'entered-in-error', 'cancelled', 'preparation', 'registered', 'refuted']);
@@ -46,8 +49,9 @@ const NOT_DONE = ['refus*', 'declin*', 'not performed', 'not done', 'order*', 'd
   'risk assessment', 'risk factor*', 'education', 'reminder', 'due', 'overdue', 'scheduled', 'cancel*'];
 // What the person told GA (postpone done) counts for a clinic-only method too: they say where it was done.
 export const TOLD = 'you told GA';
+const answer = (f: Found) => !!f.r.category?.some((c) => c.coding?.some((k) => k.code === 'survey' || k.code === 'social-history'));
 const matches = (m: Method, f: Found) => m.types.includes(f.r.resourceType) && (!m.clinic || isClinic(f.r) || f.r.meta?.source === TOLD) && (m.codes.some((c) => f.codes.has(c))
-  || (!!m.text?.some((p) => phrase(f, p)) && ![...NOT_DONE, ...(m.not ?? [])].some((p) => phrase(f, p))));
+  || (!!m.text?.some((p) => phrase(f, p)) && ![...NOT_DONE, ...(m.not ?? [])].some((p) => phrase(f, p)) && (!!m.survey || !answer(f))));
 // A record as the rules read it; a medication by its drug name.
 const found = (r: Rec, date: string): Found => {
   const cc = r.code ?? r.medicationCodeableConcept;
@@ -77,7 +81,7 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
   const best = new Map<string, Hit>();
   const history = new Map<string, { dated?: Hit; any?: Hit }[]>(rules.topics.map((t) => [t.id, (t.history ?? []).map(() => ({}))]));
   const first = (a: Hit | undefined, b: Hit) => (!a || b.order < a.order ? b : a);
-  let current = input.current ?? [];
+  let current = input.current ?? [], listed = input.listed ?? current;
   const parts = new Map<string, Map<string, Set<number>>>(); // per allOf method (topic#index): which of its parts each day has
   // Clinic records only: Apple Health readings never count (controller ruling); nothing after asOf.
   // A date before birth is a placeholder: never shown, and the record is no screening evidence (history still counts).
@@ -123,7 +127,8 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
     if (age < t.ages[0] || age > t.ages[1]) return out('not for you', `For ages ${t.ages[0]} to ${t.ages[1]}.`);
     const on = t.when && current.map((r) => found(r as Rec, dateOf(r as Rec))).filter((f) => t.when!.some((m) => matches(m, f)));
     if (on && !on.length) return out('not for you', `For people with ${t.when!.map((m) => m.name).join(' or ')} on their current lists.`);
-    const start = on?.map((f) => f.date).filter(Boolean).sort()[0];
+    const start = on && [...on, ...listed.map((r) => found(r as Rec, dateOf(r as Rec))).filter((f) => t.when!.some((m) => matches(m, f)))]
+      .map((f) => f.date).filter(Boolean).sort()[0];
     // A day holding every part of an allOf method (AST, ALT and platelets for FIB-4) counts as one record of it.
     t.doneBy.forEach((d, i) => {
       const date = [...parts.get(`${t.id}#${i}`) ?? []].filter(([, js]) => js.size === d.allOf!.length).map(([k]) => k).sort().pop();
@@ -143,7 +148,7 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
 
     if (t.grade === 'C') return out('discuss', `USPSTF grade C: worth discussing with your doctor.${seen}`, { ...(last && { last }) });
     const note = t.reasonNote ? ` ${t.reasonNote}` : '';
-    if (start && t.afterStart && (!b || b.date < start)) {
+    if (start && t.afterStart && (!b || b.date <= start)) { // a panel drawn on the start day is the baseline
       const due = addDays(start, t.afterStart);
       return out(due < day ? 'overdue' : 'due soon', `On ${(on![0].r.code ?? on![0].r.medicationCodeableConcept)?.text ?? on![0].raw.trim()} since ${start}: a first ${t.doneBy[0].name} is due by ${due}.${seen}`, { dueDate: due, ...(last && { last }) });
     }
@@ -159,5 +164,5 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
     }
     return out(status, reason + note, { ...(dueDate && { dueDate }), ...(last && { last }) });
   });
-  return { add, result, current: (rs: Resource[]) => { current = rs; } };
+  return { add, result, current: (rs: Resource[], all: Resource[] = rs) => { current = rs; listed = all; } };
 }

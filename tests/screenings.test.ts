@@ -244,3 +244,19 @@ test('questionnaire and history screenings: one dated result is done, the guidel
   expect(item([proc('2025-02-01', { text: 'DXA BONE DENSITY AXIAL SKELETON' })], 'osteoporosis', { birthDate: '1955-01-01', sex: 'female' }).status).toBe('done');
   expect(item([], 'osteoporosis', { birthDate: '1955-01-01' }).status).toBe('not for you'); // male
 });
+
+test('a lipid panel drawn the day the statin starts is the baseline, not the 12-week check', () => {
+  expect(mon([lab('LIPID PROFILE', '2026-11-03')], [statin], 'statin-lipids', '2026-12-01')).toMatchObject({ status: 'due soon', dueDate: '2027-01-26' });
+});
+
+test('a renewed order does not restart the 12-week clock: the earliest statin record on file is the start', () => {
+  const renewed = { ...statin, id: 'm2', authoredOn: '2027-06-01' } as Resource, old = { ...statin, status: 'completed' } as Resource;
+  expect(evaluateScreenings(rules, { ...base, records: [lab('LIPID PROFILE', '2027-03-01')], current: [renewed], listed: [old, renewed] }, '2027-06-10')
+    .find((x) => x.topic === 'statin-lipids')).toMatchObject({ status: 'done', dueDate: '2028-03-01' });
+});
+
+test('a questionnaire answer naming a test is not that test', () => {
+  const survey: Observation = { resourceType: 'Observation', status: 'final', category: [{ coding: [{ code: 'survey' }] }], code: { text: 'Have you ever had a colonoscopy?' }, effectiveDateTime: '2026-11-03' };
+  expect(item([survey], 'colorectal').status).toBe('due');
+  expect(item([{ ...survey, category: [{ coding: [{ code: 'social-history' }] }], code: { text: 'Mammogram screening history' } }], 'breast', { sex: 'female' }).status).toBe('due');
+});
