@@ -229,3 +229,18 @@ test('with fatty liver: FIB-4 labs count only when AST, ALT and platelets share 
   expect(mon([lab('AST', '2026-11-03'), lab('ALT', '2026-11-03'), lab('Mean platelet volume', '2026-11-03')], [liver], 'fatty-liver-fib4', '2026-12-20').status).toBe('due');
   expect(mon(day('2026-11-03'), [statin], 'fatty-liver-fib4', '2026-12-20').status).toBe('not for you');
 });
+
+test('questionnaire and history screenings: one dated result is done, the guideline sets no interval', () => {
+  const q = (text: string, date = '2026-11-03', code?: string): Observation => ({ resourceType: 'Observation', id: text, status: 'final', code: { text, ...(code && { coding: [{ system: 'http://loinc.org', code }] }) }, effectiveDateTime: date });
+  expect(item([q('Total score [AUDIT-C]', '2026-11-03', '75626-2')], 'alcohol')).toMatchObject({ status: 'done', reason: expect.stringContaining('the guideline sets no screening interval') });
+  expect(item([q('AUDIT-C Score')], 'alcohol').status).toBe('done');
+  expect(item([q('Hearing audit')], 'alcohol').status).toBe('due');
+  expect(item([q('PHQ-9 Total Score')], 'depression').status).toBe('done');
+  expect(item([{ ...q('Last PHQ-2'), effectiveDateTime: undefined }], 'depression').status).toBe('due'); // undated
+  expect(item([q('GAD-7 total score')], 'anxiety').status).toBe('done');
+  expect(item([], 'anxiety', { birthDate: '1950-01-01' }).status).toBe('not for you'); // 65 and over
+  expect(item([q('Tobacco smoking status', '2020-01-01', '72166-2')], 'tobacco').status).toBe('done');
+  expect(item([], 'osteoporosis', { birthDate: '1955-01-01', sex: 'female' }).status).toBe('due');
+  expect(item([proc('2025-02-01', { text: 'DXA BONE DENSITY AXIAL SKELETON' })], 'osteoporosis', { birthDate: '1955-01-01', sex: 'female' }).status).toBe('done');
+  expect(item([], 'osteoporosis', { birthDate: '1955-01-01' }).status).toBe('not for you'); // male
+});

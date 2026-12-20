@@ -367,3 +367,12 @@ test('monitoring: a current statin brings the lipid item, done by a lipid panel;
   const stopped = await load({ ...onStatin, status: 'stopped' });
   expect(stopped.find((i) => i.topic === 'statin-lipids')).toBeUndefined();
 });
+
+test('questionnaire and social-history results count as screening evidence', async () => {
+  const audit = { resourceType: 'Observation', id: 'a1', status: 'final', category: [{ coding: [{ code: 'survey' }] }, { coding: [{ code: 'social-history' }] }], code: { text: 'AUDIT-C Score' }, effectiveDateTime: '2026-11-03' };
+  const r = await healthMaintenance({
+    readResource: async () => ({ resourceType: 'Patient', birthDate: '1976-01-01', gender: 'male' }),
+    searchResourcePages: async function* (type: string, q: Record<string, string>) { yield type === 'Observation' && !q['code:text'] ? [audit] : []; },
+  } as unknown as MedplumClient, 'p', '2026-12-20');
+  expect(r.items.find((i) => i.topic === 'alcohol')).toMatchObject({ status: 'done', evidence: [{ date: '2026-11-03', by: 'alcohol questionnaire (AUDIT-C or AUDIT)' }] });
+});

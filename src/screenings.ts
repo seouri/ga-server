@@ -9,7 +9,7 @@ import { addDays, addMonths, ageOn } from './vaccines.ts';
 
 export type Topic = {
   id: string; name: string; grade: string; source: string; published: string; ages: [number, number]; sex?: 'male' | 'female';
-  riskBased?: string; doneBy: (Method & { years: number | null; minAge?: number; allOf?: Method[] })[]; history?: Method[]; why: string; cost?: string; epic?: string[];
+  riskBased?: string; noInterval?: boolean; doneBy: (Method & { years: number | null; minAge?: number; allOf?: Method[] })[]; history?: Method[]; why: string; cost?: string; epic?: string[];
   // Monitoring rules (monitoring.json): only while a `when` record is current; a first check afterStart days after the earliest one's start.
   kind?: 'monitoring'; citation?: string; when?: Method[]; afterStart?: number; reasonNote?: string;
 };
@@ -150,7 +150,7 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
     let status: Status;
     let reason: string;
     if (!b) [status, reason] = ['due', `No ${[...new Set(t.doneBy.map((d) => d.name))].join(' or ')} on record.`];
-    else if (!dueDate) [status, reason] = ['done', `${b.by} on ${b.date}; needed once.`];
+    else if (!dueDate) [status, reason] = ['done', `${b.by} on ${b.date}; ${t.noInterval ? 'the guideline sets no screening interval' : 'needed once'}.`];
     else if (dueDate < day) [status, reason] = ['overdue', `Last ${b.by} on ${b.date}; was due ${dueDate}.`];
     else [status, reason] = [dueDate <= addDays(day, SOON_DAYS) ? 'due soon' : 'done', `Last ${b.by} on ${b.date}; next due ${dueDate}.`];
     // GA cannot check the risk factor: only a current screening on record answers it.

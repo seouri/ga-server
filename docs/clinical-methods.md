@@ -138,11 +138,11 @@ Code: `src/screenings.ts`, rules in `src/schedules/uspstf-screening.json`. Tool:
 
 ### What it estimates
 
-For each shipped USPSTF grade A, B or C recommendation: whether it applies to the person's age and sex, and whether the record shows a recent enough qualifying test. The rule file edition is "USPSTF screening recommendations, as of 2026-11-07". Every `why` and `cost` text is quoted from the statement page.
+For each shipped USPSTF grade A, B or C recommendation: whether it applies to the person's age and sex, and whether the record shows a recent enough qualifying test. The rule file edition is "USPSTF screening recommendations, as of 2026-12-20". Every `why` and `cost` text is quoted from the statement page.
 
 ### Inputs and units
 
-Birth date and sex from the Patient record, and the person's Procedures, DiagnosticReports, Conditions and lab or vital-sign Observations. No numeric values are read: a test counts by its code or name and date.
+Birth date and sex from the Patient record, and the person's Procedures, DiagnosticReports, Conditions and Observations filed as lab, vital-sign, questionnaire (survey), social-history or imaging results, or with no category. No numeric values are read: a test counts by its code or name and date.
 
 ### Topics
 
@@ -160,14 +160,21 @@ Birth date and sex from the Patient record, and the person's Procedures, Diagnos
 | Prediabetes and type 2 diabetes | B | 35-70 | any; risk-based | A1c or fasting glucose (3 y) | 2021-08-24 |
 | High blood pressure | A | 18-39 | any | clinic BP reading (3 y) | 2021-04-27 |
 | High blood pressure | A | 40 and over | any | clinic BP reading (1 y) | 2021-04-27 |
+| Depression | B | 19 and over | any | PHQ-2 or PHQ-9 questionnaire (no interval set) | 2023-06-20 |
+| Anxiety | B | 19-64 | any | GAD-2 or GAD-7 questionnaire (no interval set) | 2023-06-20 |
+| Unhealthy alcohol use | B | 18 and over | any | AUDIT-C or AUDIT questionnaire (no interval set) | 2018-11-13 |
+| Tobacco use (ask and advise) | A | 18 and over | any | a recorded tobacco use status (no interval set) | 2021-01-19 |
+| Osteoporosis | B | 65 and over | female | bone density scan, DXA (no interval set) | 2025-01-14 |
+
+"No interval set": the statement gives no screening interval, so one dated result on record counts as done and the item says the guideline sets no interval. The depression statement suggests "screening adults who have not been screened previously". Not evaluated: osteoporosis screening for postmenopausal women under 65 at increased risk (a clinical risk assessment GA cannot do), and the USPSTF statin recommendation (it depends on a 10-year risk estimate: `cardiovascular_risk_10yr`; people on a statin get the monitoring item below).
 
 Risk factors as quoted in the rule file: lung, "20 pack-year smoking history and currently smoke or have quit within the past 15 years"; AAA, "ever smoked"; diabetes, "overweight or obesity".
 
 ### How GA computes it
 
-- **Which records count.** Procedures, diagnostic reports, conditions, and lab or vital-sign observations from clinic sources, dated on or before the as-of date. Apple Health readings never count. A record does not count if it is marked not done, stopped, cancelled, refuted or entered in error, or if it has a data-absent reason. A date before birth is treated as a placeholder. A blood pressure reading counts only from a hospital source (EHI export, C-CDA, portal sync): a PDF or photo of readings may be home measurements, and the screening calls for an office measurement. What the person tells GA ("done") counts.
+- **Which records count.** Procedures, diagnostic reports, conditions, and observations (lab, vital-sign, questionnaire, social-history or imaging, or uncategorized) from clinic sources, dated on or before the as-of date. Apple Health readings never count. A record does not count if it is marked not done, stopped, cancelled, refuted or entered in error, or if it has a data-absent reason. A date before birth is treated as a placeholder. A blood pressure reading counts only from a hospital source (EHI export, C-CDA, portal sync): a PDF or photo of readings may be home measurements, and the screening calls for an office measurement. What the person tells GA ("done") counts.
 - **Matching.** A record matches a method by an exact standard code (LOINC, SNOMED CT, CPT, HCPCS, ICD-10-CM). It can also match by a text phrase whose words all appear as whole words in the record's name; a trailing `*` matches a prefix, and `FIT` must be in capitals. A text match is rejected when the name contains a word from the method's not-list (for example "virtual" or "ct" for colonoscopy, "diagnostic" for mammogram). It is also rejected when the name contains a word from GA's list of order, refusal and conversation words ("ordered", "declined", "referral", "risk assessment", "due" and similar).
-- **Interval.** Each record counts by its shortest matching interval; the record that keeps the person covered longest wins. A once-only test never falls due again.
+- **Interval.** Each record counts by its shortest matching interval; the record that keeps the person covered longest wins. A once-only test, or one whose statement sets no interval, never falls due again.
 - **History exclusions.** A hysterectomy (not supracervical) for cervical screening, or a bilateral mastectomy for breast screening, turns the item into "discuss": GA does not decide that the screening no longer applies.
 - **Statuses.** Outside the age range or the wrong sex: "not for you". Sex-specific topic and no male/female sex in the record: "discuss". No qualifying record: "due". Due date passed: "overdue". Due within 90 days: "due soon". Otherwise "done".
 - **Grade C** (PSA) is always "discuss", worded "worth discussing with your doctor".
@@ -216,6 +223,11 @@ Code: `src/maintenance.ts`. Epic health maintenance from an Epic EHI export is t
 | HIV screening | 2019-06-11 | <https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/human-immunodeficiency-virus-hiv-infection-screening> |
 | Prediabetes and type 2 diabetes screening | 2021-08-24 | <https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/screening-for-prediabetes-and-type-2-diabetes> |
 | Hypertension screening | 2021-04-27 | <https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/hypertension-in-adults-screening> |
+| Depression and suicide risk screening | 2023-06-20 | <https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/screening-depression-suicide-risk-adults> |
+| Anxiety disorders screening | 2023-06-20 | <https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/anxiety-adults-screening> |
+| Unhealthy alcohol use screening | 2018-11-13 | <https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/unhealthy-alcohol-use-in-adolescents-and-adults-screening-and-behavioral-counseling-interventions> |
+| Tobacco smoking cessation interventions | 2021-01-19 | <https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/tobacco-use-in-adults-and-pregnant-women-counseling-and-interventions> |
+| Osteoporosis screening | 2025-01-14 | <https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/osteoporosis-screening> |
 
 ## Monitoring: conditions and medicines on the record
 

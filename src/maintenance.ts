@@ -186,6 +186,8 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
     || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
 }
 
+// Observation categories that can be screening evidence: labs, vitals, questionnaires (PHQ, AUDIT-C), smoking status, imaging (DXA).
+const EVIDENCE_CATEGORIES = new Set(['laboratory', 'vital-signs', 'survey', 'social-history', 'imaging']);
 const NOTE = "Guideline items cite their source. The doctor's plan is shown as of its date. Not medical advice: input for a conversation with your clinician.";
 
 export async function healthMaintenance(client: MedplumClient, patientId: string, asOf = new Date().toLocaleDateString('en-CA'), months?: number) {
@@ -220,7 +222,7 @@ export async function healthMaintenance(client: MedplumClient, patientId: string
     const planIds = new Set(hm.map((o) => o.id));
     const evidence = fold(2);
     const page = (os: Observation[]) => {
-      evidence(os.filter((o) => !planIds.has(o.id) && (!o.category?.length || o.category.some((c) => c.coding?.some((k) => k.code === 'laboratory' || k.code === 'vital-signs')))));
+      evidence(os.filter((o) => !planIds.has(o.id) && (!o.category?.length || o.category.some((c) => c.coding?.some((k) => EVIDENCE_CATEGORIES.has(k.code ?? ''))))));
       for (const o of os) { const e = immunityOf(o, schedule); if (e) immunity.push(e); }
     };
     return eachObservation(client, patientId, page);
