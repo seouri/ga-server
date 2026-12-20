@@ -83,9 +83,11 @@ export function newestReminders(reminders: Basic[]): Map<string, Basic> {
 // A finished report or procedure: it can complete a follow-up an agent recorded (an order's report is not finished).
 export type Performed = { name: string; date: string; id: string };
 export function performedOf(r: Resource): Performed | undefined {
-  const done = r.resourceType === 'Procedure' ? r.status === 'completed' : r.resourceType === 'DiagnosticReport' && ['final', 'amended', 'corrected', 'appended'].includes(r.status);
-  const date = r.resourceType === 'Procedure' ? r.performedDateTime ?? r.performedPeriod?.start : r.resourceType === 'DiagnosticReport' ? r.effectiveDateTime ?? r.effectivePeriod?.start : undefined;
-  const name = r.resourceType === 'Procedure' || r.resourceType === 'DiagnosticReport' ? r.code?.text ?? r.code?.coding?.[0]?.display : undefined;
+  if (r.resourceType !== 'Procedure' && r.resourceType !== 'DiagnosticReport') return undefined;
+  const p = r.resourceType === 'Procedure';
+  const done = p ? r.status === 'completed' : ['final', 'amended', 'corrected', 'appended'].includes(r.status);
+  const date = p ? r.performedDateTime ?? r.performedPeriod?.start : r.effectiveDateTime ?? r.effectivePeriod?.start;
+  const name = r.code?.text ?? r.code?.coding?.[0]?.display;
   return done && date && name && r.id ? { name, date: date.slice(0, 10), id: `${r.resourceType}/${r.id}` } : undefined;
 }
 
@@ -114,11 +116,12 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
   // Several plans for one topic: the earliest is kept; an Epic "Overdue" without a date counts as earliest, so a dated plan never hides it.
   // An undated "Due" ranks as today, after an undated Overdue and before any later date.
   const when = (x: Plan) => x.due ?? (x.status?.toLowerCase() === 'overdue' ? '0000-00-00' : /^due/i.test(x.status ?? '') ? day : undefined);
-  // A follow-up an agent recorded is one-off ("repeat the lipid profile in 6 weeks"): a finished record of that name dated on or after it
-  // completes it, and another plan for the topic (Epic's yearly one) drives the item instead.
+  // A follow-up an agent recorded is one-off ("repeat the lipid profile in 6 weeks"): a finished record of exactly that name, dated from
+  // the day it was recorded to asOf, completes it, and another plan for the topic (Epic's yearly one) drives the item instead.
+  // Exact, not contained: a knee MRI must not complete a brain "MRI" follow-up.
   const doneBy = new Map<Plan, Performed>();
   for (const plan of agent) {
-    const r = performed.filter((x) => x.date >= plan.asOf && hasWord(x.name, plan.topic ?? '')).sort((a, b) => a.date.localeCompare(b.date)).pop();
+    const r = performed.filter((x) => x.date >= plan.asOf && x.date <= day && words(x.name) === words(plan.topic ?? '')).sort((a, b) => a.date.localeCompare(b.date)).pop();
     if (r) doneBy.set(plan, r);
   }
   const rank = (x: Plan) => doneBy.has(x) ? undefined : when(x);

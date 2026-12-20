@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Basic, Observation } from '@medplum/fhirtypes';
 import type { MedplumClient } from '@medplum/core';
-import { byTheWay, healthMaintenance, combine, epicPlans, REMINDER, upcoming, vaccineItems } from '../src/maintenance.ts';
+import { byTheWay, healthMaintenance, combine, epicPlans, performedOf, REMINDER, upcoming, vaccineItems } from '../src/maintenance.ts';
 import type { Item } from '../src/maintenance.ts';
 import { loadRules } from '../src/screenings.ts';
 import type { GuidelineItem, Rules, Status } from '../src/screenings.ts';
@@ -334,4 +334,14 @@ test("once a recorded follow-up is done, Epic's plan for the same topic drives t
   const [i] = combine([], [], plans, [fu], rules, '2027-11-10', [{ name: 'LIPID PROFILE', date: '2026-12-14', id: 'DiagnosticReport/r' }]);
   expect(i).toMatchObject({ status: 'overdue', dueDate: '2027-11-03', doctorsPlan: { from: 'epic' } });
   expect(i.nextMention).toBeUndefined();
+});
+
+test('a recorded follow-up: a finished procedure completes it; a later record does not count as of an earlier day; a report of a broader name does not', () => {
+  const fu = (topic: string) => rem('followup', topic, '2026-11-07', [{ url: 'urn:ga-server:ext:due', valueDate: '2026-12-15' }]);
+  const at = (topic: string, records: object[], asOf = '2026-12-20') => combine([], [], [], [fu(topic)], rules, asOf, records.map((r) => performedOf(r as never)!).filter(Boolean))[0];
+  const proc = { resourceType: 'Procedure', id: 'p1', status: 'completed', code: { text: 'Colonoscopy' }, performedDateTime: '2026-12-01' };
+  expect(at('COLONOSCOPY', [proc])).toMatchObject({ status: 'done', evidence: [{ id: 'Procedure/p1' }] });
+  expect(at('COLONOSCOPY', [{ ...proc, status: 'not-done' }])?.status).toBe('overdue');
+  expect(at('COLONOSCOPY', [proc], '2026-11-30')?.status).not.toBe('done'); // the procedure is after that day
+  expect(at('MRI', [{ ...proc, code: { text: 'MRI KNEE' } }])?.status).toBe('overdue');
 });
