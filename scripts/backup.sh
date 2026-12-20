@@ -23,11 +23,10 @@ sqlite_files() {
     db.exec("pragma busy_timeout=5000");
     db.prepare("VACUUM INTO ?").run(process.argv[2]);
     db.close();' "$GA/store/ga.db" "$1/ga.db" &&
-  # after the snapshot: a binary file is in place before its row is written, so every row in the copy has its file. A file being
-  # written is a .<uuid>.tmp the store renames when done: no row names it, and one vanishing under tar would fail the run.
-  # shortcut: a Binary deleted while tar runs still fails the run (retried in 24 hours); rare: only a failed upload or transaction deletes one
-  mkdir -p "$GA/store/binary" && tar czf "$1/ga-binary.tgz" --exclude='./.*.tmp' -C "$GA/store/binary" . &&
-  tar czf "$1/dot-ga.tgz" --exclude=./store/ga.db --exclude='./store/ga.db-*' --exclude=./store/binary -C "$GA" .
+  # after the snapshot: a binary file is in place before its row is written, so every row in the copy has its file.
+  # A .tmp file is a write still under way (the store's .<uuid>.tmp, GA's <file>.<pid>.<hex>.tmp): no record needs it.
+  mkdir -p "$GA/store/binary" && tar czf "$1/ga-binary.tgz" --exclude='*.tmp' -C "$GA/store/binary" . &&
+  tar czf "$1/dot-ga.tgz" --exclude=./store/ga.db --exclude='./store/ga.db-*' --exclude=./store/binary --exclude='*.tmp' -C "$GA" .
 }
 
 medplum_files() {
@@ -38,20 +37,23 @@ medplum_files() {
 }
 
 backup() {
-  local store final tmp
+  local store final tmp try
   store=$(installed_store)
   # before touching $B: the other service's run must keep its temp dir
   if [ "${BACKUP_STORE:-$store}" != "$store" ]; then echo "skip: this install is on the $store store"; return 0; fi
   if [ "$store" = sqlite ] && [ ! -f "$GA/store/ga.db" ]; then echo "skip: no $GA/store/ga.db yet"; return 0; fi
   final=$B/$P$(date +%Y-%m-%d_%H%M) tmp=$B/.tmp-$P$store
-  # a run killed midway leaves only a .tmp-* dir, which never counts toward the 7
-  rm -rf "$tmp"
   [ ! -e "$final" ] || { echo "$final exists" >&2; return 1; }
-  mkdir "$tmp" || return 1
-  if ! { "${store}_files" "$tmp" && mv "$tmp" "$final"; }; then
+  # GA keeps running: a file another process renames or removes while tar reads it fails that try (tar exits 1), so try 3 times.
+  # A run killed midway leaves only a .tmp-* dir, which never counts toward the 7.
+  for try in 1 2 3; do
     rm -rf "$tmp"
-    return 1
-  fi
+    mkdir "$tmp" || return 1
+    if "${store}_files" "$tmp" && mv "$tmp" "$final"; then break; fi
+    rm -rf "$tmp"
+    [ "$try" -lt 3 ] || return 1
+    echo "backup try $try failed; trying again" >&2
+  done
   # shortcut: only this install's dirs named like a backup are ever pruned; newest first by name, all past the 7th removed
   ls -d "$B/$P"????-??-??_???? | sort -r | tail -n +8 | xargs -r rm -rf
   echo "backup ok: $final ($(ls -d "$B/$P"????-??-??_???? | wc -l | tr -d ' ') kept)"

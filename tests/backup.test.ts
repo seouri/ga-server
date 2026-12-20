@@ -37,6 +37,7 @@ test('SQLite store: online snapshot during writes passes integrity_check; binari
   await new Promise((r) => setTimeout(r, 300));
   // a Binary mid-write: its temp file is renamed (or removed) under tar, which fails the run; a temp is never a row's file
   writeFileSync(join(ga, 'store', 'binary', '.in-flight.tmp'), 'partial');
+  mkdirSync(join(ga, 'smart')); writeFileSync(join(ga, 'smart', 'state.json.42.ab12cd34.tmp'), 'partial'); // another process's atomic write
   try {
     const out = run({});
     expect(out).toMatch(/backup ok/);
@@ -58,7 +59,7 @@ test('SQLite store: online snapshot during writes passes integrity_check; binari
   expect(files).not.toContain('.tmp');
   const dotGa = execFileSync('tar', ['tzf', join(b, 'dot-ga.tgz')], { encoding: 'utf8' });
   expect(dotGa).toContain('config.json');
-  expect(dotGa).not.toMatch(/ga\.db|binary/);
+  expect(dotGa).not.toMatch(/ga\.db|binary|\.tmp/);
 });
 
 test('Medplum store: pg_dump, Medplum\'s files and .ga archived; a dry run\'s store (ga.db, Binary copies) left out', () => {
@@ -120,4 +121,26 @@ test('two installs sharing one backup directory: each writes, prunes and stages 
   expect(ls().filter((n) => n.startsWith('ga-second_'))).toHaveLength(7);
   expect(ls()).toContain('.tmp-ga-second_medplum');
   expect(ls()).not.toContain('.tmp-medplum');
+});
+
+test('a file vanishing under tar (another process renamed or removed it) fails one try, not the run', () => {
+  const ga = join(dir, 'ga'), bin = join(dir, 'fake-bin'), files = join(dir, 'medplum-binary');
+  for (const d of [ga, join(dir, 'backups'), bin, files]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(ga, 'config.json'), JSON.stringify({ patientId: 'p' }));
+  writeFileSync(join(bin, 'pg_dump'), '#!/bin/sh\necho dump\n', { mode: 0o755 });
+  // the first tar call fails as tar does when a listed file is gone; later calls are the real tar
+  const realTar = execFileSync('sh', ['-c', 'command -v tar'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(bin, 'tar'), `#!/bin/sh\nif [ ! -e "${join(dir, 'failed-once')}" ]; then : > "${join(dir, 'failed-once')}"; echo 'tar: ./x.tmp: No such file or directory' >&2; exit 1; fi\nexec ${realTar} "$@"\n`, { mode: 0o755 });
+  expect(run({ BACKUP_STORE: 'medplum', PATH: `${bin}:${process.env.PATH}`, MEDPLUM_BINARY_DIR: files })).toMatch(/backup ok/);
+  const [name] = readdirSync(join(dir, 'backups'));
+  expect(readdirSync(join(dir, 'backups', name)).sort()).toEqual(['dot-ga.tgz', 'ga-binary.tgz', 'ga-postgres.dump']);
+});
+
+test('a store that keeps failing still fails the run after its tries, keeping no partial backup', () => {
+  const ga = join(dir, 'ga'), bin = join(dir, 'fake-bin');
+  for (const d of [ga, join(dir, 'backups'), bin]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(ga, 'config.json'), JSON.stringify({ patientId: 'p' }));
+  writeFileSync(join(bin, 'pg_dump'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  expect(() => run({ BACKUP_STORE: 'medplum', PATH: `${bin}:${process.env.PATH}` })).toThrow();
+  expect(readdirSync(join(dir, 'backups'))).toEqual([]);
 });
