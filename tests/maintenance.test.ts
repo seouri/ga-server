@@ -376,3 +376,22 @@ test('questionnaire and social-history results count as screening evidence', asy
   } as unknown as MedplumClient, 'p', '2026-12-20');
   expect(r.items.find((i) => i.topic === 'alcohol')).toMatchObject({ status: 'done', evidence: [{ date: '2026-11-03', by: 'alcohol questionnaire (AUDIT-C or AUDIT)' }] });
 });
+
+test('medications are read in pages small enough to hold their included Medications', async () => {
+  const r = await healthMaintenance({
+    readResource: async () => ({ resourceType: 'Patient', birthDate: '1976-01-01', gender: 'male' }),
+    // as Medplum and GA's store do: a page of more than 1000 entries, includes counted, is refused
+    searchResourcePages: async function* (type: string, q: Record<string, string>) {
+      if (q._include && Number(q._count) > 500) throw new Error('page too large');
+      yield type === 'MedicationRequest' ? [onStatin] : [];
+    },
+  } as unknown as MedplumClient, 'p', '2026-12-20');
+  expect(r.items.find((i) => i.topic === 'statin-lipids')).toBeDefined();
+});
+
+test("a recorded follow-up joined to a vaccine stays the doctor's plan: a dose on file is not that follow-up done", () => {
+  const fu = rem('followup', 'ZOSTER', '2026-11-03', [{ url: 'urn:ga-server:ext:due', valueDate: '2027-01-03' }]);
+  const zoster: Item = { topic: 'zoster', name: 'Zoster vaccine', kind: 'vaccine', status: 'due', importance: 'medium', dueDate: '2027-03-03', evidence: [{ date: '2026-11-03', by: 'zoster' }] };
+  const [i] = combine([], [zoster], [], [fu], rules, '2026-11-10');
+  expect(i).toMatchObject({ dueDate: '2027-01-03', doctorsPlan: { from: 'agent' } });
+});

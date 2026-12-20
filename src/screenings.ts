@@ -82,7 +82,8 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
   const history = new Map<string, { dated?: Hit; any?: Hit }[]>(rules.topics.map((t) => [t.id, (t.history ?? []).map(() => ({}))]));
   const first = (a: Hit | undefined, b: Hit) => (!a || b.order < a.order ? b : a);
   let current = input.current ?? [], listed = input.listed ?? current;
-  const parts = new Map<string, Map<string, Set<number>>>(); // per allOf method (topic#index): which of its parts each day has
+  // per allOf method (topic#index), per day: which of its parts the day has, and its first matching record (shown as the evidence)
+  const parts = new Map<string, Map<string, { js: Set<number>; ref: Pick<Hit, 'source' | 'id'> }>>();
   // Clinic records only: Apple Health readings never count (controller ruling); nothing after asOf.
   // A date before birth is a placeholder: never shown, and the record is no screening evidence (history still counts).
   const add = (rec: Resource, order: number) => {
@@ -103,8 +104,9 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
       if (!f.date) continue;
       t.doneBy.forEach((d, i) => d.allOf?.forEach((m, j) => {
         if (!matches(m, f)) return;
-        const days = parts.get(`${t.id}#${i}`) ?? new Map<string, Set<number>>();
-        parts.set(`${t.id}#${i}`, days.set(f.date, (days.get(f.date) ?? new Set()).add(j)));
+        const days = parts.get(`${t.id}#${i}`) ?? new Map();
+        const d = days.get(f.date) ?? { js: new Set(), ref: { ...(r.meta?.source && { source: basename(r.meta.source) }), ...(r.id && { id: `${r.resourceType}/${r.id}` }) } };
+        parts.set(`${t.id}#${i}`, days.set(f.date, (d.js.add(j), d)));
       }));
       const hits = t.doneBy.filter((d) => matches(d, f) && !(d.minAge && ageOn(input.birthDate, f.date) < d.minAge));
       if (!hits.length) continue;
@@ -131,8 +133,8 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
       .map((f) => f.date).filter(Boolean).sort()[0];
     // A day holding every part of an allOf method (AST, ALT and platelets for FIB-4) counts as one record of it.
     t.doneBy.forEach((d, i) => {
-      const date = [...parts.get(`${t.id}#${i}`) ?? []].filter(([, js]) => js.size === d.allOf!.length).map(([k]) => k).sort().pop();
-      if (date) keep(t.id, { date, by: d.name, years: d.years, order: -1 });
+      const [date, p] = [...parts.get(`${t.id}#${i}`) ?? []].filter(([, x]) => x.js.size === d.allOf!.length).sort(([a], [b]) => a.localeCompare(b)).pop() ?? [];
+      if (date) keep(t.id, { date, by: d.name, years: d.years, order: -1, ...p!.ref });
     });
     const who = t.sex === 'female' ? 'women' : 'men';
     if (t.sex && !input.sex) return out('discuss', `The guideline is for ${who}; whether it applies to you is worth discussing with your doctor.`);

@@ -140,8 +140,8 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
     const r = item.kind === 'follow-up' ? doneBy.get(plan) : undefined;
     if (r && !item.evidence.some((e) => e.id === r.id)) item.evidence.push({ date: r.date, by: r.name, id: r.id });
     // Joined to a screening or monitoring item: that rule reads the records itself, and its evidence dated from the day the
-    // follow-up was recorded to asOf completes the follow-up.
-    const e = !r && plan.from === 'agent' && item.kind !== 'follow-up' ? item.evidence.find((x) => x.date >= plan.asOf && x.date <= day) : undefined;
+    // follow-up was recorded to asOf completes the follow-up. Not a vaccine: a dose on file is not the next dose a clinician planned.
+    const e = !r && plan.from === 'agent' && (item.kind === 'screening' || item.kind === 'monitoring') ? item.evidence.find((x) => x.date >= plan.asOf && x.date <= day) : undefined;
     if (e) doneBy.set(plan, { name: e.by, date: e.date, id: e.id ?? '' });
     else if (!r) doneBy.delete(plan);
     if (!item.doctorsPlan || (rank(plan) && (!rank(item.doctorsPlan) || rank(plan)! < rank(item.doctorsPlan)!))) item.doctorsPlan = plan;
@@ -209,7 +209,7 @@ export async function healthMaintenance(client: MedplumClient, patientId: string
   const listed: Resource[] = [];
   const keep = (page: Resource[]) => listed.push(...page.filter((r) => r.resourceType === 'Medication'
     || (r.resourceType === 'Condition' ? r.category?.some((c) => c.coding?.some((x) => x.code === 'problem-list-item')) : true)));
-  const meds = (type: 'MedicationStatement' | 'MedicationRequest') => eachPage(client, type, { subject: ref, _include: `${type}:medication` }, keep);
+  const meds = (type: 'MedicationStatement' | 'MedicationRequest') => eachPage(client, type, { subject: ref, _include: `${type}:medication`, _count: '500' }, keep); // includes count toward a page's 1000
   // shortcut: the newest Epic import as stored on the Patient (no scan of the record for installs that predate it); the list tools seed it.
   const newest = Date.parse(p.extension?.find((e) => e.url === NEWEST_IMPORT)?.valueDateTime ?? '');
   const ctxP = searchAll(client, 'Endpoint', { identifier: `${SOURCE_ID}|` })

@@ -223,7 +223,8 @@ test('on a statin: a lipid panel within 12 weeks of the start, then yearly', () 
 
 test('with fatty liver: FIB-4 labs count only when AST, ALT and platelets share a day', () => {
   const day = (d: string) => [lab('AST', d), lab('ALT (SGPT)', d), lab('Platelet count', d)];
-  expect(mon(day('2026-11-03'), [liver], 'fatty-liver-fib4', '2026-12-20')).toMatchObject({ status: 'done', dueDate: '2028-11-03', last: { date: '2026-11-03' } });
+  // the day's proof names one of its records, so the person can open it
+  expect(mon(day('2026-11-03'), [liver], 'fatty-liver-fib4', '2026-12-20')).toMatchObject({ status: 'done', dueDate: '2028-11-03', last: { date: '2026-11-03', id: 'Observation/AST-2026-11-03' } });
   expect(mon([...day('2026-11-03'), ...day('2024-01-05')], [liver], 'fatty-liver-fib4', '2026-12-20').dueDate).toBe('2028-11-03');
   expect(mon([lab('AST', '2026-11-03'), lab('ALT', '2026-11-03'), lab('Platelet count', '2026-11-04')], [liver], 'fatty-liver-fib4', '2026-12-20').status).toBe('due');
   expect(mon([lab('AST', '2026-11-03'), lab('ALT', '2026-11-03'), lab('Mean platelet volume', '2026-11-03')], [liver], 'fatty-liver-fib4', '2026-12-20').status).toBe('due');
