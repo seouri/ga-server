@@ -150,9 +150,9 @@ try {
     throw new GaError('usage: ga setup [fhir-base-url] | ga migrate [--delete-old] [--accept] | ga migrate-store [--file <path>] [--yes] [--services-stopped] | ga concepts [--suggested|--agent [--since YYYY-MM-DD]|apply] | ga import <path> [--tz <IANA zone>] | ga whats-new [--since YYYY-MM-DD] | ga maintenance [--as-of YYYY-MM-DD] | ga duplicates merge [--yes] | ga merge <Type/id> <Type/id> [--yes] | ga merge --log | ga restore <backup file> | ga perf [--days N] | ga ui [--port N] | ga mcp | ga keys | ga connect <fhir-base-url> | ga sync | ga status | ga disconnect <source> | ga operator show|use|update|check | ga share … | ga calendar [revoke] | ga notify setup|test|status|off | ga gateway serve | ga passkey link | ga apps [disconnect <clientId>] | ga shares | ga revoke <id>');
   }
 } catch (e) {
+  await (await import('./perf.ts')).flushPerf(); // a failed command's log line (a failed import), before the exit or the crash
   if (e instanceof GaError) {
     console.error(e.message);
-    await (await import('./perf.ts')).flushPerf(); // a failed import's log line
     process.exit(1);
   }
   throw e;
