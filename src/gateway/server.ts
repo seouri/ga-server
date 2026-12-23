@@ -491,6 +491,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
     if (!provider) return send(res, 404, renderInactive());
 
     // Never trust forwarded headers from outside: issuer, redirects and Secure cookies always use the public URL.
+    // Every route that reaches the provider (koa) stays below this line: koa trusts a Host with URL delimiters (GHSA-hmmp-q352-cg4j).
     const p = new URL(pub!);
     req.headers.host = p.host;
     req.headers['x-forwarded-proto'] = p.protocol.slice(0, -1);
