@@ -134,3 +134,16 @@ test('fhir_search logs the resource type only: its parameter names come from the
   expect(Object.keys(lines()[0].reqs)).toEqual(['GET MedicationStatement']);
   expect(readFileSync(f, 'utf8')).not.toContain('metformin');
 });
+
+test('a path word that is not a stored resource type or a known path part is not logged', async () => {
+  vi.stubGlobal('fetch', async () => new Response('{}'));
+  const base = 'http://127.0.0.1:8120/fhir/R4/';
+  await timed('x', 'a', async () => {
+    for (const p of ['Metformin', 'HivPositive/abc', 'DocumentReference/_metformin', 'Observation/_search', 'Observation/abc/_history/2', 'auth/login'])
+      await countingFetch(base + p.replace(/^auth/, '../../auth'));
+    return { content: [] };
+  });
+  await settle();
+  expect(Object.keys(lines()[0].reqs).sort()).toEqual(['GET Observation/_search', 'GET Observation/{id}/_history/{id}', 'GET auth/{id}', 'GET {id}', 'GET {id}/{id}', 'GET DocumentReference/{id}'].sort());
+  expect(readFileSync(f, 'utf8')).not.toMatch(/etformin|Hiv/);
+});

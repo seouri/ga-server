@@ -13,6 +13,9 @@ const DAY = 86_400_000;
 type Calls = { n: number; reqs: Record<string, [number, number]>; names: boolean };
 const calls = new AsyncLocalStorage<Calls>();
 const pruned = new Map<string, number>();
+// Path words kept in a pattern; anything else (an id, or a word an agent put in a type or id) is {id}. Types: loaded by timed().
+let types = new Set<string>();
+const ROOTS = new Set(['storage', 'auth', 'oauth2', 'healthz']), PARTS = new Set(['_history', '_search']);
 const file = () => join(dirname(defaultConfigPath()), 'perf.jsonl');
 
 // A request's shape: method, resource type and parameter names. Ids, values and other path parts (file names) never.
@@ -20,7 +23,7 @@ function pattern(input: string | URL | Request, names: boolean, method = input i
   const u = new URL(input instanceof Request ? input.url : String(input));
   const seg = u.pathname.split('/').filter(Boolean);
   if (seg[0] === 'fhir' && seg[1] === 'R4') seg.splice(0, 2);
-  const path = seg.map((x, i) => (i === 0 && /^([A-Z][A-Za-z]+|[a-z][a-z0-9-]*)$/.test(x)) || /^[$_][A-Za-z-]+$/.test(x) ? x : '{id}').join('/') || '/';
+  const path = seg.map((x, i) => (i === 0 ? types.has(x) || ROOTS.has(x) : PARTS.has(x)) ? x : '{id}').join('/') || '/';
   // A name an agent made up could be its argument text: only FHIR-shaped names (code, _count, code:text, subject.name) are kept.
   const q = !names ? '' : [...new Set([...u.searchParams.keys()].map((k) => (k.length <= 64 && /^[a-z_][a-z0-9_-]*([:.][A-Za-z0-9_-]+)*$/.test(k) ? k : '{param}')))].sort().join(',');
   return `${method.toUpperCase()} ${path}${q ? `?${q}` : ''}`;
@@ -58,6 +61,8 @@ export function record(l: Omit<Line, 't'>): void {
 export async function timed<R extends { isError?: boolean; content?: { type: string; text?: string }[] }>(tool: string, app: string, run: () => Promise<R>): Promise<R> {
   const s: Calls = { n: 0, reqs: {}, names: tool !== 'fhir_search' }, t0 = performance.now();
   let ok = false, bytes = 0;
+  // Loaded here, not at import: CLI commands load perf.ts too, and the list loads the store package (about 80 ms).
+  if (!types.size) types = new Set((await import('./store-types.ts').catch(() => ({ GA_STORE_TYPES: [] }))).GA_STORE_TYPES);
   try {
     const r = await calls.run(s, run);
     ok = !r.isError;
