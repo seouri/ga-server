@@ -195,6 +195,18 @@ test('the provider sees the public host whatever the request says', async () => 
   expect(m.registration_endpoint).toBe(`${PUBLIC}/reg`);
 });
 
+// koa (under oidc-provider) trusts a Host carrying URL delimiters (GHSA-hmmp-q352-cg4j, no fixed version): the gateway replaces Host.
+test('a forged Host header never reaches the provider', async () => {
+  await start();
+  for (const host of ['evil.example', 'evil.example/x', 'evil.example\\@ga.example', 'evil.example?.ga.example']) {
+    const body = await new Promise<string>((ok, no) => http.get(`${base}/.well-known/oauth-authorization-server`, { headers: { host } }, (res) => {
+      let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => ok(b));
+    }).on('error', no));
+    expect(body).not.toContain('evil');
+    expect(JSON.parse(body).issuer).toBe(PUBLIC);
+  }
+});
+
 test('/callback: unknown or expired state 404, other failures generic, success page', async () => {
   await start();
   for (const s of ['nope', 'old']) {
