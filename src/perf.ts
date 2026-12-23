@@ -1,8 +1,10 @@
 // Per-call performance log: .ga/perf.jsonl, one line per tool call or texted reply. Never arguments, results or record content.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defaultConfigPath } from './config.ts';
 import { writeAtomic } from './smart/store.ts';
 
@@ -121,4 +123,19 @@ export function perfSummary(days = 7, path = file()): string {
   const t = by.get('text reply');
   if (t) out.push(...(out.length ? [''] : []), `text replies: ${t.length}, median total ${q(t.map((l) => l.ms), 0.5)} ms, llm ${q(t.map((l) => l.llmMs ?? 0), 0.5)} ms, tools ${q(t.map((l) => l.toolMs ?? 0), 0.5)} ms`);
   return out.join('\n');
+}
+
+// `ga perf --share`: the summary as a GitHub issue the person reviews and submits; nothing is sent from here.
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const NEW_ISSUE = 'https://github.com/seouri/ga-server/issues/new?title=Performance+report';
+const version = (pkg: string) => { try { return JSON.parse(readFileSync(join(ROOT, pkg, 'package.json'), 'utf8')).version as string; } catch { return '?'; } };
+export function perfReport(days = 7, path = file()): { body: string; url?: string } {
+  const summary = perfSummary(days, path);
+  let ga = `${version('.')}`;
+  try { ga += ` (${execFileSync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()})`; } catch {}
+  const body = [`GA ${ga}, gannet ${version('node_modules/gannet')}, node ${process.version}, ${process.platform}-${process.arch}; last ${days} days.`,
+    '', '```text', summary, '```', '', 'Tool names, request shapes and timings only: no arguments, ids, values, file names or record content.'].join('\n');
+  if (summary.startsWith('no calls logged')) return { body };
+  const url = `${NEW_ISSUE}&body=${encodeURIComponent(body)}`;
+  return { body, url: url.length <= 8000 ? url : NEW_ISSUE }; // GitHub refuses longer links: paste the body instead
 }

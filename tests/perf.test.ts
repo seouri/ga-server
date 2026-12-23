@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { MedplumClient } from '@medplum/core';
 import { buildMcpServer } from '../src/mcp.ts';
-import { countingFetch, flushPerf, perfSummary, record, timed } from '../src/perf.ts';
+import { countingFetch, flushPerf, perfReport, perfSummary, record, timed } from '../src/perf.ts';
 
 let dir: string, f: string;
 const old = process.env.GA_CONFIG;
@@ -189,4 +189,27 @@ test('perfTypes sets the resource types without loading the store package (an im
   await flushPerf();
   expect(Object.keys(lines()[0].reqs)).toEqual(['GET Zzz/{id}']);
   perfTypes([]); // the next timed() loads the real list again
+});
+
+test('perfReport: the summary, GA and environment versions, and a link that opens it as a GitHub issue; never the app name', () => {
+  const now = new Date().toISOString();
+  writeFileSync(f, `${JSON.stringify({ t: now, tool: 'lab_results', app: 'SECRET-APP-NAME', ms: 120, ok: true, requests: 2, reqs: { 'GET Observation?code,patient': [2, 90] } })}\n`);
+  const r = perfReport(7, f);
+  expect(r.body).toContain(perfSummary(7, f));
+  expect(r.body).toMatch(/node v\d+/);
+  expect(r.body).toContain('gannet ');
+  expect(r.body).not.toContain('SECRET-APP-NAME');
+  const u = new URL(r.url!);
+  expect(u.origin + u.pathname).toBe('https://github.com/seouri/ga-server/issues/new');
+  expect(u.searchParams.get('body')).toBe(r.body);
+  expect(u.searchParams.get('title')).toBe('Performance report');
+});
+
+test('perfReport: a report too long for a link gives the plain new-issue link; an empty log gives none', () => {
+  const now = new Date().toISOString();
+  writeFileSync(f, Array.from({ length: 400 }, (_, i) => JSON.stringify({ t: now, tool: `import tool${i}`, app: 'ga', ms: i, ok: true, requests: 1, reqs: { [`GET Observation?p${i}`]: [1, i] } })).join('\n'));
+  const r = perfReport(7, f);
+  expect(r.url).toBe('https://github.com/seouri/ga-server/issues/new?title=Performance+report');
+  writeFileSync(f, '');
+  expect(perfReport(7, f).url).toBeUndefined();
 });

@@ -101,8 +101,15 @@ try {
       if (storeKind(cfg) !== 'sqlite') throw new GaError("ga restore works only with GA's own store (SQLite): run ga migrate-store first");
       return { client: await getClient(cfg), patientId: cfg.patientId };
     }, console.log);
-  } else if (process.argv[2] === 'perf' && (process.argv.length === 3 || (process.argv[3] === '--days' && /^[1-9]\d*$/.test(process.argv[4] ?? '') && process.argv.length === 5))) {
-    console.log((await import('./perf.ts')).perfSummary(process.argv[4] ? Number(process.argv[4]) : 7));
+  } else if (process.argv[2] === 'perf' && /^( --days [1-9]\d*| --share)*$/.test(process.argv.slice(3).map((a) => ` ${a}`).join(''))) {
+    const perf = await import('./perf.ts'), d = process.argv.indexOf('--days'), days = d > 0 ? Number(process.argv[d + 1]) : 7;
+    if (!process.argv.includes('--share')) console.log(perf.perfSummary(days));
+    else {
+      const r = perf.perfReport(days);
+      console.log(r.body);
+      if (!r.url) console.log('\nNothing to share yet.');
+      else console.log(`\nThis is everything the report holds. To send it to GA's maintainers, open this link, check it, and press "Create":\n${r.url}${r.url.includes('&body=') ? '' : '\n(The report is too long for the link: paste it from above.)'}`);
+    }
   } else if (process.argv[2] === 'mcp') {
     await runMcp(loadConfig());
     // keep running: stdio transport holds the process open
@@ -147,7 +154,7 @@ try {
   } else if (process.argv[2] === 'ui' && /^( --port \d{2,5})?$/.test(process.argv.slice(3).map((a) => ` ${a}`).join(''))) {
     await (await import('./ui/server.ts')).serveUi(process.argv[4] ? Number(process.argv[4]) : undefined); // keeps running: the page is served until Ctrl-C
   } else if (!(await smartCommand(process.argv.slice(2))) && !(await shareCommand(process.argv.slice(2)))) {
-    throw new GaError('usage: ga setup [fhir-base-url] | ga migrate [--delete-old] [--accept] | ga migrate-store [--file <path>] [--yes] [--services-stopped] | ga concepts [--suggested|--agent [--since YYYY-MM-DD]|apply] | ga import <path> [--tz <IANA zone>] | ga whats-new [--since YYYY-MM-DD] | ga maintenance [--as-of YYYY-MM-DD] | ga duplicates merge [--yes] | ga merge <Type/id> <Type/id> [--yes] | ga merge --log | ga restore <backup file> | ga perf [--days N] | ga ui [--port N] | ga mcp | ga keys | ga connect <fhir-base-url> | ga sync | ga status | ga disconnect <source> | ga operator show|use|update|check | ga share … | ga calendar [revoke] | ga notify setup|test|status|off | ga gateway serve | ga passkey link | ga apps [disconnect <clientId>] | ga shares | ga revoke <id>');
+    throw new GaError('usage: ga setup [fhir-base-url] | ga migrate [--delete-old] [--accept] | ga migrate-store [--file <path>] [--yes] [--services-stopped] | ga concepts [--suggested|--agent [--since YYYY-MM-DD]|apply] | ga import <path> [--tz <IANA zone>] | ga whats-new [--since YYYY-MM-DD] | ga maintenance [--as-of YYYY-MM-DD] | ga duplicates merge [--yes] | ga merge <Type/id> <Type/id> [--yes] | ga merge --log | ga restore <backup file> | ga perf [--days N] [--share] | ga ui [--port N] | ga mcp | ga keys | ga connect <fhir-base-url> | ga sync | ga status | ga disconnect <source> | ga operator show|use|update|check | ga share … | ga calendar [revoke] | ga notify setup|test|status|off | ga gateway serve | ga passkey link | ga apps [disconnect <clientId>] | ga shares | ga revoke <id>');
   }
 } catch (e) {
   await (await import('./perf.ts')).flushPerf(); // a failed command's log line (a failed import), before the exit or the crash
