@@ -84,7 +84,7 @@ test('each call logs its store requests by pattern: type and parameter names, ne
   vi.stubGlobal('fetch', async () => new Response('{}'));
   const base = 'http://127.0.0.1:8120/fhir/R4/';
   await timed('health_summary', 'a', async () => {
-    await countingFetch(`${base}Observation?code=SECRET-VAL&_count=5&patient=Patient/abc`);
+    await countingFetch(`${base}Observation?code=SECRET-VAL&_count=5&patient=Patient/abc&DISTINCTIVE-ARG-9=x&code:text=y`);
     await countingFetch(`${base}Observation?patient=Patient/abc&code=OTHER`);
     await countingFetch(new URL(`${base}Patient/SECRET-ID`));
     await countingFetch(base, { method: 'post', body: '{}' });
@@ -94,9 +94,9 @@ test('each call logs its store requests by pattern: type and parameter names, ne
   await settle();
   const [l] = lines();
   expect(Object.fromEntries(Object.entries(l.reqs).map(([k, v]) => [k, (v as number[])[0]]))).toEqual({
-    'GET Observation?_count,code,patient': 1, 'GET Observation?code,patient': 1, 'GET Patient/{id}': 1, 'POST /': 1, 'GET storage/{id}/{id}': 1,
+    'GET Observation?_count,code,code:text,patient,{param}': 1, 'GET Observation?code,patient': 1, 'GET Patient/{id}': 1, 'POST /': 1, 'GET storage/{id}/{id}': 1,
   });
-  expect(readFileSync(f, 'utf8')).not.toMatch(/SECRET|abc|OTHER|Report/);
+  expect(readFileSync(f, 'utf8')).not.toMatch(/SECRET|abc|OTHER|Report|DISTINCTIVE/);
 });
 
 test('ga perf lists the store requests that took the most time', () => {
@@ -105,6 +105,7 @@ test('ga perf lists the store requests that took the most time', () => {
     { t, tool: 'health_summary', app: 'a', ms: 300, requests: 4, ok: true, reqs: { 'GET Observation?code': [3, 240], 'GET Patient/{id}': [1, 5] } },
     { t, tool: 'health_summary', app: 'a', ms: 200, requests: 4, ok: true, reqs: { 'GET Observation?code': [3, 150], 'GET Patient/{id}': [1, 5] } },
     { t, tool: 'whats_new', app: 'a', ms: 90, requests: 1, ok: true, reqs: { 'GET Basic?code': [1, 80] } },
+    { t, tool: 'health_summary', app: 'a', ms: 100, requests: 9, ok: true }, // logged before request patterns: not counted per call
   ];
   writeFileSync(f, rows.map((r) => JSON.stringify(r)).join('\n'));
   const out = perfSummary(7, f).split('\n');
@@ -113,4 +114,10 @@ test('ga perf lists the store requests that took the most time', () => {
   expect(out[i + 2]).toMatch(/^health_summary\s+GET Observation\?code\s+3\.0\s+65\s+390$/);
   expect(out[i + 3]).toMatch(/^whats_new\s+GET Basic\?code\s+1\.0\s+80\s+80$/);
   expect(out[i + 4]).toMatch(/^health_summary\s+GET Patient\/\{id\}\s+1\.0\s+5\s+10$/);
+});
+
+test('a request the log cannot read still returns its response', async () => {
+  vi.stubGlobal('fetch', async () => new Response('ok'));
+  const r = await timed('x', 'a', async () => ({ content: [{ type: 'text', text: await (await countingFetch('not a url')).text() }] }));
+  expect(r.content[0].text).toBe('ok');
 });

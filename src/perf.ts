@@ -20,7 +20,8 @@ export function pattern(input: string | URL | Request, method = input instanceof
   const seg = u.pathname.split('/').filter(Boolean);
   if (seg[0] === 'fhir' && seg[1] === 'R4') seg.splice(0, 2);
   const path = seg.map((x, i) => (i === 0 && /^([A-Z][A-Za-z]+|[a-z][a-z0-9-]*)$/.test(x)) || /^[$_][A-Za-z-]+$/.test(x) ? x : '{id}').join('/') || '/';
-  const names = [...new Set(u.searchParams.keys())].sort().join(',');
+  // A name an agent made up could be its argument text: only FHIR-shaped names (code, _count, code:text, subject.name) are kept.
+  const names = [...new Set([...u.searchParams.keys()].map((k) => (k.length <= 64 && /^[a-z_][a-z0-9_-]*([:.][A-Za-z0-9_-]+)*$/.test(k) ? k : '{param}')))].sort().join(',');
   return `${method.toUpperCase()} ${path}${names ? `?${names}` : ''}`;
 }
 
@@ -31,9 +32,11 @@ export const countingFetch: typeof fetch = async (input, init) => {
   s.n++;
   const t0 = performance.now();
   try { return await fetch(input, init); } finally {
-    const r = (s.reqs[pattern(input, init?.method)] ??= [0, 0]);
-    r[0]++;
-    r[1] += Math.round(performance.now() - t0);
+    try { // a log problem never fails the request (time to response headers)
+      const r = (s.reqs[pattern(input, init?.method)] ??= [0, 0]);
+      r[0]++;
+      r[1] += Math.round(performance.now() - t0);
+    } catch {}
   }
 };
 
@@ -60,7 +63,7 @@ export async function timed<R extends { isError?: boolean; content?: { type: str
     bytes = (r.content ?? []).reduce((n, c) => n + (c.text?.length ?? 0), 0);
     return r;
   } finally {
-    record({ tool, app, ms: Math.round(performance.now() - t0), bytes, requests: s.n, ...(s.n ? { reqs: s.reqs } : {}), ok });
+    record({ tool, app, ms: Math.round(performance.now() - t0), bytes, requests: s.n, reqs: s.reqs, ok });
   }
 }
 
@@ -88,6 +91,7 @@ export function perfSummary(days = 7, path = file()): string {
   }
   const out = table(rows);
   // Where the time goes: the 10 request patterns with the most total time, per tool (time of parallel requests overlaps).
+  // Per call counts only lines with reqs: lines logged before request patterns have none.
   const reqs = new Map<string, { tool: string; p: string; n: number; ms: number }>();
   for (const l of lines) for (const [p, [n, ms]] of Object.entries(l.reqs ?? {})) {
     const r = reqs.get(`${l.tool} ${p}`) ?? reqs.set(`${l.tool} ${p}`, { tool: l.tool, p, n: 0, ms: 0 }).get(`${l.tool} ${p}`)!;
@@ -96,7 +100,7 @@ export function perfSummary(days = 7, path = file()): string {
   }
   const top = [...reqs.values()].sort((a, b) => b.ms - a.ms).slice(0, 10);
   if (top.length) out.push('', 'slowest store requests (total time, parallel requests overlap):',
-    ...table([['tool', 'request', 'per call', 'avg ms', 'total ms'], ...top.map((r) => [r.tool, r.p, (r.n / by.get(r.tool)!.length).toFixed(1), String(Math.round(r.ms / r.n)), String(r.ms)])], 2));
+    ...table([['tool', 'request', 'per call', 'avg ms', 'total ms'], ...top.map((r) => [r.tool, r.p, (r.n / by.get(r.tool)!.filter((l) => l.reqs).length).toFixed(1), String(Math.round(r.ms / r.n)), String(r.ms)])], 2));
   const t = by.get('text reply');
   if (t) out.push(...(out.length ? [''] : []), `text replies: ${t.length}, median total ${q(t.map((l) => l.ms), 0.5)} ms, llm ${q(t.map((l) => l.llmMs ?? 0), 0.5)} ms, tools ${q(t.map((l) => l.toolMs ?? 0), 0.5)} ms`);
   return out.join('\n');
