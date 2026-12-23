@@ -75,6 +75,7 @@ function dryRunClient(client: MedplumClient): MedplumClient {
 // (tag src-smart, its identifier) with the same source date as the record's lastUpdated, and every attachment stored (inline data
 // or GA's own Binary, not a hospital link left by a failed download). import decides such a record unchanged (decide: an equal
 // source date skips), so its download would be thrown away. Looked up 50 at a time per type.
+// Not one without lastUpdated (Epic notes and reports): sync dates it by the sync time, so it replaces the stored copy, body and all.
 export const bodiesHeld = (client: MedplumClient, src: SourceRec, patientId: string) => async (rs: Resource[]): Promise<Set<string>> => {
   const sys = `urn:ga-server:id:smart:${src.key}`;
   const want = new Map(rs.map((r) => [`${r.resourceType}/${r.id}`, r]));

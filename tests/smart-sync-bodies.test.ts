@@ -19,14 +19,16 @@ const oldConfig = process.env.GA_CONFIG;
 beforeAll(async () => { m = await startMock({ clientId: 'synthetic-client', jwks: { keys: [] } }); s = await tempStore(); });
 afterAll(async () => { await m.close(); await s.close(); process.env.GA_CONFIG = oldConfig; });
 
-it('a second sync of unchanged notes downloads no bodies and leaves the stored notes as they were', async () => {
-  const { requests } = serveFixtures(m);
+// Without lastUpdated (Epic notes and reports) a sync dates its copy by the sync time, so it replaces the stored note: the bodies are
+// downloaded again, and the stored note must never end up with a hospital link where its body was.
+it.each([[false, 'mock'], [true, 'mock-no-lastupdated']])('a second sync keeps every note body stored; with lastUpdated it downloads none (no lastUpdated: %s)', async (noLastUpdated, key) => {
+  const { requests } = serveFixtures(m, { noLastUpdated });
   const pid = (await s.client.createResource({ resourceType: 'Patient', name: [{ family: 'Synthetic' }] })).id!;
   writeFileSync(join(s.dir, 'config.json'), JSON.stringify({ store: 'sqlite', storeUrl: s.base, patientId: pid, terminologyLookup: false }));
   process.env.GA_CONFIG = join(s.dir, 'config.json');
   const dir = mkdtempSync(join(tmpdir(), 'ga-sync-bodies-'));
   writeApp(dir, { clientId: 'synthetic-client' });
-  const src: SourceRec = { key: 'mock', name: 'Mock', fhirBase: m.fhirBase, patient: P, enabledTypes: ['DocumentReference'] };
+  const src: SourceRec = { key, name: 'Mock', fhirBase: m.fhirBase, patient: P, enabledTypes: ['DocumentReference'] };
   saveSecret(dir, src.key, { access_token: m.grant(), expires_at: Date.now() + 3_600_000, patient: P });
   const docs = async () => (await s.client.searchResources('DocumentReference', { subject: `Patient/${pid}`, _count: '100' }, { cache: 'no-cache' }))
     .filter((d) => ['doc-html', 'doc-rtf', 'doc-pdf'].some((id) => d.identifier?.some((i) => i.value === `DocumentReference/${id}`))) as DocumentReference[];
@@ -41,8 +43,10 @@ it('a second sync of unchanged notes downloads no bodies and leaves the stored n
 
   requests.length = 0;
   expect((await syncSource(s.client, dir, src, pid, { now: new Date() })).status).toBe('active');
-  expect(fetched()).toEqual([]);
   const second = await docs();
+  for (const d of second) expect(d.content[0].attachment.data ?? d.content[0].attachment.url).toMatch(/^(?!http)/);
+  if (noLastUpdated) return expect(fetched().sort()).toEqual(bodies);
+  expect(fetched()).toEqual([]);
   expect(second.map((d) => [d.id, d.meta?.versionId, d.content[0].attachment]).sort()).toEqual(first.map((d) => [d.id, d.meta?.versionId, d.content[0].attachment]).sort());
 });
 

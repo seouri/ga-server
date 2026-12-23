@@ -277,10 +277,11 @@ const SEARCH_EXTRA = new Set(['patient', 'category', '_page']);
 
 // Serves tests/fixtures/smart as an Epic-shaped FHIR R4 server: metadata, reads, patient searches (paged, PAGE per page,
 // absolute next links, an OperationOutcome entry like Epic's), and Binary/<id> as raw bytes. Every route needs a bearer.
-export function serveFixtures(m: MockSmart): { requests: string[] } {
+export function serveFixtures(m: MockSmart, opts: { noLastUpdated?: boolean } = {}): { requests: string[] } {
   const base = m.fhirBase;
   const fix = (f: string) => readFileSync(new URL(f, FIX), 'utf8').replaceAll('{{base}}', base);
   const db = (JSON.parse(fix('resources.json')) as { entry: { resource: { resourceType: string; id: string } & Record<string, unknown> }[] }).entry.map((e) => e.resource);
+  if (opts.noLastUpdated) for (const r of db) delete (r.meta as { lastUpdated?: string } | undefined)?.lastUpdated; // as Epic serves notes and reports
   const requests: string[] = [];
   let served = 0;
   const guard = (h: Handler): Handler => (req, res, url) => {
