@@ -112,8 +112,8 @@ test('ga perf lists the store requests that took the most time', () => {
   const i = out.findIndex((x) => x.startsWith('slowest store requests'));
   expect(i).toBeGreaterThan(0);
   expect(out[i + 2]).toMatch(/^health_summary\s+GET Observation\?code\s+3\.0\s+65\s+390$/);
-  expect(out[i + 3]).toMatch(/^whats_new\s+GET Basic\?code\s+1\.0\s+80\s+80$/);
-  expect(out[i + 4]).toMatch(/^health_summary\s+GET Patient\/\{id\}\s+1\.0\s+5\s+10$/);
+  expect(out[i + 3]).toMatch(/^health_summary\s+GET Patient\/\{id\}\s+1\.0\s+5\s+10$/);
+  expect(out[i + 4]).toMatch(/^whats_new\s+GET Basic\?code\s+1\.0\s+80\s+80$/);
 });
 
 test('a request the log cannot read still returns its response', async () => {
@@ -169,4 +169,24 @@ test('an import logs one line named by its kind, failed when it throws; flushPer
   await flushPerf();
   expect(lines()).toEqual([expect.objectContaining({ tool: 'import fhir-export', ok: false })]);
   expect(readFileSync(f, 'utf8')).not.toContain('SECRET');
+});
+
+test('ga perf ranks request patterns within each tool, so a long sync does not crowd out the tools', () => {
+  const t = new Date().toISOString();
+  const reqs = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`hospital GET T${i}?patient`, [10, 10_000]]));
+  const rows = [{ t, tool: 'sync', app: 'ga', ms: 60_000, requests: 0, ok: true, reqs }, { t, tool: 'health_summary', app: 'a', ms: 200, requests: 1, ok: true, reqs: { 'GET Observation?code': [1, 50] } }];
+  writeFileSync(f, rows.map((r) => JSON.stringify(r)).join('\n'));
+  const out = perfSummary(7, f);
+  expect(out).toMatch(/health_summary\s+GET Observation\?code/);
+  expect(out.match(/^sync +hospital/gm)).toHaveLength(3);
+});
+
+test('perfTypes sets the resource types without loading the store package (an import worker gets them from the gateway)', async () => {
+  vi.stubGlobal('fetch', async () => new Response('{}'));
+  const { perfTypes } = await import('../src/perf.ts');
+  perfTypes(['Zzz']);
+  await timed('x', 'a', async () => { await countingFetch('http://127.0.0.1:8120/fhir/R4/Zzz/1'); return { content: [] }; });
+  await flushPerf();
+  expect(Object.keys(lines()[0].reqs)).toEqual(['GET Zzz/{id}']);
+  perfTypes([]); // the next timed() loads the real list again
 });

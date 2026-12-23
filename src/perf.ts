@@ -15,6 +15,7 @@ const calls = new AsyncLocalStorage<Calls>();
 const pruned = new Map<string, number>();
 // Path words kept in a pattern; anything else (an id, or a word an agent put in a type or id) is {id}. Types: loaded by timed().
 let types = new Set<string>();
+export const perfTypes = (t: readonly string[]): void => { types = new Set(t); };
 const ROOTS = new Set(['storage', 'auth', 'oauth2', 'healthz']), PARTS = new Set(['_history', '_search']);
 const file = () => join(dirname(defaultConfigPath()), 'perf.jsonl');
 
@@ -103,7 +104,8 @@ export function perfSummary(days = 7, path = file()): string {
     rows.push([tool, String(ls.length), String(q(ms, 0.5)), String(q(ms, 0.95)), avg(ls.map((l) => l.requests ?? 0)).toFixed(1), (100 * ls.filter((l) => !l.ok).length / ls.length).toFixed(0)]);
   }
   const out = table(rows);
-  // Where the time goes: the 10 request patterns with the most total time, per tool (time of parallel requests overlaps).
+  // Where the time goes: each tool's 3 request patterns with the most total time, tools by their top one (a day's sync would
+  // otherwise fill the list); time of parallel requests overlaps.
   // Per call counts only lines with reqs: lines logged before request patterns have none.
   const reqs = new Map<string, { tool: string; p: string; n: number; ms: number }>();
   for (const l of lines) for (const [p, [n, ms]] of Object.entries(l.reqs ?? {})) {
@@ -111,7 +113,9 @@ export function perfSummary(days = 7, path = file()): string {
     r.n += n;
     r.ms += ms;
   }
-  const top = [...reqs.values()].sort((a, b) => b.ms - a.ms).slice(0, 10);
+  const perTool = new Map<string, { tool: string; p: string; n: number; ms: number }[]>();
+  for (const r of reqs.values()) perTool.set(r.tool, [...(perTool.get(r.tool) ?? []), r]);
+  const top = [...perTool.values()].map((rs) => rs.sort((a, b) => b.ms - a.ms).slice(0, 3)).sort((a, b) => b[0].ms - a[0].ms).flat();
   if (top.length) out.push('', 'slowest store requests (total time, parallel requests overlap):',
     ...table([['tool', 'request', 'per call', 'avg ms', 'total ms'], ...top.map((r) => [r.tool, r.p, (r.n / by.get(r.tool)!.filter((l) => l.reqs).length).toFixed(1), String(Math.round(r.ms / r.n)), String(r.ms)])], 2));
   const t = by.get('text reply');

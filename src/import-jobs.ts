@@ -1,7 +1,7 @@
 // import_file jobs. A record per job at <gateway dir>/imports/<id>/job.json; jobs run one at a time, each attempt in a worker
 // thread with a capped heap (an out-of-memory import ends the worker, never the gateway). The worker saves a checkpoint after
 // each committed batch, so a retry or a gateway restart (resumeJobs) carries on from there with the same report.
-import { flushPerf } from './perf.ts';
+import { flushPerf, perfTypes } from './perf.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -177,9 +177,10 @@ function supervise(dir: string, id: string, opts: Supervision): void {
 
 export const WORKER_LIMITS: ResourceLimits = { maxOldGenerationSizeMb: IMPORT_WORKER_HEAP_MB, maxYoungGenerationSizeMb: IMPORT_WORKER_YOUNG_MB };
 // One attempt in a worker thread (this file again, below); it inherits the gateway's environment (GA_CONFIG).
-export const inWorker = (resourceLimits = WORKER_LIMITS): Run => (dir, id) =>
+// types: the store's resource types for the perf log, from the gateway, which has them loaded (the worker would load the store package, ~8 MB).
+export const inWorker = (resourceLimits = WORKER_LIMITS): Run => (dir, id) => import('./store-types.ts').then(({ GA_STORE_TYPES: types }) =>
   new Promise((ok, no) => {
-    const w = new Worker(new URL(import.meta.url), { workerData: { importJob: { dir, id } }, resourceLimits, execArgv: [] });
+    const w = new Worker(new URL(import.meta.url), { workerData: { importJob: { dir, id }, types }, resourceLimits, execArgv: [] });
     const thread = w.threadId;
     let error: Error | undefined;
     // Out of memory says what to do instead: retrying the same file on this server gets no further.
@@ -192,7 +193,7 @@ export const inWorker = (resourceLimits = WORKER_LIMITS): Run => (dir, id) =>
       if (error || code) no(error ?? new Error(`the import stopped (exit ${code})`));
       else ok();
     });
-  });
+  }));
 
 // The attempt itself (a worker, or `ga import-job <id>`): unzip once, import from after the last committed batch, finish.
 export async function runJob(dir: string, id: string, deps: { importAny?: typeof importAny; client?: MedplumClient; cfg?: GaConfig } = {}): Promise<void> {
@@ -258,6 +259,7 @@ function sum(total: Report | undefined, r: Report): Report {
 
 if (!isMainThread && workerData?.importJob) {
   const { dir, id } = workerData.importJob as { dir: string; id: string };
+  perfTypes((workerData.types as string[] | undefined) ?? []);
   await runJob(dir, id);
   await flushPerf(); // its perf log line, before the thread ends
   process.exit(0); // ends this thread only; open sockets would otherwise keep it alive

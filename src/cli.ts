@@ -152,6 +152,7 @@ try {
 } catch (e) {
   if (e instanceof GaError) {
     console.error(e.message);
+    await (await import('./perf.ts')).flushPerf(); // a failed import's log line
     process.exit(1);
   }
   throw e;
