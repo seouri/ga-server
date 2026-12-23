@@ -9,20 +9,21 @@ import { writeAtomic } from './smart/store.ts';
 // reqs: per store request pattern, [count, total ms] within the call.
 type Line = { t: string; tool: string; app: string; ms: number; ok: boolean; bytes?: number; requests?: number; reqs?: Record<string, [number, number]>; llmMs?: number; toolMs?: number };
 const DAY = 86_400_000;
-type Calls = { n: number; reqs: Record<string, [number, number]> };
+// names: false when the agent chose the parameter names (fhir_search), so they could be its argument text.
+type Calls = { n: number; reqs: Record<string, [number, number]>; names: boolean };
 const calls = new AsyncLocalStorage<Calls>();
 const pruned = new Map<string, number>();
 const file = () => join(dirname(defaultConfigPath()), 'perf.jsonl');
 
 // A request's shape: method, resource type and parameter names. Ids, values and other path parts (file names) never.
-export function pattern(input: string | URL | Request, method = input instanceof Request ? input.method : 'GET'): string {
+function pattern(input: string | URL | Request, names: boolean, method = input instanceof Request ? input.method : 'GET'): string {
   const u = new URL(input instanceof Request ? input.url : String(input));
   const seg = u.pathname.split('/').filter(Boolean);
   if (seg[0] === 'fhir' && seg[1] === 'R4') seg.splice(0, 2);
   const path = seg.map((x, i) => (i === 0 && /^([A-Z][A-Za-z]+|[a-z][a-z0-9-]*)$/.test(x)) || /^[$_][A-Za-z-]+$/.test(x) ? x : '{id}').join('/') || '/';
   // A name an agent made up could be its argument text: only FHIR-shaped names (code, _count, code:text, subject.name) are kept.
-  const names = [...new Set([...u.searchParams.keys()].map((k) => (k.length <= 64 && /^[a-z_][a-z0-9_-]*([:.][A-Za-z0-9_-]+)*$/.test(k) ? k : '{param}')))].sort().join(',');
-  return `${method.toUpperCase()} ${path}${names ? `?${names}` : ''}`;
+  const q = !names ? '' : [...new Set([...u.searchParams.keys()].map((k) => (k.length <= 64 && /^[a-z_][a-z0-9_-]*([:.][A-Za-z0-9_-]+)*$/.test(k) ? k : '{param}')))].sort().join(',');
+  return `${method.toUpperCase()} ${path}${q ? `?${q}` : ''}`;
 }
 
 // MedplumClient's fetch: counts and times the requests made inside a timed() call (per call, so concurrent calls never mix).
@@ -33,7 +34,7 @@ export const countingFetch: typeof fetch = async (input, init) => {
   const t0 = performance.now();
   try { return await fetch(input, init); } finally {
     try { // a log problem never fails the request (time to response headers)
-      const r = (s.reqs[pattern(input, init?.method)] ??= [0, 0]);
+      const r = (s.reqs[pattern(input, s.names, init?.method)] ??= [0, 0]);
       r[0]++;
       r[1] += Math.round(performance.now() - t0);
     } catch {}
@@ -55,7 +56,7 @@ export function record(l: Omit<Line, 't'>): void {
 }
 
 export async function timed<R extends { isError?: boolean; content?: { type: string; text?: string }[] }>(tool: string, app: string, run: () => Promise<R>): Promise<R> {
-  const s: Calls = { n: 0, reqs: {} }, t0 = performance.now();
+  const s: Calls = { n: 0, reqs: {}, names: tool !== 'fhir_search' }, t0 = performance.now();
   let ok = false, bytes = 0;
   try {
     const r = await calls.run(s, run);

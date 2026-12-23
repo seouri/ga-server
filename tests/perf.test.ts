@@ -121,3 +121,16 @@ test('a request the log cannot read still returns its response', async () => {
   const r = await timed('x', 'a', async () => ({ content: [{ type: 'text', text: await (await countingFetch('not a url')).text() }] }));
   expect(r.content[0].text).toBe('ok');
 });
+
+test('fhir_search logs the resource type only: its parameter names come from the agent', async () => {
+  vi.stubGlobal('fetch', async () => new Response('{}'));
+  const search = async (t: string, q: URLSearchParams) => { await countingFetch(`http://127.0.0.1:8120/fhir/R4/${t}?${q}`); return { resourceType: 'Bundle', entry: [] }; };
+  const client = { search, searchResources: async () => [] } as unknown as MedplumClient;
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const c = new Client({ name: 't', version: '0' });
+  await Promise.all([buildMcpServer({ client, cfg: {} as never, patientId: 'p' }).connect(a), c.connect(b)]);
+  await c.callTool({ name: 'fhir_search', arguments: { resourceType: 'MedicationStatement', params: { metformin: '' } } });
+  await settle();
+  expect(Object.keys(lines()[0].reqs)).toEqual(['GET MedicationStatement']);
+  expect(readFileSync(f, 'utf8')).not.toContain('metformin');
+});
