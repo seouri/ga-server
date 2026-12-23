@@ -109,7 +109,7 @@ test('ga perf lists the store requests that took the most time', () => {
   ];
   writeFileSync(f, rows.map((r) => JSON.stringify(r)).join('\n'));
   const out = perfSummary(7, f).split('\n');
-  const i = out.findIndex((x) => x.startsWith('slowest store requests'));
+  const i = out.findIndex((x) => x.startsWith('slowest requests'));
   expect(i).toBeGreaterThan(0);
   expect(out[i + 2]).toMatch(/^health_summary\s+GET Observation\?code\s+3\.0\s+65\s+390$/);
   expect(out[i + 3]).toMatch(/^health_summary\s+GET Patient\/\{id\}\s+1\.0\s+5\s+10$/);

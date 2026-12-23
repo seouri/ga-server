@@ -116,7 +116,7 @@ export function perfSummary(days = 7, path = file()): string {
   const perTool = new Map<string, { tool: string; p: string; n: number; ms: number }[]>();
   for (const r of reqs.values()) perTool.set(r.tool, [...(perTool.get(r.tool) ?? []), r]);
   const top = [...perTool.values()].map((rs) => rs.sort((a, b) => b.ms - a.ms).slice(0, 3)).sort((a, b) => b[0].ms - a[0].ms).flat();
-  if (top.length) out.push('', 'slowest store requests (total time, parallel requests overlap):',
+  if (top.length) out.push('', 'slowest requests (total time, parallel requests overlap):',
     ...table([['tool', 'request', 'per call', 'avg ms', 'total ms'], ...top.map((r) => [r.tool, r.p, (r.n / by.get(r.tool)!.filter((l) => l.reqs).length).toFixed(1), String(Math.round(r.ms / r.n)), String(r.ms)])], 2));
   const t = by.get('text reply');
   if (t) out.push(...(out.length ? [''] : []), `text replies: ${t.length}, median total ${q(t.map((l) => l.ms), 0.5)} ms, llm ${q(t.map((l) => l.llmMs ?? 0), 0.5)} ms, tools ${q(t.map((l) => l.toolMs ?? 0), 0.5)} ms`);

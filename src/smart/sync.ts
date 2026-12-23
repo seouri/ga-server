@@ -178,7 +178,7 @@ export async function syncSource(
   if (!lock) return busy(client, src, patientId);
   try {
     // Perf log: hospital and store requests by pattern, never which hospital (its address names where the person gets care).
-    return (await timed('sync', 'ga', async () => { const r = await runSync(client, dir, src, patientId, opts); return { r, isError: r.status === 'error' }; })).r;
+    return (await timed(opts.dryRun || !src.enabledTypes ? 'sync (dry run)' : 'sync', 'ga', async () => { const r = await runSync(client, dir, src, patientId, opts); return { r, isError: r.status === 'error' }; })).r;
   } finally {
     rmSync(lock, { force: true });
   }

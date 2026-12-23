@@ -61,14 +61,17 @@ describe('syncSource', () => {
     process.env.GA_CONFIG = join(dir, 'config.json');
     try {
       await syncSource(client, dir, src, 'p');
+      await syncSource(client, dir, src, 'p', { dryRun: true });
+      await syncSource(client, dir, { ...src, enabledTypes: undefined }, 'p'); // none enabled yet: counts only
       await flushPerf();
     } finally {
       delete process.env.GA_PERF_TEST;
       process.env.GA_CONFIG = old;
     }
     const text = readFileSync(join(dir, 'perf.jsonl'), 'utf8');
-    const [l] = text.trim().split('\n').map((x) => JSON.parse(x));
+    const [l, dry, pending] = text.trim().split('\n').map((x) => JSON.parse(x));
     expect(l).toMatchObject({ tool: 'sync', ok: false });
+    expect([dry.tool, pending.tool]).toEqual(['sync (dry run)', 'sync (dry run)']); // only counts: kept apart from real syncs
     expect(Object.keys(l.reqs)).toContain('hospital GET MedicationRequest?patient');
     expect(text).not.toMatch(/127\.0\.0\.1|synthetic-patient|mock/);
   });

@@ -260,7 +260,6 @@ function sum(total: Report | undefined, r: Report): Report {
 if (!isMainThread && workerData?.importJob) {
   const { dir, id } = workerData.importJob as { dir: string; id: string };
   perfTypes((workerData.types as string[] | undefined) ?? []);
-  await runJob(dir, id);
-  await flushPerf(); // its perf log line, before the thread ends
+  try { await runJob(dir, id); } finally { await flushPerf(); } // its perf log line before the thread ends, also when the import failed
   process.exit(0); // ends this thread only; open sockets would otherwise keep it alive
 }

@@ -182,6 +182,22 @@ test('three failed attempts mark the job failed with the last error and remove i
   expect(readdirSync(join(a.dir, 'imports', job.id))).toEqual(['job.json']);
 });
 
+test('each failed worker attempt still writes its import line to the perf log', async () => {
+  const a = await store();
+  // An Apple Health export whose XML breaks after the header: every attempt fails inside the import itself.
+  const bad = join(mkdtempSync(join(tmpdir(), 'ga-bad-')), 'apple_health_export');
+  mkdirSync(bad);
+  writeFileSync(join(bad, 'export.xml'), '<?xml version="1.0"?>\n<!DOCTYPE HealthData [\n]>\n<HealthData locale="en_US"><Record type="x" <<< broken');
+  process.env.GA_PERF_TEST = '1'; // the worker copies the environment when it starts
+  try {
+    const job = startJob(a.dir, upload(a.dir, bad), { patientId: a.pid });
+    const j = await settled(a.dir, job.id);
+    expect(j).toMatchObject({ status: 'failed', attempts: 3 });
+  } finally { delete process.env.GA_PERF_TEST; }
+  const lines = readFileSync(join(a.config, '..', 'perf.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  expect(lines.map((l) => [l.tool, l.ok])).toEqual([['import apple', false], ['import apple', false], ['import apple', false]]);
+});
+
 // A batch too big for the container: the kernel kills the whole gateway each time (no worker error, no message), the restarted
 // gateway resumes it on the same batch. Attempts are counted before each start, so it ends failed, with the plain message.
 test('a batch that kills the whole process every time ends failed after three restarts, with the out-of-memory message', async () => {
