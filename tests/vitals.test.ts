@@ -190,3 +190,13 @@ test('vitals bmi: a height outside since/until still pairs with an adult weight 
   const child = await vitals(store([{ ...vs('b1', '39156-5', 15.9, 'kg/m²', '2023-02-01'), valueQuantity: { value: 15.9, unit: 'kg/m²' } }], '2018-01-01'), 'p', { name: 'bmi' });
   expect(child.rows[0].forAge?.reference).toBe('CDC extended BMI-for-age (2022)');
 });
+
+test('health_summary reads the Patient once and shares it with every section', async () => {
+  const base = store([vs('w1', '29463-7', 70, 'kg', '2026-03-01'), vs('h1', '8302-2', 170, 'cm', '2026-03-01')]);
+  let reads = 0;
+  const client = { ...base, readResource: async (t: string, id: string) => { if (t === 'Patient') reads++; return base.readResource(t as 'Patient', id); } } as unknown as MedplumClient;
+  const s = await healthSummary(client, 'p', Promise.resolve([]));
+  expect(s.patient).toMatchObject({ sex: 'female' });
+  expect(Array.isArray(s.vitals) && s.vitals.some((r) => r.value === '24.2 kg/m2')).toBe(true);
+  expect(reads).toBe(1);
+});

@@ -23,12 +23,14 @@ export async function healthSummary(client: MedplumClient, patientId: string, ep
   // Newest reading per setting, by name and by concept code; one row per reading (a separate systolic and diastolic pair up, and the same
   // reading from a document and another source is one: readingRows). BP is found by text: "blood pressure" as a concept is only the panel.
   // BMI: also GA's computed one from a clinic weight and height (withComputedBmi), when the clinic recorded none that day.
+  // One fresh read of the Patient, shared by every section that needs it.
+  const person = client.readResource('Patient', patientId, opts) as Promise<Patient>;
   const vital = async (name: string) => {
     const found = await Promise.all(vitalSearches(name).flatMap((p) => [true, false].map((home) => collect(client, 'Observation', new URLSearchParams([
       ['subject', subject], ['category', 'vital-signs'], p, [home ? '_tag' : '_tag:not', `${TAG}|src-apple-health`], ['_sort', '-date,_id'], ['_count', '2'],
     ]), (o: Observation) => o, Infinity, 1))));
     const read = newestFirst(readingRows(pairBloodPressure([...new Map(found.flatMap((f) => f.rows).map((o) => [o.id, o])).values()])));
-    const rows = name === 'bmi' ? await withComputedBmi(client, patientId, read) : read;
+    const rows = name === 'bmi' ? await withComputedBmi(client, patientId, read, undefined, undefined, person) : read;
     return [rows.find((r) => r.setting === 'home'), rows.find((r) => r.setting !== 'home')].filter((r) => !!r);
   };
   // shortcut: a source counts only when it left an Observation (a medication-only PDF is not listed); check DocumentReferences too if that matters.
@@ -37,12 +39,12 @@ export async function healthSummary(client: MedplumClient, patientId: string, ep
     return o ? [{ source, lastImport: o.meta?.lastUpdated?.slice(0, 10) }] : [];
   };
   const [patient, lists, labs, vitals, maintenance, lastVisit, imports] = await Promise.all([
-    part(client.readResource('Patient', patientId, opts).then((p: Patient) => ({ age: p.birthDate ? ageOn(p.birthDate, asOf) : undefined, sex: p.gender }))),
-    part(eps.then((e) => listsByKind(client, patientId, e))),
+    part(person.then((p: Patient) => ({ age: p.birthDate ? ageOn(p.birthDate, asOf) : undefined, sex: p.gender }))),
+    part(eps.then((e) => listsByKind(client, patientId, e, undefined, undefined, person))),
     part(labResults(client, patientId, { summary: true, keyOnly: true, limit: 1000 })),
     part(Promise.all(VITALS.map(vital)).then((r) => r.flat())),
     // The engine's short view, so a chat app whose tool list predates health_maintenance still answers "what's due" from it.
-    part(healthMaintenance(client, patientId, asOf).then(async (m) => ({
+    part(healthMaintenance(client, patientId, asOf, undefined, person).then(async (m) => ({
       due: m.items.filter((i) => raiseNow(i, asOf)).map(({ name, kind, status, dueDate, importance }) => ({ name, kind, status, dueDate, importance })),
       upcoming: m.upcoming, byTheWay: m.byTheWay ?? await backupReminder(client, patientId, dirname(defaultConfigPath()), process.env.GA_PUBLIC_URL, new Date()).catch(() => undefined),
       note: 'call health_maintenance for the full list: guideline and doctor\'s-plan dates, why it matters and the citation',

@@ -387,3 +387,11 @@ test('medicationItems: a C-CDA planned medication is not a new medication; a por
   const [ccda, smart] = [req('c', 'src-ccda'), req('s', 'src-smart')];
   expect(medicationItems([ccda, smart], [ccda, smart], since, '2026-11-07').map((i) => i.id)).toEqual(['s']);
 });
+
+test('whatsNew reads the Patient once and shares it with the lists and health maintenance', async () => {
+  const { client, fetch, dir } = big();
+  let reads = 0;
+  const counted = { ...client, readResource: async (t: string, id: string) => { if (t === 'Patient') reads++; return client.readResource(t as 'Patient', id); } } as unknown as MedplumClient;
+  await whatsNew(counted, 'p', Promise.resolve([]), { asOf: '2026-11-07', fetch, dir });
+  expect(reads).toBe(1);
+});

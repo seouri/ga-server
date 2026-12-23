@@ -154,8 +154,9 @@ export function selectScoped(compartment: Resource[], share: Share): { resources
 
 // Newest Epic import over the whole record, as selectScoped computes it from a loaded compartment, for callers that don't load it:
 // the date importResources stored on the Patient, else (installs that predate it) a scan of the Epic-tagged records, only the fields currencyContext reads.
-export async function newestEpicImport(client: MedplumClient, patientId: string): Promise<number> {
-  const stored = Date.parse((await client.readResource('Patient', patientId, { cache: 'no-cache' })).extension?.find((e) => e.url === NEWEST_IMPORT)?.valueDateTime ?? '');
+// patient: the caller's fresh read of the Patient, to share it instead of reading it again.
+export async function newestEpicImport(client: MedplumClient, patientId: string, patient?: Promise<Patient>): Promise<number> {
+  const stored = Date.parse((await (patient ?? client.readResource('Patient', patientId, { cache: 'no-cache' }))).extension?.find((e) => e.url === NEWEST_IMPORT)?.valueDateTime ?? '');
   if (!Number.isNaN(stored)) return stored;
   let newest = -Infinity;
   const _tag = [...EPIC_TAGS].map((c) => `${TAG}|${c}`).join(',');

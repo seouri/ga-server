@@ -1,7 +1,7 @@
 // current_medications, current_problems, allergies: active records with the currency rule (src/current.ts) already applied.
 import { basename } from 'node:path';
 import type { MedplumClient } from '@medplum/core';
-import type { CodeableConcept, Endpoint, Resource, ResourceType } from '@medplum/fhirtypes';
+import type { CodeableConcept, Endpoint, Patient, Resource, ResourceType } from '@medplum/fhirtypes';
 import { trusted } from './concept-apply.ts';
 import { RXNORM } from './concepts.ts';
 import { currencyContext, explain, isPlanned, smartKeys, type Ctx } from './current.ts';
@@ -123,8 +123,8 @@ const searches = (patientId: string): Record<Kind, [ResourceType, URLSearchParam
 // The three lists' rows, read page by page: each page is made rows and dropped, so only the rows are kept. eps: the patient's
 // source Endpoints (read once, also for the stale-source warning). onPage: each page's records (its included Medications too),
 // for a caller that derives more from them. include 'all': inactive records too.
-export async function listsByKind(client: MedplumClient, patientId: string, eps: Endpoint[], onPage?: (page: Resource[]) => void, include?: 'all'): Promise<Record<Kind, ListRow[]>> {
-  const ctx = currencyContext([], eps, await newestEpicImport(client, patientId));
+export async function listsByKind(client: MedplumClient, patientId: string, eps: Endpoint[], onPage?: (page: Resource[]) => void, include?: 'all', patient?: Promise<Patient>): Promise<Record<Kind, ListRow[]>> {
+  const ctx = currencyContext([], eps, await newestEpicImport(client, patientId, patient));
   const s = searches(patientId);
   const read = async (kind: Kind) => {
     const g = grouper();

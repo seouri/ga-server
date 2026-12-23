@@ -96,7 +96,7 @@ const forAge = (person: Patient, date: string | undefined, bmi: number): { forAg
 // BMI rows: the recorded ones with a child's BMI-for-age, and one computed by GA (src/bmi.ts) from each clinic weight and height
 // (not Apple Health's) on a day with no recorded clinic BMI. Heights are read without the date range: an adult's weight takes the
 // nearest height within a year, which may lie outside it.
-export async function withComputedBmi(client: MedplumClient, patientId: string, recorded: VitalRow[], since?: string, until?: string): Promise<VitalRow[]> {
+export async function withComputedBmi(client: MedplumClient, patientId: string, recorded: VitalRow[], since?: string, until?: string, patient?: Promise<Patient>): Promise<VitalRow[]> {
   const measures = async (name: string, is: typeof isWeight, to: (unit: string, v: number) => Converted, dated: boolean): Promise<Measure[]> => {
     const found = await Promise.all(vitalSearches(name).map((p) => {
       const q = new URLSearchParams([['subject', `Patient/${patientId}`], ['category', 'vital-signs'], ['_tag:not', `${TAG}|src-apple-health`], ['_sort', '-date,_id'], ['_count', '100'], p]);
@@ -110,7 +110,7 @@ export async function withComputedBmi(client: MedplumClient, patientId: string, 
     }));
     return [...new Map(found.flatMap((f) => f.rows).map((m) => [m.id, m])).values()];
   };
-  const [person, weights, heights] = await Promise.all([client.readResource('Patient', patientId) as Promise<Patient>, measures('weight', isWeight, toKg, true), measures('height', isHeight, toCm, false)]);
+  const [person, weights, heights] = await Promise.all([patient ?? client.readResource('Patient', patientId) as Promise<Patient>, measures('weight', isWeight, toKg, true), measures('height', isHeight, toCm, false)]);
   const kgm2 = (r: VitalRow) => /^[\d.]+ kg\/m(2|²|\^2)$/i.test(r.value ?? '') ? parseFloat(r.value!) : undefined;
   // A clinic day with a recorded BMI (a value in kg/m2: not a BMI percentile, not Apple Health's) needs none computed.
   const recordedDays = new Set(recorded.filter((r) => r.setting !== 'home' && r.date && kgm2(r) !== undefined).map((r) => r.date!));

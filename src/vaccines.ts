@@ -159,9 +159,9 @@ export function immunityOf(o: Observation, schedule: Schedule): Evidence | undef
 
 // Reads the patient's own GA data so values never pass through the agent. Records are read page by page and only doses and
 // immunity evidence kept. immunity: already read from the Observations (health maintenance reads them once for both).
-export async function vaccineGaps(client: MedplumClient, patientId: string, asOf = new Date().toLocaleDateString('en-CA'), immunity?: Evidence[]) {
+export async function vaccineGaps(client: MedplumClient, patientId: string, asOf = new Date().toLocaleDateString('en-CA'), immunity?: Evidence[], patient?: Patient) {
   if (!validDay(asOf)) throw new GaError('asOf must be a date (YYYY-MM-DD)');
-  const p = await client.readResource('Patient', patientId, { cache: 'no-cache' }) as Patient;
+  const p = patient ?? await client.readResource('Patient', patientId, { cache: 'no-cache' }) as Patient;
   if (!p.birthDate) throw new GaError('Patient has no birthDate in GA');
   const sex = p.gender === 'male' || p.gender === 'female' ? p.gender : undefined;
   const schedule = loadSchedule();

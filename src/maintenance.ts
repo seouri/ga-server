@@ -190,8 +190,8 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
 const EVIDENCE_CATEGORIES = new Set(['laboratory', 'vital-signs', 'survey', 'social-history', 'imaging']);
 const NOTE = "Guideline items cite their source. The doctor's plan is shown as of its date. Not medical advice: input for a conversation with your clinician.";
 
-export async function healthMaintenance(client: MedplumClient, patientId: string, asOf = new Date().toLocaleDateString('en-CA'), months?: number) {
-  const p = await client.readResource('Patient', patientId) as Patient;
+export async function healthMaintenance(client: MedplumClient, patientId: string, asOf = new Date().toLocaleDateString('en-CA'), months?: number, patient?: Promise<Patient>) {
+  const p = await (patient ?? client.readResource('Patient', patientId)) as Patient;
   if (!p.birthDate) throw new GaError('Patient has no birthDate in GA');
   const sex = p.gender === 'male' || p.gender === 'female' ? p.gender : undefined;
   const ref = `Patient/${patientId}`;
@@ -236,7 +236,7 @@ export async function healthMaintenance(client: MedplumClient, patientId: string
   const named = listed.filter((r) => r.resourceType !== 'Medication')
     .map((r) => (r.resourceType === 'Condition' ? r : { ...r, medicationCodeableConcept: medCode(r, drugs).cc } as Resource));
   screen.current(named.filter((r) => explain(r, ctx)?.currency === 'current'), named);
-  const vaccines = await vaccineGaps(client, patientId, asOf, immunity);
+  const vaccines = await vaccineGaps(client, patientId, asOf, immunity, p);
   // "I already did this" (done) for a screening becomes a record the rule's own text match and interval read.
   fold(4)(basics.flatMap((b): Resource[] => {
     const get = (url: string) => b.extension?.find((e) => e.url === url)?.valueString;

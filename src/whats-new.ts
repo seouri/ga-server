@@ -3,7 +3,7 @@ import { backupReminder } from './backup/reminder.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { MedplumClient } from '@medplum/core';
-import type { Bundle, CodeableConcept, Condition, Endpoint, Observation, Resource, ResourceType } from '@medplum/fhirtypes';
+import type { Bundle, CodeableConcept, Condition, Endpoint, Observation, Patient, Resource, ResourceType } from '@medplum/fhirtypes';
 import { defaultConfigPath } from './config.ts';
 import { isPlanned } from './current.ts';
 import { arrivedAt, cardiacStudy, hasTag, TAG } from './identity.ts';
@@ -302,10 +302,12 @@ export async function whatsNew(client: MedplumClient, patientId: string, eps: Pr
   })();
   // The lists' rows, plus what new medications and status changes need of them: the Medications, and the drugs known before `since`.
   const meds = new Map<string, Resource>(), before = new Set<string>();
+  // One fresh read of the Patient, shared by the lists and health maintenance.
+  const person = client.readResource('Patient', patientId, { cache: 'no-cache' }) as Promise<Patient>;
   const listsP = eps.then((e) => listsByKind(client, patientId, e, (page) => {
     for (const [k, m] of medMap(page)) meds.set(k, m);
     for (const k of beforeKeys(page, meds, since)) before.add(k);
-  }));
+  }, undefined, person));
   const labsP = (async () => {
     const f = labFold(asOf);
     await eachObservation(client, patientId, (os) => { for (const o of os) if (!cardiacStudy(o) && (hasCategory(o, 'laboratory') || hasTag(o, 'extracted-by-llm'))) f.add(o); });
@@ -316,7 +318,7 @@ export async function whatsNew(client: MedplumClient, patientId: string, eps: Pr
     part(listsP),
     part(labsP),
     part(statusItems(client, patientId, since, listsP.then(() => [...meds.values()], () => []))), // names of referenced drugs come from the lists
-    part(healthMaintenance(client, patientId, asOf)),
+    part(healthMaintenance(client, patientId, asOf, undefined, person)),
   ]);
   const errors: Record<string, string> = {};
   const get = <T,>(v: T | { error: string }): T => { if (failed(v)) throw new Error(v.error); return v; };
