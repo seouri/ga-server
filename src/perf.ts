@@ -6,17 +6,35 @@ import { dirname, join } from 'node:path';
 import { defaultConfigPath } from './config.ts';
 import { writeAtomic } from './smart/store.ts';
 
-type Line = { t: string; tool: string; app: string; ms: number; ok: boolean; bytes?: number; requests?: number; llmMs?: number; toolMs?: number };
+// reqs: per store request pattern, [count, total ms] within the call.
+type Line = { t: string; tool: string; app: string; ms: number; ok: boolean; bytes?: number; requests?: number; reqs?: Record<string, [number, number]>; llmMs?: number; toolMs?: number };
 const DAY = 86_400_000;
-const calls = new AsyncLocalStorage<{ n: number }>();
+type Calls = { n: number; reqs: Record<string, [number, number]> };
+const calls = new AsyncLocalStorage<Calls>();
 const pruned = new Map<string, number>();
 const file = () => join(dirname(defaultConfigPath()), 'perf.jsonl');
 
-// MedplumClient's fetch: counts the requests made inside a timed() call (per call, so concurrent calls never mix).
-export const countingFetch: typeof fetch = (input, init) => {
+// A request's shape: method, resource type and parameter names. Ids, values and other path parts (file names) never.
+export function pattern(input: string | URL | Request, method = input instanceof Request ? input.method : 'GET'): string {
+  const u = new URL(input instanceof Request ? input.url : String(input));
+  const seg = u.pathname.split('/').filter(Boolean);
+  if (seg[0] === 'fhir' && seg[1] === 'R4') seg.splice(0, 2);
+  const path = seg.map((x, i) => (i === 0 && /^([A-Z][A-Za-z]+|[a-z][a-z0-9-]*)$/.test(x)) || /^[$_][A-Za-z-]+$/.test(x) ? x : '{id}').join('/') || '/';
+  const names = [...new Set(u.searchParams.keys())].sort().join(',');
+  return `${method.toUpperCase()} ${path}${names ? `?${names}` : ''}`;
+}
+
+// MedplumClient's fetch: counts and times the requests made inside a timed() call (per call, so concurrent calls never mix).
+export const countingFetch: typeof fetch = async (input, init) => {
   const s = calls.getStore();
-  if (s) s.n++;
-  return fetch(input, init);
+  if (!s) return fetch(input, init);
+  s.n++;
+  const t0 = performance.now();
+  try { return await fetch(input, init); } finally {
+    const r = (s.reqs[pattern(input, init?.method)] ??= [0, 0]);
+    r[0]++;
+    r[1] += Math.round(performance.now() - t0);
+  }
 };
 
 // Fire and forget: a log problem never fails or slows a call. shortcut: a prune racing an append can drop that one line.
@@ -34,7 +52,7 @@ export function record(l: Omit<Line, 't'>): void {
 }
 
 export async function timed<R extends { isError?: boolean; content?: { type: string; text?: string }[] }>(tool: string, app: string, run: () => Promise<R>): Promise<R> {
-  const s = { n: 0 }, t0 = performance.now();
+  const s: Calls = { n: 0, reqs: {} }, t0 = performance.now();
   let ok = false, bytes = 0;
   try {
     const r = await calls.run(s, run);
@@ -42,13 +60,19 @@ export async function timed<R extends { isError?: boolean; content?: { type: str
     bytes = (r.content ?? []).reduce((n, c) => n + (c.text?.length ?? 0), 0);
     return r;
   } finally {
-    record({ tool, app, ms: Math.round(performance.now() - t0), bytes, requests: s.n, ok });
+    record({ tool, app, ms: Math.round(performance.now() - t0), bytes, requests: s.n, ...(s.n ? { reqs: s.reqs } : {}), ok });
   }
 }
 
 // A torn or bad line is skipped, never fatal.
 const parse = (x: string): Line | undefined => { try { return x ? JSON.parse(x) : undefined; } catch { return undefined; } };
 const q = (a: number[], p: number) => [...a].sort((x, y) => x - y)[Math.max(0, Math.ceil(p * a.length) - 1)];
+// Left-align the first `left` columns, right-align the rest.
+function table(rows: string[][], left = 1): string[] {
+  if (rows.length < 2) return [];
+  const w = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
+  return rows.map((r) => r.map((c, i) => (i < left ? c.padEnd(w[i]) : c.padStart(w[i]))).join('  ').trimEnd());
+}
 const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
 
 export function perfSummary(days = 7, path = file()): string {
@@ -62,8 +86,17 @@ export function perfSummary(days = 7, path = file()): string {
     const ms = ls.map((l) => l.ms);
     rows.push([tool, String(ls.length), String(q(ms, 0.5)), String(q(ms, 0.95)), avg(ls.map((l) => l.requests ?? 0)).toFixed(1), (100 * ls.filter((l) => !l.ok).length / ls.length).toFixed(0)]);
   }
-  const w = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
-  const out = rows.length < 2 ? [] : rows.map((r) => r.map((c, i) => (i ? c.padStart(w[i]) : c.padEnd(w[i]))).join('  '));
+  const out = table(rows);
+  // Where the time goes: the 10 request patterns with the most total time, per tool (time of parallel requests overlaps).
+  const reqs = new Map<string, { tool: string; p: string; n: number; ms: number }>();
+  for (const l of lines) for (const [p, [n, ms]] of Object.entries(l.reqs ?? {})) {
+    const r = reqs.get(`${l.tool} ${p}`) ?? reqs.set(`${l.tool} ${p}`, { tool: l.tool, p, n: 0, ms: 0 }).get(`${l.tool} ${p}`)!;
+    r.n += n;
+    r.ms += ms;
+  }
+  const top = [...reqs.values()].sort((a, b) => b.ms - a.ms).slice(0, 10);
+  if (top.length) out.push('', 'slowest store requests (total time, parallel requests overlap):',
+    ...table([['tool', 'request', 'per call', 'avg ms', 'total ms'], ...top.map((r) => [r.tool, r.p, (r.n / by.get(r.tool)!.length).toFixed(1), String(Math.round(r.ms / r.n)), String(r.ms)])], 2));
   const t = by.get('text reply');
   if (t) out.push(...(out.length ? [''] : []), `text replies: ${t.length}, median total ${q(t.map((l) => l.ms), 0.5)} ms, llm ${q(t.map((l) => l.llmMs ?? 0), 0.5)} ms, tools ${q(t.map((l) => l.toolMs ?? 0), 0.5)} ms`);
   return out.join('\n');

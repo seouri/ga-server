@@ -79,3 +79,38 @@ test('under vitest without the opt-in nothing is written', async () => {
   await settle();
   expect(() => readFileSync(f)).toThrow();
 });
+
+test('each call logs its store requests by pattern: type and parameter names, never ids or values', async () => {
+  vi.stubGlobal('fetch', async () => new Response('{}'));
+  const base = 'http://127.0.0.1:8120/fhir/R4/';
+  await timed('health_summary', 'a', async () => {
+    await countingFetch(`${base}Observation?code=SECRET-VAL&_count=5&patient=Patient/abc`);
+    await countingFetch(`${base}Observation?patient=Patient/abc&code=OTHER`);
+    await countingFetch(new URL(`${base}Patient/SECRET-ID`));
+    await countingFetch(base, { method: 'post', body: '{}' });
+    await countingFetch('http://127.0.0.1:8120/storage/SECRET-ID/Report-2024.pdf');
+    return { content: [] };
+  });
+  await settle();
+  const [l] = lines();
+  expect(Object.fromEntries(Object.entries(l.reqs).map(([k, v]) => [k, (v as number[])[0]]))).toEqual({
+    'GET Observation?_count,code,patient': 1, 'GET Observation?code,patient': 1, 'GET Patient/{id}': 1, 'POST /': 1, 'GET storage/{id}/{id}': 1,
+  });
+  expect(readFileSync(f, 'utf8')).not.toMatch(/SECRET|abc|OTHER|Report/);
+});
+
+test('ga perf lists the store requests that took the most time', () => {
+  const t = new Date().toISOString();
+  const rows = [
+    { t, tool: 'health_summary', app: 'a', ms: 300, requests: 4, ok: true, reqs: { 'GET Observation?code': [3, 240], 'GET Patient/{id}': [1, 5] } },
+    { t, tool: 'health_summary', app: 'a', ms: 200, requests: 4, ok: true, reqs: { 'GET Observation?code': [3, 150], 'GET Patient/{id}': [1, 5] } },
+    { t, tool: 'whats_new', app: 'a', ms: 90, requests: 1, ok: true, reqs: { 'GET Basic?code': [1, 80] } },
+  ];
+  writeFileSync(f, rows.map((r) => JSON.stringify(r)).join('\n'));
+  const out = perfSummary(7, f).split('\n');
+  const i = out.findIndex((x) => x.startsWith('slowest store requests'));
+  expect(i).toBeGreaterThan(0);
+  expect(out[i + 2]).toMatch(/^health_summary\s+GET Observation\?code\s+3\.0\s+65\s+390$/);
+  expect(out[i + 3]).toMatch(/^whats_new\s+GET Basic\?code\s+1\.0\s+80\s+80$/);
+  expect(out[i + 4]).toMatch(/^health_summary\s+GET Patient\/\{id\}\s+1\.0\s+5\s+10$/);
+});
