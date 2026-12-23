@@ -48,7 +48,8 @@ export async function fetchAll(
   patient: string,
   types?: string[],
   // pageSize: _count on each list search (next links are followed as the server gives them).
-  { deferrals = {}, now = new Date(), pageSize }: { deferrals?: Record<string, Deferral | number>; now?: Date; pageSize?: number } = {},
+  // held: of the records with a body to download, the Type/id keys whose body GA already holds for this version (sync.ts bodiesHeld).
+  { deferrals = {}, now = new Date(), pageSize, held }: { deferrals?: Record<string, Deferral | number>; now?: Date; pageSize?: number; held?: (rs: Resource[]) => Promise<Set<string>> } = {},
 ): Promise<{ resources: Resource[]; byType: Record<string, number>; skipped: Record<string, string>; deferred: string[]; deferrals: Record<string, Deferral> }> {
   const base = normBase(fhirBase);
   const skipped: Record<string, string> = {};
@@ -154,8 +155,12 @@ export async function fetchAll(
     !!a.url && !a.data && /(^|\/)Binary\/[^/]+$/.test(a.url) && URL.canParse(a.url, `${base}/`) && new URL(a.url, `${base}/`).href.startsWith(`${base}/Binary/`);
   const when = (r: Resource) => Date.parse(r.meta?.lastUpdated ?? '') || -Infinity;
   const tries = (k: string) => prevOf(k)?.n ?? Infinity; // Infinity - Infinity is NaN: falls through to lastUpdated
+  // Bodies GA already holds are not downloaded again: those records import as unchanged and keep the stored body. A failed lookup
+  // downloads them all, as before.
+  const withBody = [...got.values()].filter((r) => attachmentsOf(r).some(fetchable));
+  const have = held && withBody.length ? await held(withBody).catch(() => new Set<string>()) : new Set<string>();
   for (const [k, r] of [...got].sort(([ka, a], [kb, b]) => tries(ka) - tries(kb) || when(b) - when(a))) {
-    const atts = attachmentsOf(r).filter(fetchable);
+    const atts = have.has(k) ? [] : attachmentsOf(r).filter(fetchable);
     let defer = atts.length > 0 && streak >= DEAD;
     let tried = false; // this record's own download failed for now (not just the DEAD stop)
     for (const a of atts) {

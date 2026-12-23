@@ -279,6 +279,15 @@ describe('fetchAll', () => {
     expect(broken).toEqual(['/fhir/Binary/broken2', '/fhir/Binary/broken1']);
   });
 
+  it('a body GA holds is not downloaded (the record arrives url-only); a failed lookup downloads them all', async () => {
+    const ids: [string, string, string?][] = [['dr1', 'n1', '2026-06-01T00:00:00Z']];
+    const skip = await reportsMock(ids, () => {}, { held: async () => new Set(['DiagnosticReport/dr1']) });
+    expect(skip.reqs.filter((r) => r.startsWith('/fhir/Binary/n1'))).toEqual([]);
+    expect((find<DiagnosticReport>(skip.got.resources, 'DiagnosticReport/dr1').presentedForm ?? [])[0].data).toBeUndefined();
+    const down = await reportsMock(ids, () => {}, { held: async () => { throw new Error('store down'); } });
+    expect(down.reqs.filter((r) => r.startsWith('/fhir/Binary/n1'))).toHaveLength(1);
+  });
+
   it('a record behind the 3-failure stop is deferred without a request, its entry unchanged, never url-only', async () => {
     const now = new Date('2026-06-02T12:00:00Z');
     const old = { n: 3, since: '2026-05-01T00:00:00.000Z' };

@@ -8,6 +8,7 @@ import type { DocumentReference, Endpoint, Extension, Resource } from '@medplum/
 import { afterImport } from '../concept-auto.ts';
 import { type GaConfig, GaError, loadConfig } from '../config.ts';
 import { binaryId, importResources, type ImportReport } from '../engine.ts';
+import { hasTag, SRC_DATE } from '../identity.ts';
 import { IMPORT_BUSY, takeLock, withImportLock } from '../lock.ts';
 import { accessToken, type Tokens } from './auth.ts';
 import { attachmentsOf, type Deferral, fetchAll, mapForGa, type PendingBinary } from './fetch.ts';
@@ -69,6 +70,31 @@ function dryRunClient(client: MedplumClient): MedplumClient {
     },
   });
 }
+
+// Of the synced records with a body to download, those whose body GA already holds for this version: a copy this source synced
+// (tag src-smart, its identifier) with the same source date as the record's lastUpdated, and every attachment stored (inline data
+// or GA's own Binary, not a hospital link left by a failed download). import decides such a record unchanged (decide: an equal
+// source date skips), so its download would be thrown away. Looked up 50 at a time per type.
+export const bodiesHeld = (client: MedplumClient, src: SourceRec, patientId: string) => async (rs: Resource[]): Promise<Set<string>> => {
+  const sys = `urn:ga-server:id:smart:${src.key}`;
+  const want = new Map(rs.map((r) => [`${r.resourceType}/${r.id}`, r]));
+  const out = new Set<string>();
+  for (const type of new Set(rs.map((r) => r.resourceType))) {
+    const keys = [...want.keys()].filter((k) => k.startsWith(`${type}/`));
+    for (let i = 0; i < keys.length; i += 50) {
+      const q = new URLSearchParams({ identifier: keys.slice(i, i + 50).map((k) => `${sys}|${k}`).join(','), subject: `Patient/${patientId}`, _count: '100' });
+      for (const x of await client.searchResources(type as 'DocumentReference', q, { cache: 'no-cache' })) {
+        const k = x.identifier?.find((id) => id.system === sys)?.value;
+        const r = k ? want.get(k) : undefined;
+        if (!k || !r || !hasTag(x, 'src-smart')) continue;
+        const v = Date.parse(r.meta?.lastUpdated ?? ''), atts = attachmentsOf(x);
+        const same = !Number.isNaN(v) && Date.parse(x.extension?.find((e) => e.url === SRC_DATE)?.valueDateTime ?? '') === v;
+        if (same && atts.length === attachmentsOf(r).length && atts.every((a) => a.data || /^Binary\/[^/]+$/.test(a.url ?? ''))) out.add(k);
+      }
+    }
+  }
+  return out;
+};
 
 // Upload each pending Binary and point its attachment at it. A DocumentReference or DiagnosticReport already stored with an
 // attachment of the same hash keeps that Binary, so a re-sync uploads nothing and changes nothing (a summary document: whatever its hash).
@@ -221,6 +247,7 @@ async function runSync(client: MedplumClient, dir: string, src: SourceRec, patie
     const fetched = await fetchAll(src.fhirBase, () => accessToken(dir, src), patient, dryRun ? undefined : src.enabledTypes, {
       deferrals,
       now: new Date(at),
+      held: dryRun ? undefined : bodiesHeld(client, src, patientId),
       pageSize: oracleHosted(src.fhirBase) ? 100 : undefined, // Oracle pages 10-50 by default; 100 measured faster, never refused (spike note). shortcut: no smaller-page retry after a 504, add one if a real hospital times out on 100
     });
     // A list the currency rule reads, refused (e.g. 403: not selected at login): a success would make every record of it read
