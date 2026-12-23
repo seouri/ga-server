@@ -21,34 +21,37 @@ const file = () => join(dirname(defaultConfigPath()), 'perf.jsonl');
 // A request's shape: method, resource type and parameter names. Ids, values and other path parts (file names) never.
 function pattern(input: string | URL | Request, names: boolean, method = input instanceof Request ? input.method : 'GET'): string {
   const u = new URL(input instanceof Request ? input.url : String(input));
-  const seg = u.pathname.split('/').filter(Boolean);
-  if (seg[0] === 'fhir' && seg[1] === 'R4') seg.splice(0, 2);
+  // From the first resource type on: what comes before it (a FHIR base path, a hospital's) is never logged.
+  const all = u.pathname.split('/').filter(Boolean), at = all.findIndex((x) => types.has(x)), seg = at >= 0 ? all.slice(at) : all[0] === 'fhir' && all[1] === 'R4' ? all.slice(2) : all;
   const path = seg.map((x, i) => (i === 0 ? types.has(x) || ROOTS.has(x) : PARTS.has(x)) ? x : '{id}').join('/') || '/';
   // A name an agent made up could be its argument text: only FHIR-shaped names (code, _count, code:text, subject.name) are kept.
   const q = !names ? '' : [...new Set([...u.searchParams.keys()].map((k) => (k.length <= 64 && /^[a-z_][a-z0-9_-]*([:.][A-Za-z0-9_-]+)*$/.test(k) ? k : '{param}')))].sort().join(',');
   return `${method.toUpperCase()} ${path}${q ? `?${q}` : ''}`;
 }
 
-// MedplumClient's fetch: counts and times the requests made inside a timed() call (per call, so concurrent calls never mix).
-export const countingFetch: typeof fetch = async (input, init) => {
+// Times the requests made inside a timed() call by pattern (per call, so concurrent calls never mix). label '': GA's store,
+// also counted in `requests`; 'hospital ': a hospital portal (smart/fetch.ts).
+const tracked = (label: string): typeof fetch => async (input, init) => {
   const s = calls.getStore();
   if (!s) return fetch(input, init);
-  s.n++;
+  if (!label) s.n++;
   const t0 = performance.now();
   try { return await fetch(input, init); } finally {
     try { // a log problem never fails the request (time to response headers)
-      const r = (s.reqs[pattern(input, s.names, init?.method)] ??= [0, 0]);
+      const r = (s.reqs[label + pattern(input, s.names, init?.method)] ??= [0, 0]);
       r[0]++;
       r[1] += Math.round(performance.now() - t0);
     } catch {}
   }
 };
+export const countingFetch = tracked(''), hospitalFetch = tracked('hospital ');
 
 // Fire and forget: a log problem never fails or slows a call. shortcut: a prune racing an append can drop that one line.
+const writing = new Set<Promise<void>>();
 export function record(l: Omit<Line, 't'>): void {
   if (process.env.VITEST && process.env.GA_PERF_TEST !== '1') return; // tests never write the real .ga
   const f = file();
-  void (async () => {
+  const w = (async () => {
     await mkdir(dirname(f), { recursive: true, mode: 0o700 });
     await appendFile(f, `${JSON.stringify({ t: new Date().toISOString(), ...l, app: l.app.slice(0, 40) })}\n`, { mode: 0o600 });
     if (Date.now() - (pruned.get(f) ?? 0) < DAY) return;
@@ -56,7 +59,11 @@ export function record(l: Omit<Line, 't'>): void {
     const keep = readFileSync(f, 'utf8').split('\n').filter((x) => (parse(x)?.t ?? '') >= new Date(Date.now() - 30 * DAY).toISOString());
     writeAtomic(f, keep.map((x) => `${x}\n`).join(''), 0o600);
   })().catch(() => {});
+  writing.add(w);
+  void w.finally(() => writing.delete(w));
 }
+// For a process or thread about to exit: the log lines still being written.
+export const flushPerf = async (): Promise<void> => { await Promise.all([...writing]); };
 
 export async function timed<R extends { isError?: boolean; content?: { type: string; text?: string }[] }>(tool: string, app: string, run: () => Promise<R>): Promise<R> {
   const s: Calls = { n: 0, reqs: {}, names: tool !== 'fhir_search' }, t0 = performance.now();

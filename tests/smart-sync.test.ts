@@ -1,11 +1,12 @@
 // syncSource's error paths against the synthetic mock portal and a fake client that records Endpoint writes (no Medplum).
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { MedplumClient } from '@medplum/core';
 import type { Endpoint, Resource } from '@medplum/fhirtypes';
 import { takeLock } from '../src/lock.ts';
+import { flushPerf } from '../src/perf.ts';
 import { disconnectSource } from '../src/smart/actions.ts';
 import { loadSecret, saveSecret, writeApp, writeSources } from '../src/smart/store.ts';
 import type { SourceRec } from '../src/smart/store.ts';
@@ -53,6 +54,25 @@ const setup = (app = { clientId: 'synthetic-client' }) => {
 const ext = (r: Resource, url: string) => (r as Endpoint).extension?.find((x) => x.url === url);
 
 describe('syncSource', () => {
+  it('logs one perf line per sync: failed when the sync fails, hospital requests by type, no hospital address or patient id', async () => {
+    const { dir, src, client } = setup();
+    const old = process.env.GA_CONFIG;
+    process.env.GA_PERF_TEST = '1';
+    process.env.GA_CONFIG = join(dir, 'config.json');
+    try {
+      await syncSource(client, dir, src, 'p');
+      await flushPerf();
+    } finally {
+      delete process.env.GA_PERF_TEST;
+      process.env.GA_CONFIG = old;
+    }
+    const text = readFileSync(join(dir, 'perf.jsonl'), 'utf8');
+    const [l] = text.trim().split('\n').map((x) => JSON.parse(x));
+    expect(l).toMatchObject({ tool: 'sync', ok: false });
+    expect(Object.keys(l.reqs)).toContain('hospital GET MedicationRequest?patient');
+    expect(text).not.toMatch(/127\.0\.0\.1|synthetic-patient|mock/);
+  });
+
   it('a refused medication list fails the sync naming the type; nothing is imported and last success stays', async () => {
     const { dir, src, client, writes } = setup();
     const r = await syncSource(client, dir, src, 'p');

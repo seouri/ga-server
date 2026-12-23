@@ -1,4 +1,5 @@
 // Sync one or all SMART sources into GA: token -> fetch -> map -> Binaries -> importResources -> Endpoint status.
+import { timed } from '../perf.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -176,7 +177,8 @@ export async function syncSource(
   const lock = await takeLock(join(dir, `${src.key}.sync.lock`), opts.lockWaitMs ?? 30_000);
   if (!lock) return busy(client, src, patientId);
   try {
-    return await runSync(client, dir, src, patientId, opts);
+    // Perf log: hospital and store requests by pattern, never which hospital (its address names where the person gets care).
+    return (await timed('sync', 'ga', async () => { const r = await runSync(client, dir, src, patientId, opts); return { r, isError: r.status === 'error' }; })).r;
   } finally {
     rmSync(lock, { force: true });
   }

@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { MedplumClient } from '@medplum/core';
 import { buildMcpServer } from '../src/mcp.ts';
-import { countingFetch, perfSummary, record, timed } from '../src/perf.ts';
+import { countingFetch, flushPerf, perfSummary, record, timed } from '../src/perf.ts';
 
 let dir: string, f: string;
 const old = process.env.GA_CONFIG;
@@ -146,4 +146,27 @@ test('a path word that is not a stored resource type or a known path part is not
   await settle();
   expect(Object.keys(lines()[0].reqs).sort()).toEqual(['GET Observation/_search', 'GET Observation/{id}/_history/{id}', 'GET auth/{id}', 'GET {id}', 'GET {id}/{id}', 'GET DocumentReference/{id}'].sort());
   expect(readFileSync(f, 'utf8')).not.toMatch(/etformin|Hiv/);
+});
+
+test('a hospital request is logged as such from its resource type on, not counted as a store request; host and base path never', async () => {
+  vi.stubGlobal('fetch', async () => new Response('{}'));
+  const { hospitalFetch } = await import('../src/perf.ts');
+  await timed('sync', 'a', async () => {
+    await hospitalFetch('https://fhir.SECRET-HOST.org/api/FHIR/R4/Observation?patient=SECRET-P&category=laboratory&_count=100');
+    await hospitalFetch('https://fhir.SECRET-HOST.org/api/FHIR/R4/Binary/SECRET-B');
+    return { content: [] };
+  });
+  await flushPerf();
+  const [l] = lines();
+  expect(l.requests).toBe(0);
+  expect(Object.keys(l.reqs).sort()).toEqual(['hospital GET Binary/{id}', 'hospital GET Observation?_count,category,patient']);
+  expect(readFileSync(f, 'utf8')).not.toMatch(/SECRET|api|FHIR/);
+});
+
+test('an import logs one line named by its kind, failed when it throws; flushPerf waits for the write', async () => {
+  const { importAny } = await import('../src/import.ts');
+  await expect(importAny({} as MedplumClient, { patientId: 'p' } as never, join(dir, 'SECRET-NAME.json'))).rejects.toThrow(/fhir-base/);
+  await flushPerf();
+  expect(lines()).toEqual([expect.objectContaining({ tool: 'import fhir-export', ok: false })]);
+  expect(readFileSync(f, 'utf8')).not.toContain('SECRET');
 });

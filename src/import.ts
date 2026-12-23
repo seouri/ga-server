@@ -1,3 +1,4 @@
+import { timed } from './perf.ts';
 import type { MedplumClient } from '@medplum/core';
 import { importAppleHealth } from './apple/import.ts';
 import type { BatchOpts } from './batches.ts';
@@ -28,6 +29,10 @@ export function detectKind(path: string): ImportKind {
 // opts.tz: EHI export zone (already validated by the caller). The batch options resume an import (src/import-jobs.ts).
 export async function importAny(client: MedplumClient, cfg: GaConfig, path: string, opts: { tz?: string; fhirBase?: string } & BatchOpts = {}): Promise<unknown> {
   const kind = detectKind(path);
+  return (await timed(`import ${kind}`, 'ga', async () => ({ r: await importKind(client, cfg, path, kind, opts), isError: false }))).r; // perf log: the kind, never the path
+}
+
+async function importKind(client: MedplumClient, cfg: GaConfig, path: string, kind: ImportKind, opts: { tz?: string; fhirBase?: string } & BatchOpts): Promise<unknown> {
   if (kind === 'pdf') throw new GaError(`PDFs are extracted by your agent: ask it to import ${path}, or pass --llm api`);
   if (kind === 'apple') return importAppleHealth(client, cfg, path, cfg.patientId, opts);
   if (kind === 'ehi') return importEhi(client, cfg, path, cfg.patientId, opts.tz, opts);

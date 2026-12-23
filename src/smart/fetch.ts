@@ -6,6 +6,7 @@ import { rtfToText } from '../ehi/rtf.ts';
 import { COMPARTMENT } from '../engine.ts';
 import { SINGULAR_ID } from '../identity.ts';
 import { walkReferences } from '../patient.ts';
+import { hospitalFetch } from '../perf.ts';
 import type { SourceRec } from './store.ts';
 
 const CATEGORIES: Record<string, string[]> = {
@@ -67,7 +68,7 @@ export async function fetchAll(
     const u = new URL(url, `${base}/`).href;
     if (!inside(u)) throw new GaError(`${what}: URL outside the FHIR base`);
     const bearer = typeof token === 'string' ? token : await token();
-    const r = await fetch(u, { headers: { authorization: `Bearer ${bearer}`, accept }, signal: AbortSignal.timeout(60_000) });
+    const r = await hospitalFetch(u, { headers: { authorization: `Bearer ${bearer}`, accept }, signal: AbortSignal.timeout(60_000) });
     if (r.status === 401 || (r.status >= 500 && !skip5xx)) {
       await r.body?.cancel(); // release the socket
       throw new GaError(`${what}: HTTP ${r.status}`);

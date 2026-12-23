@@ -1,6 +1,7 @@
 // import_file jobs. A record per job at <gateway dir>/imports/<id>/job.json; jobs run one at a time, each attempt in a worker
 // thread with a capped heap (an out-of-memory import ends the worker, never the gateway). The worker saves a checkpoint after
 // each committed batch, so a retry or a gateway restart (resumeJobs) carries on from there with the same report.
+import { flushPerf } from './perf.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -258,5 +259,6 @@ function sum(total: Report | undefined, r: Report): Report {
 if (!isMainThread && workerData?.importJob) {
   const { dir, id } = workerData.importJob as { dir: string; id: string };
   await runJob(dir, id);
+  await flushPerf(); // its perf log line, before the thread ends
   process.exit(0); // ends this thread only; open sockets would otherwise keep it alive
 }
