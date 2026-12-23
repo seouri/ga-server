@@ -71,3 +71,19 @@ it('bodiesHeld: only a hospital copy of the same version whose every attachment 
   expect(queries[0].get('identifier')).toContain('urn:ga-server:id:smart:mock|DocumentReference/same');
   expect(queries[0].get('subject')).toBe('Patient/p');
 });
+
+it('bodiesHeld looks records up 50 at a time per type and counts the hits of every batch', async () => {
+  const T = '2026-09-01T11:00:00Z';
+  const incoming = [...Array.from({ length: 120 }, (_, i) => doc(`d${i}`, T)), { ...doc('r0', T), resourceType: 'DiagnosticReport' } as Resource];
+  const queries: [string, string[]][] = [];
+  const client = {
+    searchResources: async (t: string, q: URLSearchParams) => {
+      const ids = q.get('identifier')!.split(',').map((x) => x.split('|')[1]);
+      queries.push([t, ids]);
+      return ids.map((v) => ({ ...stored(v.split('/')[1], T, { data: 'eA==' }), resourceType: t, identifier: [{ system: 'urn:ga-server:id:smart:mock', value: v }] }));
+    },
+  } as never;
+  const got = await bodiesHeld(client, { key: 'mock' } as SourceRec, 'p')(incoming);
+  expect(queries.map(([t, ids]) => [t, ids.length])).toEqual([['DocumentReference', 50], ['DocumentReference', 50], ['DocumentReference', 20], ['DiagnosticReport', 1]]);
+  expect(got.size).toBe(121);
+});
