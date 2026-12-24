@@ -21,9 +21,9 @@ export const vitalSearches = (name: string): [string, string][] => {
   const c = conceptNamed(name);
   return [['code:text', name], ...(c?.kind === 'vital' ? [['code', codesFor(c.name).map((x) => `${x.system}|${x.code}`).join(',')] as [string, string]] : [])];
 };
-// Merged searches: one row per record, newest first, undated last.
-export const newestFirst = <R extends { id?: string; date?: string }>(rows: R[]): R[] =>
-  [...new Map(rows.map((r) => [r.id, r])).values()].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+// Merged searches: one row per record, newest first, undated last; one date's rows by name (the store's order varies).
+export const newestFirst = <R extends { id?: string; date?: string; name?: string }>(rows: R[]): R[] =>
+  [...new Map(rows.map((r) => [r.id, r])).values()].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || (a.name ?? '').localeCompare(b.name ?? ''));
 
 export function vitalRow(o: Observation): VitalRow {
   const { source, ...row } = labRow(o);

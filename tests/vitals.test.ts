@@ -3,7 +3,7 @@ import type { MedplumClient } from '@medplum/core';
 import type { Observation } from '@medplum/fhirtypes';
 import { growthZ } from '../src/growth.ts';
 import { healthSummary } from '../src/health.ts';
-import { vitalRow, vitals } from '../src/vitals.ts';
+import { newestFirst, vitalRow, vitals } from '../src/vitals.ts';
 
 const apple = { tag: [{ system: 'urn:ga-server:tag', code: 'src-apple-health' }] };
 const o = (text: string, extra: Partial<Observation> = {}): Observation => ({ resourceType: 'Observation', id: text, status: 'final', code: { text }, effectiveDateTime: '2025-01-01', ...extra });
@@ -31,8 +31,8 @@ test('vitals: readings query vital signs and activity readings; daily keeps only
   const d = await vitals(client, 'p', { daily: true, limit: 1 });
   expect(seen[2].getAll('category')).toEqual(['activity']); // 'weight' searched twice: by text and by its concept codes
   expect(seen[2].get('_tag')).toBe('urn:ga-server:tag|src-apple-health');
-  expect(d).toMatchObject({ rows: [{ kind: 'daily total' }], truncated: true, hint: expect.any(String) });
-  expect((await vitals(client, 'p', { daily: true })).rows.map((r) => r.kind)).toEqual(['daily total', 'nightly']);
+  expect(d).toMatchObject({ rows: [{ kind: 'nightly' }], truncated: true, hint: expect.any(String) });
+  expect((await vitals(client, 'p', { daily: true })).rows.map((r) => r.kind)).toEqual(['nightly', 'daily total']); // one date: by name
   await expect(vitals(client, 'p', { until: '2024-13-01' })).rejects.toThrow(/until must be/);
   // No summary for the name (e.g. weight): the readings come back, labelled.
   const weight = [o('Body weight', { meta: apple })];
@@ -199,4 +199,10 @@ test('health_summary reads the Patient once and shares it with every section', a
   expect(s.patient).toMatchObject({ sex: 'female' });
   expect(Array.isArray(s.vitals) && s.vitals.some((r) => r.value === '24.2 kg/m2')).toBe(true);
   expect(reads).toBe(1);
+});
+
+test('newestFirst: rows of one date come in name order, whatever order the store returned them in', () => {
+  const rows = [{ id: '2', date: '2026-03-01', name: 'Steps' }, { id: '1', date: '2026-03-01', name: 'Heart rate' }, { id: '3', date: '2026-03-02', name: 'Sleep' }];
+  expect(newestFirst(rows).map((r) => r.name)).toEqual(['Sleep', 'Heart rate', 'Steps']);
+  expect(newestFirst([...rows].reverse()).map((r) => r.name)).toEqual(['Sleep', 'Heart rate', 'Steps']);
 });

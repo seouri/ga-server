@@ -150,4 +150,5 @@ Repeatable reports live in `.claude/skills/<name>/SKILL.md` (Claude Code runs th
 
 - `ga`: answer a health question strictly from GA with citations ("/ga <question>"). Follow `.claude/skills/ga/SKILL.md`.
 - `ga-import`: import a file or folder ("/ga-import <path>"): PDFs and images by the PDF extraction rules above, anything else via `ga import`.
+- `ga-perf`: maintainers: make GA's slowest tool call faster on a synthetic record (`scripts/perf-bench.ts`; outputs must stay the same, store requests within `tests/perf-budget.json`) and open a pull request, never merging ("/ga-perf optimize [tool]"). Follow `.claude/skills/ga-perf/SKILL.md`.
 - `ga-lipids`: lipid panel trend chart ("ga lipids", "chart my cholesterol"). Run `node .claude/skills/ga-lipids/build.ts [since YYYY]` from the repo root and relay its summary.

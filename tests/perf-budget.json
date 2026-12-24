@@ -1,0 +1,18 @@
+{
+ "health_summary {}": 47,
+ "lab_results {\"name\":\"ldl\"}": 2,
+ "lab_results {\"summary\":true}": 2,
+ "lab_results {\"name\":[\"a1c\",\"glucose\"],\"since\":\"2020-01-01\"}": 2,
+ "current_medications {}": 6,
+ "current_problems {}": 6,
+ "allergies {}": 6,
+ "vitals {\"name\":\"weight\"}": 5,
+ "vitals {\"name\":\"bmi\"}": 12,
+ "vitals {\"daily\":true}": 2,
+ "notes_search {\"text\":\"note\"}": 11,
+ "fhir_search {\"resourceType\":\"Observation\",\"params\":{\"code\":\"http://loinc.org|2345-7\"}}": 2,
+ "whats_new {}": 42,
+ "health_maintenance {\"asOf\":\"2026-07-01\"}": 12,
+ "vaccine_gaps {\"asOf\":\"2026-07-01\"}": 4,
+ "concepts_to_review {}": 14
+}
