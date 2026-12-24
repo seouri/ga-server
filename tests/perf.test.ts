@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -212,4 +213,17 @@ test('perfReport: a report too long for a link gives the plain new-issue link; a
   expect(r.url).toBe('https://github.com/seouri/ga-server/issues/new?title=Performance+report');
   writeFileSync(f, '');
   expect(perfReport(7, f).url).toBeUndefined();
+});
+
+test('ga perf takes --days and --share in either order and refuses anything else', () => {
+  writeFileSync(f, `${JSON.stringify({ t: new Date().toISOString(), tool: 'vitals', app: 'ga', ms: 5, ok: true, requests: 1 })}\n`);
+  const run = (...a: string[]) => spawnSync('node', ['src/cli.ts', 'perf', ...a], { env: { ...process.env, GA_CONFIG: join(dir, 'config.json') }, encoding: 'utf8' });
+  for (const a of [['--share', '--days', '1'], ['--days', '1', '--share']]) {
+    const r = run(...a);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('last 1 day.');
+    expect(r.stdout).toContain('https://github.com/seouri/ga-server/issues/new?title=Performance+report&body=');
+  }
+  expect(run('--days', '2').stdout).toMatch(/^tool +calls/);
+  for (const a of [['--days', '0'], ['--days'], ['--share', 'x']]) expect(run(...a).status).not.toBe(0);
 });
