@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { Basic, Observation, Resource } from '@medplum/fhirtypes';
+import type { Basic, Endpoint, Observation, Resource } from '@medplum/fhirtypes';
 import type { MedplumClient } from '@medplum/core';
 import { byTheWay, healthMaintenance, combine, epicPlans, performedOf, REMINDER, upcoming, vaccineItems } from '../src/maintenance.ts';
 import type { Item } from '../src/maintenance.ts';
@@ -423,4 +423,38 @@ test('a failed list read is not left unhandled when health maintenance stops bef
   const client = { readResource: async () => ({ resourceType: 'Patient' }), searchResourcePages: async function* () { yield []; } } as unknown as MedplumClient;
   await expect(healthMaintenance(client, 'p', '2026-12-20', undefined, undefined, { records: Promise.reject(new Error('lists failed')), endpoints: Promise.resolve([]) }))
     .rejects.toThrow(/birthDate/);
+});
+
+const sharedClient = (rs: Record<string, object[]>) => ({
+  readResource: async () => ({ resourceType: 'Patient', birthDate: '1976-01-01', gender: 'male' }),
+  searchResourcePages: async function* (type: string) { yield rs[type] ?? []; },
+}) as unknown as MedplumClient;
+
+test('a failed list read: health maintenance reads the problems, medications and Endpoints itself, as without sharing', async () => {
+  const client = sharedClient({ MedicationRequest: [{ ...onStatin, authoredOn: '2026-11-03' }], Condition: [fattyLiver] });
+  const alone = await healthMaintenance(client, 'p', '2026-12-20');
+  const failed = Promise.reject(new Error('lists failed'));
+  expect(await healthMaintenance(client, 'p', '2026-12-20', undefined, undefined, { records: failed, endpoints: failed })).toEqual(alone);
+});
+
+test('shared Endpoints in the store\'s _lastUpdated order: of two for one source, the later saved decides', async () => {
+  const ep = (lastUpdated: string, lastSuccess: string) => ({ resourceType: 'Endpoint', meta: { lastUpdated }, identifier: [{ system: 'urn:ga-server:id:smart-source', value: 'k' }],
+    extension: [{ url: 'urn:ga-server:ext:smart-patient', valueReference: { reference: 'Patient/p' } }, { url: 'urn:ga-server:ext:smart-last-success', valueDateTime: lastSuccess }] });
+  // Saved last: its last sync returned the statin (current). Saved first, a stale copy whose later sync did not.
+  const newer = ep('2026-06-01T00:00:00Z', '2026-11-10T00:00:00Z'), stale = ep('2026-01-01T00:00:00Z', '2026-12-01T00:00:00Z');
+  const statin = { ...onStatin, authoredOn: '2026-11-03', identifier: [{ system: 'urn:ga-server:id:smart:k', value: 'MedicationRequest/1' }],
+    extension: [{ url: 'urn:ga-server:ext:last-seen', valueDateTime: '2026-11-10T00:00:00Z' }] };
+  const client = sharedClient({ MedicationRequest: [statin], Endpoint: [stale, newer] });
+  const alone = await healthMaintenance(client, 'p', '2026-12-20');
+  expect(alone.items.some((i) => i.topic === 'statin-lipids')).toBe(true);
+  const shared = await healthMaintenance(sharedClient({}), 'p', '2026-12-20', undefined, undefined,
+    { records: Promise.resolve([statin] as unknown as Resource[]), endpoints: Promise.resolve([newer, stale] as unknown as Endpoint[]) });
+  expect(shared).toEqual(alone);
+});
+
+test('a shared record with no lastUpdated sorts first, as the oldest', async () => {
+  const undated = { ...onStatin, id: 'm2', medicationCodeableConcept: { text: 'rosuvastatin 10 mg tablet' }, authoredOn: '2026-11-03' };
+  const dated = { ...onStatin, id: 'm1', authoredOn: '2026-11-03', meta: { lastUpdated: '2026-06-01T00:00:00Z' } };
+  const r = await healthMaintenance(sharedClient({}), 'p', '2026-12-20', undefined, undefined, { records: Promise.resolve([dated, undated] as unknown as Resource[]), endpoints: Promise.resolve([]) });
+  expect(r.items.find((i) => i.topic === 'statin-lipids')?.guideline?.reason).toMatch(/^On rosuvastatin /);
 });
