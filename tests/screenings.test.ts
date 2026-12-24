@@ -285,4 +285,7 @@ test('evidence an agent read from a document says so', () => {
   // a method of several tests on one day (FIB-4 labs) carries the flag of the record shown
   const day = (d: string) => [lab('AST', d), lab('ALT', d), lab('Platelet count', d)].map((o) => ({ ...o, ...ai }));
   expect(mon(day('2026-11-03'), [liver], 'fatty-liver-fib4', '2026-12-20').last).toMatchObject({ flags: ['read from a document by AI'] });
+  // a day with one AI-read part says so, whichever part came first
+  const mixed = [lab('AST', '2026-11-03'), lab('ALT', '2026-11-03'), { ...lab('Platelet count', '2026-11-03'), ...ai }];
+  expect(mon(mixed, [liver], 'fatty-liver-fib4', '2026-12-20').last).toMatchObject({ id: 'Observation/AST-2026-11-03', flags: ['read from a document by AI'] });
 });

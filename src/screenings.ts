@@ -106,6 +106,7 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
         if (!matches(m, f)) return;
         const days = parts.get(`${t.id}#${i}`) ?? new Map();
         const d = days.get(f.date) ?? { js: new Set(), ref: { ...(r.meta?.source && { source: basename(r.meta.source) }), ...(r.id && { id: `${r.resourceType}/${r.id}` }), ...aiFlags(r) } };
+        if (!d.ref.flags) Object.assign(d.ref, aiFlags(r)); // any AI-read part flags the day
         parts.set(`${t.id}#${i}`, days.set(f.date, (d.js.add(j), d)));
       }));
       const hits = t.doneBy.filter((d) => matches(d, f) && !(d.minAge && ageOn(input.birthDate, f.date) < d.minAge));
