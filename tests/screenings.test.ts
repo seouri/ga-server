@@ -232,6 +232,11 @@ test('with prediabetes: an A1c or a fasting glucose at least yearly', () => {
   expect(mon([lab('Hemoglobin A1c', '2026-05-02')], [statin], 'prediabetes-glucose', '2026-12-20').status).toBe('not for you');
 });
 
+test('the prediabetes check counts the same tests as the diabetes screening, yearly', () => {
+  const of = (id: string) => rules.topics.find((t) => t.id === id)!.doneBy.map(({ years: _, ...m }) => m);
+  expect(of('prediabetes-glucose')).toEqual(of('diabetes'));
+});
+
 test('with fatty liver: FIB-4 labs count only when AST, ALT and platelets share a day', () => {
   const day = (d: string) => [lab('AST', d), lab('ALT (SGPT)', d), lab('Platelet count', d)];
   // the day's proof names one of its records, so the person can open it

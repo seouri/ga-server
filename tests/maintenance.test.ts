@@ -458,3 +458,10 @@ test('a shared record with no lastUpdated sorts last, as the store sorts it', as
   const r = await healthMaintenance(sharedClient({}), 'p', '2026-12-20', undefined, undefined, { records: Promise.resolve([undated, dated] as unknown as Resource[]), endpoints: Promise.resolve([]) });
   expect(r.items.find((i) => i.topic === 'statin-lipids')?.guideline?.reason).toMatch(/^On atorvastatin /);
 });
+
+test('with prediabetes: a recorded A1c follow-up joins the diabetes check, and its date drives it', async () => {
+  const fu = rem('followup', 'HEMOGLOBIN A1C', '2026-11-03', [{ url: 'urn:ga-server:ext:due', valueDate: '2027-02-01' }]);
+  const items = (await withBasics([fu], '1971-01-01', 'female', '2026-11-03')).items;
+  expect(items.filter((i) => /a1c/i.test(i.name))).toHaveLength(1);
+  expect(items.find((i) => i.topic === 'prediabetes-glucose')).toMatchObject({ kind: 'monitoring', dueDate: '2027-02-01' });
+});

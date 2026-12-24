@@ -60,7 +60,8 @@
     { "name": "A1c", "types": ["Observation", "DiagnosticReport"], "codes": ["http://loinc.org|4548-4", "http://loinc.org|17856-6", "http://loinc.org|4549-2"], "text": ["a1c", "hba1c"], "years": 1 },
     { "name": "fasting glucose", "types": ["Observation", "DiagnosticReport"], "codes": ["http://loinc.org|1558-6"], "text": ["fasting glucose"], "years": 1, "not": ["urine"] }
    ],
-   "why": "In people with prediabetes, monitor for the development of diabetes at least annually; modify frequency of testing based on individual risk assessment."
+   "why": "In people with prediabetes, monitor for the development of diabetes at least annually; modify frequency of testing based on individual risk assessment.",
+   "epic": ["A1C", "HBA1C", "FASTING GLUCOSE"]
   }
  ]
 }
