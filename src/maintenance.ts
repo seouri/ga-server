@@ -142,7 +142,7 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
     // Joined to a screening or monitoring item: that rule reads the records itself, and its evidence dated from the day the
     // follow-up was recorded to asOf completes the follow-up. Not a vaccine: a dose on file is not the next dose a clinician planned.
     const e = !r && plan.from === 'agent' && (item.kind === 'screening' || item.kind === 'monitoring') ? item.evidence.find((x) => x.date >= plan.asOf && x.date <= day) : undefined;
-    if (e) doneBy.set(plan, { name: e.by, date: e.date, id: e.id ?? '', ...(e.flags && { flags: e.flags }) });
+    if (e) doneBy.set(plan, { name: e.by, date: e.date, id: e.id ?? '' });
     else if (!r) doneBy.delete(plan);
     if (!item.doctorsPlan || (rank(plan) && (!rank(item.doctorsPlan) || rank(plan)! < rank(item.doctorsPlan)!))) item.doctorsPlan = plan;
   }
