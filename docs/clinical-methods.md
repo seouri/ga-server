@@ -178,7 +178,7 @@ Risk factors as quoted in the rule file: lung, "20 pack-year smoking history and
 - **History exclusions.** A hysterectomy (not supracervical) for cervical screening, or a bilateral mastectomy for breast screening, turns the item into "discuss": GA does not decide that the screening no longer applies.
 - **Statuses.** Outside the age range or the wrong sex: "not for you". Sex-specific topic and no male/female sex in the record: "discuss". No qualifying record: "due". Due date passed: "overdue". Due within 90 days: "due soon". Otherwise "done".
 - **Grade C** (PSA) is always "discuss", worded "worth discussing with your doctor".
-- **Risk-based topics** are "discuss" unless a current screening is on record ("done" or "due soon"), because GA cannot check the risk factor.
+- **Risk-based topics** are "discuss" unless a current screening is on record ("done" or "due soon"), because GA cannot check the risk factor. A lapsed screening says when the next one was due, for when the risk factor applies ("If it applies, the next was due ..."), with no due date of its own.
 
 ### How the doctor's plan is combined
 

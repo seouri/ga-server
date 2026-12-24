@@ -163,7 +163,7 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
     else [status, reason] = [dueDate <= addDays(day, SOON_DAYS) ? 'due soon' : 'done', `Last ${b.by} on ${b.date}; next due ${dueDate}.`];
     // GA cannot check the risk factor: only a current screening on record answers it.
     if (t.riskBased && status !== 'done' && status !== 'due soon') {
-      return out('discuss', `For people with "${t.riskBased}" (the guideline's words); whether that applies to you is worth discussing with your doctor.${seen}`, { ...(last && { last }) });
+      return out('discuss', `For people with "${t.riskBased}" (the guideline's words); whether that applies to you is worth discussing with your doctor.${seen}${status === 'overdue' ? ` If it applies, the next was due ${dueDate}.` : ''}`, { ...(last && { last }) });
     }
     return out(status, reason + note, { ...(dueDate && { dueDate }), ...(last && { last }) });
   });

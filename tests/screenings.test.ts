@@ -86,6 +86,11 @@ test('risk-based topics are discuss with the quoted words', () => {
   // A screening already on record that is still current is reported as done.
   expect(item([proc('2026-06-01', { coding: [{ system: CPT, code: '71271' }] })], 'lung')).toMatchObject({ status: 'done', dueDate: '2027-06-01' });
   expect(item([proc('2020-06-01', { coding: [{ system: CPT, code: '71271' }] })], 'lung').status).toBe('discuss');
+  // a lapsed screening still says when the next one was due, for when it applies (no due date: GA can't tell it applies)
+  const lapsed = item([proc('2024-07-26', { coding: [{ system: CPT, code: '71271' }] })], 'lung');
+  expect(lapsed.reason).toMatch(/Last low-dose CT of the chest on 2024-07-26\. If it applies, the next was due 2025-07-26\.$/);
+  expect(lapsed.dueDate).toBeUndefined();
+  expect(lung.reason).not.toContain('If it applies');
 });
 
 test('grade C reads worth discussing', () => {
