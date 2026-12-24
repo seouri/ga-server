@@ -397,22 +397,27 @@ test("a recorded follow-up joined to a vaccine stays the doctor's plan: a dose o
 });
 
 test('given the records the list read already holds (health_summary, whats_new), it reads none of them again and answers the same', async () => {
-  const older = { ...fattyLiver, id: 'c2', meta: { lastUpdated: '2026-01-01T00:00:00Z' } }, newer = { ...fattyLiver, id: 'c1', meta: { lastUpdated: '2026-06-01T00:00:00Z' } };
-  const med = { ...onStatin, authoredOn: '2026-11-03', meta: { lastUpdated: '2026-03-01T00:00:00Z' } };
+  // Two current statins: atorvastatin stored first but updated later, so the store's _lastUpdated order puts rosuvastatin first,
+  // and the reason names the first current match.
+  const rosu = { ...onStatin, id: 'm2', medicationCodeableConcept: { text: 'rosuvastatin 10 mg tablet' }, authoredOn: '2026-11-03', meta: { lastUpdated: '2026-01-01T00:00:00Z' } };
+  const ator = { ...onStatin, id: 'm1', authoredOn: '2026-11-03', meta: { lastUpdated: '2026-06-01T00:00:00Z' } };
+  const liver = { ...fattyLiver, meta: { lastUpdated: '2026-03-01T00:00:00Z' } };
   const read: string[] = [];
   const client = (own: boolean) => ({
     readResource: async () => ({ resourceType: 'Patient', birthDate: '1976-01-01', gender: 'male' }),
     searchResourcePages: async function* (type: string) {
       read.push(type);
-      yield !own ? [] : type === 'MedicationRequest' ? [med] : type === 'Condition' ? [older, newer] : []; // the store's _lastUpdated order
+      yield !own ? [] : type === 'MedicationRequest' ? [rosu, ator] : type === 'Condition' ? [liver] : []; // the store's _lastUpdated order
     },
   }) as unknown as MedplumClient;
   const alone = await healthMaintenance(client(true), 'p', '2026-12-20');
   read.length = 0;
-  const shared = await healthMaintenance(client(false), 'p', '2026-12-20', undefined, undefined, { records: Promise.resolve([newer, med, older] as unknown as Resource[]), endpoints: Promise.resolve([]) });
+  const shared = await healthMaintenance(client(false), 'p', '2026-12-20', undefined, undefined, { records: Promise.resolve([ator, liver, rosu] as unknown as Resource[]), endpoints: Promise.resolve([]) });
   expect(read.filter((t) => ['Condition', 'MedicationStatement', 'MedicationRequest', 'Endpoint'].includes(t))).toEqual([]);
+  expect(shared.items.find((i) => i.topic === 'statin-lipids')?.guideline?.reason).toMatch(/^On rosuvastatin /);
   expect(shared).toEqual(alone);
 });
+
 
 test('a failed list read is not left unhandled when health maintenance stops before using it', async () => {
   const client = { readResource: async () => ({ resourceType: 'Patient' }), searchResourcePages: async function* () { yield []; } } as unknown as MedplumClient;
