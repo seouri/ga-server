@@ -1,10 +1,9 @@
 // GA's read tools on a synthetic record: time, store requests and an output fingerprint per tool call (used by /ga-perf and
-// the request-count budget in tests/perf-budget.test.ts). Never reads the person's record: a throwaway store, the repo's
+// the request-count budget in tests/perf-bench.test.ts). Never reads the person's record: a throwaway store, the repo's
 // synthetic fixtures and generated labs and vitals, and nothing leaves this machine (any request off 127.0.0.1 is refused).
 //   node scripts/perf-bench.ts [--scale N] [--runs K] [--out file.json] [--compare base.json]
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -74,7 +73,7 @@ export async function bench(o: { scale?: number; runs?: number } = {}): Promise<
     writeFileSync(process.env.GA_CONFIG, JSON.stringify(cfg));
     const { importAny } = await import('../src/import.ts');
     const fx = (p: string) => join(ROOT, 'tests/fixtures', p);
-    const gen = join(mkdtempSync(join(tmpdir(), 'ga-bench-')), 'generated.json');
+    const gen = join(s.dir, 'generated.json'); // removed with the store
     writeFileSync(gen, JSON.stringify(generated(Math.max(1, Math.round(10 * scale)))));
     for (const [path, opts] of [[fx('ccda-synthetic.xml'), {}], [fx('ehi'), { tz: 'America/New_York' }], [fx('apple'), {}],
       [fx('fhir-export/mini.json'), { fhirBase: 'https://bench.example/fhir' }], [gen, { fhirBase: 'https://bench.example/fhir' }]] as const) {
@@ -125,13 +124,14 @@ export function normalize(text: string, start: string): string {
 // Before/after: refuses (exit 1) when any output changed or any call makes more store requests.
 export function compare(base: Result[], now: Result[]): { ok: boolean; table: string } {
   const rows = [['call', 'ms before', 'ms after', 'requests before', 'requests after', 'output']];
-  let ok = true;
+  let ok = base.every((b) => now.some((n) => n.name === b.name)); // a call dropped from the run is refused too
   for (const n of now) {
     const b = base.find((x) => x.name === n.name);
     const same = !b || b.hash === n.hash;
     if (!same || (b && n.requests > b.requests)) ok = false;
     rows.push([n.name, String(b?.ms ?? '-'), String(n.ms), String(b?.requests ?? '-'), String(n.requests), b ? (same ? 'same' : 'CHANGED') : 'new']);
   }
+  for (const b of base) if (!now.some((n) => n.name === b.name)) rows.push([b.name, String(b.ms), '-', String(b.requests), '-', 'MISSING']);
   const w = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
   return { ok, table: rows.map((r) => r.map((c, i) => (i ? c.padStart(w[i]) : c.padEnd(w[i]))).join('  ')).join('\n') };
 }

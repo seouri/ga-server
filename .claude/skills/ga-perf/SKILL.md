@@ -24,7 +24,7 @@ for this (no `.ga/store`, no ga-server MCP tools): measure on the synthetic reco
 4. **Check.** `node scripts/perf-bench.ts --runs 5 --compare /tmp/ga-perf-base.json`. It exits 1 if any call's output changed or
    any call makes more store requests: then fix the change, never the check. Then `npm test` and `npx tsc --noEmit -p .`.
    `tests/perf-bench.test.ts` fails when a call now makes fewer requests: lower those numbers in `tests/perf-budget.json`.
-   Under 10% faster and no fewer requests: drop the branch and report that instead.
+   Under 10% faster and no fewer requests: stop, leave the branch as it is (never delete it), and report the numbers.
 5. **Review.** Get an independent review of the diff (a fresh agent, or `/code-review`) and fix what it finds; rerun step 4.
 6. **Pull request.** Commit (no attribution lines), `git push -u origin perf/<tool>`, then `gh pr create` with: the target and the
    evidence it came from (issue numbers), what changed, and the step-4 table (ms and requests before and after per call, outputs

@@ -12,8 +12,9 @@ test('normalize: store ids numbered by first appearance, this run\'s times <now>
 });
 
 const r = (name: string, requests: number, hash: string): Result => ({ name, ms: 1, requests, reqs: {}, hash, output: '' });
-test('compare: refuses a changed output or more requests; fewer requests and a new call pass', () => {
+test('compare: refuses a changed output, more requests or a dropped call; fewer requests and a new call pass', () => {
   const base = [r('a', 5, 'h1'), r('b', 5, 'h2')];
+  expect(compare(base, [r('a', 5, 'h1')]).ok).toBe(false);
   expect(compare(base, [r('a', 4, 'h1'), r('b', 5, 'h2'), r('c', 9, 'h3')]).ok).toBe(true);
   expect(compare(base, [r('a', 6, 'h1'), r('b', 5, 'h2')]).ok).toBe(false);
   const changed = compare(base, [r('a', 5, 'h1'), r('b', 5, 'hX')]);
