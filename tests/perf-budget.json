@@ -1,5 +1,5 @@
 {
- "health_summary {}": 47,
+ "health_summary {}": 43,
  "lab_results {\"name\":\"ldl\"}": 2,
  "lab_results {\"summary\":true}": 2,
  "lab_results {\"name\":[\"a1c\",\"glucose\"],\"since\":\"2020-01-01\"}": 2,
@@ -11,7 +11,7 @@
  "vitals {\"daily\":true}": 2,
  "notes_search {\"text\":\"note\"}": 11,
  "fhir_search {\"resourceType\":\"Observation\",\"params\":{\"code\":\"http://loinc.org|2345-7\"}}": 2,
- "whats_new {}": 42,
+ "whats_new {}": 38,
  "health_maintenance {\"asOf\":\"2026-07-01\"}": 12,
  "vaccine_gaps {\"asOf\":\"2026-07-01\"}": 4,
  "concepts_to_review {}": 14

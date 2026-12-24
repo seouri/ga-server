@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { Basic, Observation } from '@medplum/fhirtypes';
+import type { Basic, Observation, Resource } from '@medplum/fhirtypes';
 import type { MedplumClient } from '@medplum/core';
 import { byTheWay, healthMaintenance, combine, epicPlans, performedOf, REMINDER, upcoming, vaccineItems } from '../src/maintenance.ts';
 import type { Item } from '../src/maintenance.ts';
@@ -394,4 +394,28 @@ test("a recorded follow-up joined to a vaccine stays the doctor's plan: a dose o
   const zoster: Item = { topic: 'zoster', name: 'Zoster vaccine', kind: 'vaccine', status: 'due', importance: 'medium', dueDate: '2027-03-03', evidence: [{ date: '2026-11-03', by: 'zoster' }] };
   const [i] = combine([], [zoster], [], [fu], rules, '2026-11-10');
   expect(i).toMatchObject({ dueDate: '2027-01-03', doctorsPlan: { from: 'agent' } });
+});
+
+test('given the records the list read already holds (health_summary, whats_new), it reads none of them again and answers the same', async () => {
+  const older = { ...fattyLiver, id: 'c2', meta: { lastUpdated: '2026-01-01T00:00:00Z' } }, newer = { ...fattyLiver, id: 'c1', meta: { lastUpdated: '2026-06-01T00:00:00Z' } };
+  const med = { ...onStatin, authoredOn: '2026-11-03', meta: { lastUpdated: '2026-03-01T00:00:00Z' } };
+  const read: string[] = [];
+  const client = (own: boolean) => ({
+    readResource: async () => ({ resourceType: 'Patient', birthDate: '1976-01-01', gender: 'male' }),
+    searchResourcePages: async function* (type: string) {
+      read.push(type);
+      yield !own ? [] : type === 'MedicationRequest' ? [med] : type === 'Condition' ? [older, newer] : []; // the store's _lastUpdated order
+    },
+  }) as unknown as MedplumClient;
+  const alone = await healthMaintenance(client(true), 'p', '2026-12-20');
+  read.length = 0;
+  const shared = await healthMaintenance(client(false), 'p', '2026-12-20', undefined, undefined, { records: Promise.resolve([newer, med, older] as unknown as Resource[]), endpoints: Promise.resolve([]) });
+  expect(read.filter((t) => ['Condition', 'MedicationStatement', 'MedicationRequest', 'Endpoint'].includes(t))).toEqual([]);
+  expect(shared).toEqual(alone);
+});
+
+test('a failed list read is not left unhandled when health maintenance stops before using it', async () => {
+  const client = { readResource: async () => ({ resourceType: 'Patient' }), searchResourcePages: async function* () { yield []; } } as unknown as MedplumClient;
+  await expect(healthMaintenance(client, 'p', '2026-12-20', undefined, undefined, { records: Promise.reject(new Error('lists failed')), endpoints: Promise.resolve([]) }))
+    .rejects.toThrow(/birthDate/);
 });

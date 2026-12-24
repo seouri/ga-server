@@ -190,7 +190,11 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
 const EVIDENCE_CATEGORIES = new Set(['laboratory', 'vital-signs', 'survey', 'social-history', 'imaging']);
 const NOTE = "Guideline items cite their source. The doctor's plan is shown as of its date. Not medical advice: input for a conversation with your clinician.";
 
-export async function healthMaintenance(client: MedplumClient, patientId: string, asOf = new Date().toLocaleDateString('en-CA'), months?: number, patient?: Promise<Patient>) {
+// lists: the problem and medication records (with their Medications) and the patient's Endpoints a caller already read (listsByKind),
+// so they are not read twice.
+export async function healthMaintenance(client: MedplumClient, patientId: string, asOf = new Date().toLocaleDateString('en-CA'), months?: number, patient?: Promise<Patient>,
+  lists?: { records: Promise<Resource[]>; endpoints: Promise<Endpoint[]> }) {
+  lists?.records.catch(() => undefined); // a failure there is the caller's to report: never unhandled when this stops first
   const p = await (patient ?? client.readResource('Patient', patientId)) as Patient;
   if (!p.birthDate) throw new GaError('Patient has no birthDate in GA');
   const sex = p.gender === 'male' || p.gender === 'female' ? p.gender : undefined;
@@ -212,7 +216,7 @@ export async function healthMaintenance(client: MedplumClient, patientId: string
   const meds = (type: 'MedicationStatement' | 'MedicationRequest') => eachPage(client, type, { subject: ref, _include: `${type}:medication`, _count: '500' }, keep); // includes count toward a page's 1000
   // shortcut: the newest Epic import as stored on the Patient (no scan of the record for installs that predate it); the list tools seed it.
   const newest = Date.parse(p.extension?.find((e) => e.url === NEWEST_IMPORT)?.valueDateTime ?? '');
-  const ctxP = searchAll(client, 'Endpoint', { identifier: `${SOURCE_ID}|` })
+  const ctxP = (lists?.endpoints ?? searchAll(client, 'Endpoint', { identifier: `${SOURCE_ID}|` }))
     .then((eps) => currencyContext([], (eps as Endpoint[]).filter(forPatient(patientId)), Number.isNaN(newest) ? -Infinity : newest));
   const immunity: Evidence[] = [];
   const schedule = loadSchedule();
@@ -229,8 +233,14 @@ export async function healthMaintenance(client: MedplumClient, patientId: string
   });
   const [hm, basics, ctx] = await Promise.all([
     hmP, searchAll(client, 'Basic', { subject: ref, code: `${REMINDER}|` }) as Promise<Basic[]>, ctxP,
-    each('Procedure', 0), each('DiagnosticReport', 1), observations, eachPage(client, 'Condition', { subject: ref }, (p) => { fold(3)(p); keep(p); }),
-    meds('MedicationStatement'), meds('MedicationRequest'),
+    each('Procedure', 0), each('DiagnosticReport', 1), observations,
+    ...lists ? [lists.records.then((rs) => {
+      // In the order of the store's _lastUpdated sort (ties by store order, which these keep: a stable sort), as read below.
+      const of = (type: string) => rs.filter((r) => r.resourceType === type).sort((a, b) => Date.parse(a.meta?.lastUpdated ?? '') - Date.parse(b.meta?.lastUpdated ?? ''));
+      const conditions = of('Condition');
+      fold(3)(conditions);
+      keep([...conditions, ...of('MedicationStatement'), ...of('MedicationRequest'), ...rs.filter((r) => r.resourceType === 'Medication')]);
+    })] : [eachPage(client, 'Condition', { subject: ref }, (p) => { fold(3)(p); keep(p); }), meds('MedicationStatement'), meds('MedicationRequest')],
   ]);
   const drugs = medMap(listed);
   const named = listed.filter((r) => r.resourceType !== 'Medication')

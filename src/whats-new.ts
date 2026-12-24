@@ -301,12 +301,13 @@ export async function whatsNew(client: MedplumClient, patientId: string, eps: Pr
     return { tally: t.result(), labs, meds, notes };
   })();
   // The lists' rows, plus what new medications and status changes need of them: the Medications, and the drugs known before `since`.
-  const meds = new Map<string, Resource>(), before = new Set<string>();
+  const meds = new Map<string, Resource>(), before = new Set<string>(), records: Resource[] = [];
   // One fresh read of the Patient, shared by the lists and health maintenance.
   const person = client.readResource('Patient', patientId, { cache: 'no-cache' }) as Promise<Patient>;
   const listsP = eps.then((e) => listsByKind(client, patientId, e, (page) => {
     for (const [k, m] of medMap(page)) meds.set(k, m);
     for (const k of beforeKeys(page, meds, since)) before.add(k);
+    records.push(...page); // health maintenance's problems and medications too
   }, undefined, person));
   const labsP = (async () => {
     const f = labFold(asOf);
@@ -318,7 +319,7 @@ export async function whatsNew(client: MedplumClient, patientId: string, eps: Pr
     part(listsP),
     part(labsP),
     part(statusItems(client, patientId, since, listsP.then(() => [...meds.values()], () => []))), // names of referenced drugs come from the lists
-    part(healthMaintenance(client, patientId, asOf, undefined, person)),
+    part(healthMaintenance(client, patientId, asOf, undefined, person, { records: listsP.then(() => records), endpoints: eps })),
   ]);
   const errors: Record<string, string> = {};
   const get = <T,>(v: T | { error: string }): T => { if (failed(v)) throw new Error(v.error); return v; };

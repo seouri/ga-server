@@ -3,7 +3,7 @@ import { basename, dirname } from 'node:path';
 import { backupReminder } from './backup/reminder.ts';
 import { defaultConfigPath } from './config.ts';
 import type { MedplumClient } from '@medplum/core';
-import type { Encounter, Endpoint, Observation, Patient } from '@medplum/fhirtypes';
+import type { Encounter, Endpoint, Observation, Patient, Resource } from '@medplum/fhirtypes';
 import { TAG } from './identity.ts';
 import { collect, fit, labResults } from './labs.ts';
 import { concept, type Kind, listsByKind } from './lists.ts';
@@ -38,13 +38,16 @@ export async function healthSummary(client: MedplumClient, patientId: string, ep
     const o = await client.searchOne('Observation', { subject, _tag: `${TAG}|${tag}`, _sort: '-_lastUpdated', _elements: 'meta' }, opts);
     return o ? [{ source, lastImport: o.meta?.lastUpdated?.slice(0, 10) }] : [];
   };
+  // The lists' records, also health maintenance's problems and medications (read once).
+  const records: Resource[] = [];
+  const listsP = eps.then((e) => listsByKind(client, patientId, e, (page) => records.push(...page), undefined, person));
   const [patient, lists, labs, vitals, maintenance, lastVisit, imports] = await Promise.all([
     part(person.then((p: Patient) => ({ age: p.birthDate ? ageOn(p.birthDate, asOf) : undefined, sex: p.gender }))),
-    part(eps.then((e) => listsByKind(client, patientId, e, undefined, undefined, person))),
+    part(listsP),
     part(labResults(client, patientId, { summary: true, keyOnly: true, limit: 1000 })),
     part(Promise.all(VITALS.map(vital)).then((r) => r.flat())),
     // The engine's short view, so a chat app whose tool list predates health_maintenance still answers "what's due" from it.
-    part(healthMaintenance(client, patientId, asOf, undefined, person).then(async (m) => ({
+    part(healthMaintenance(client, patientId, asOf, undefined, person, { records: listsP.then(() => records), endpoints: eps }).then(async (m) => ({
       due: m.items.filter((i) => raiseNow(i, asOf)).map(({ name, kind, status, dueDate, importance }) => ({ name, kind, status, dueDate, importance })),
       upcoming: m.upcoming, byTheWay: m.byTheWay ?? await backupReminder(client, patientId, dirname(defaultConfigPath()), process.env.GA_PUBLIC_URL, new Date()).catch(() => undefined),
       note: 'call health_maintenance for the full list: guideline and doctor\'s-plan dates, why it matters and the citation',
