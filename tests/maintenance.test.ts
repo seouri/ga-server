@@ -452,9 +452,9 @@ test('shared Endpoints in the store\'s _lastUpdated order: of two for one source
   expect(shared).toEqual(alone);
 });
 
-test('a shared record with no lastUpdated sorts first, as the oldest', async () => {
+test('a shared record with no lastUpdated sorts last, as the store sorts it', async () => {
   const undated = { ...onStatin, id: 'm2', medicationCodeableConcept: { text: 'rosuvastatin 10 mg tablet' }, authoredOn: '2026-11-03' };
   const dated = { ...onStatin, id: 'm1', authoredOn: '2026-11-03', meta: { lastUpdated: '2026-06-01T00:00:00Z' } };
-  const r = await healthMaintenance(sharedClient({}), 'p', '2026-12-20', undefined, undefined, { records: Promise.resolve([dated, undated] as unknown as Resource[]), endpoints: Promise.resolve([]) });
-  expect(r.items.find((i) => i.topic === 'statin-lipids')?.guideline?.reason).toMatch(/^On rosuvastatin /);
+  const r = await healthMaintenance(sharedClient({}), 'p', '2026-12-20', undefined, undefined, { records: Promise.resolve([undated, dated] as unknown as Resource[]), endpoints: Promise.resolve([]) });
+  expect(r.items.find((i) => i.topic === 'statin-lipids')?.guideline?.reason).toMatch(/^On atorvastatin /);
 });

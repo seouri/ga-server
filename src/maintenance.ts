@@ -217,8 +217,9 @@ export async function healthMaintenance(client: MedplumClient, patientId: string
   const ownLists = () => Promise.all([eachPage(client, 'Condition', { subject: ref }, (p) => { fold(3)(p); keep(p); }), meds('MedicationStatement'), meds('MedicationRequest')]);
   // shortcut: the newest Epic import as stored on the Patient (no scan of the record for installs that predate it); the list tools seed it.
   const newest = Date.parse(p.extension?.find((e) => e.url === NEWEST_IMPORT)?.valueDateTime ?? '');
-  // In the store's _lastUpdated order (ties by store order, which a stable sort keeps), as eachPage reads them; no date sorts first.
-  const byUpdate = <R extends Resource>(rs: R[]): R[] => [...rs].sort((a, b) => (Date.parse(a.meta?.lastUpdated ?? '') || 0) - (Date.parse(b.meta?.lastUpdated ?? '') || 0));
+  // In the store's _lastUpdated order, as eachPage reads them: by the stored text (no date last), ties in store order (a stable sort).
+  const updated = (r: Resource) => r.meta?.lastUpdated ?? '\uffff';
+  const byUpdate = <R extends Resource>(rs: R[]): R[] => [...rs].sort((a, b) => (updated(a) < updated(b) ? -1 : updated(a) > updated(b) ? 1 : 0));
   const ownEndpoints = () => searchAll(client, 'Endpoint', { identifier: `${SOURCE_ID}|` });
   const ctxP = (lists ? lists.endpoints.then(byUpdate, ownEndpoints) : ownEndpoints())
     .then((eps) => currencyContext([], (eps as Endpoint[]).filter(forPatient(patientId)), Number.isNaN(newest) ? -Infinity : newest));
