@@ -464,4 +464,7 @@ test('with prediabetes: a recorded A1c follow-up joins the diabetes check, and i
   const items = (await withBasics([fu], '1971-01-01', 'female', '2026-11-03')).items;
   expect(items.filter((i) => /a1c/i.test(i.name))).toHaveLength(1);
   expect(items.find((i) => i.topic === 'prediabetes-glucose')).toMatchObject({ kind: 'monitoring', dueDate: '2027-02-01' });
+  // a lab named the other way round joins too
+  const reversed = (await withBasics([rem('followup', 'GLUCOSE, FASTING', '2026-11-03', [{ url: 'urn:ga-server:ext:due', valueDate: '2027-03-01' }])], '1971-01-01', 'female', '2026-11-03')).items;
+  expect(reversed.find((i) => i.topic === 'prediabetes-glucose')?.dueDate).toBe('2027-03-01');
 });

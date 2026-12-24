@@ -1,6 +1,6 @@
 {
  "edition": "Monitoring for conditions and medicines on your record, as of 2026-12-24",
- "_source": "Each topic applies only while a record matching `when` is on the current problem list or medication list (the currency rule). why quotes the recommendation as its cited summary words it: the statin rule from Table 1 of Reamy BV, Am Fam Physician 2026;114(5):449-452 (https://www.aafp.org/afp/2026/1100/editorials-assessing-acc-aha-dyslipidemia-guideline), the fatty liver rule from AGA's news summary of the pathway (https://news.gastro.org/issues/2026/march/aga-updates-masld-care-pathway/); those full texts were not reachable. The prediabetes rule quotes ADA recommendation 3.1 from the full text (PMC12690170); its tests are the USPSTF diabetes screening's (A1c, fasting glucose), as the section names none. Citations and DOIs from PubMed. LOINC codes checked at NLM clinicaltables loinc_items, ICD-10-CM at NLM clinicaltables icd10cm (2026-12-20). afterStart: days after the start (the earliest matching record on file, current or not, so a renewed order does not restart it) by which a first check is due when none is on record since. allOf: a day counts when each listed method matches a record of that day.",
+ "_source": "Each topic applies only while a record matching `when` is on the current problem list or medication list (the currency rule). why quotes the recommendation as its cited summary words it: the statin rule from Table 1 of Reamy BV, Am Fam Physician 2026;114(5):449-452 (https://www.aafp.org/afp/2026/1100/editorials-assessing-acc-aha-dyslipidemia-guideline), the fatty liver rule from AGA's news summary of the pathway (https://news.gastro.org/issues/2026/march/aga-updates-masld-care-pathway/); those full texts were not reachable. The prediabetes rule quotes ADA recommendation 3.1 from the full text (PMC12690170); its tests are the USPSTF diabetes screening's (A1c, fasting glucose), as the section names none. Citations and DOIs from PubMed. LOINC codes checked at NLM clinicaltables loinc_items, ICD-10-CM at NLM clinicaltables icd10cm (2026-12-20; the prediabetes rule's 2026-12-24). afterStart: days after the start (the earliest matching record on file, current or not, so a renewed order does not restart it) by which a first check is due when none is on record since. allOf: a day counts when each listed method matches a record of that day.",
  "topics": [
   {
    "id": "statin-lipids",
@@ -61,7 +61,7 @@
     { "name": "fasting glucose", "types": ["Observation", "DiagnosticReport"], "codes": ["http://loinc.org|1558-6"], "text": ["fasting glucose"], "years": 1, "not": ["urine"] }
    ],
    "why": "In people with prediabetes, monitor for the development of diabetes at least annually; modify frequency of testing based on individual risk assessment.",
-   "epic": ["A1C", "HBA1C", "FASTING GLUCOSE"]
+   "epic": ["A1C", "HBA1C", "FASTING GLUCOSE", "GLUCOSE FASTING"]
   }
  ]
 }
