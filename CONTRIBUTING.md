@@ -19,7 +19,7 @@ Integration tests run one file at a time because the FHIR server rate-limits log
 
 ## Performance
 
-`tests/perf-budget.json` caps the store requests of each read tool on a synthetic record. `npm test` fails when a call makes more (make it cheaper, or raise the number and say why in the commit) or fewer (lower the number). To measure a change, run `node scripts/perf-bench.ts --out base.json` before it and `node scripts/perf-bench.ts --compare base.json` after: per call, median time and store requests, and whether the output changed. It builds its own throwaway store and never reads your record. `/ga-perf optimize [tool]` runs that loop and opens a pull request. People can send timings with `ga perf --share`, which lands as a "Performance report" issue.
+`tests/perf-budget.json` caps the store requests of each read tool on a synthetic record. `npm test` fails when a call makes more (make it cheaper, or raise the number and say why in the commit) or fewer (lower the number). To measure a change, run `node scripts/perf-bench.ts --out /tmp/ga-perf-base.json` before it and `node scripts/perf-bench.ts --compare /tmp/ga-perf-base.json` after: per call, median time and store requests, and whether the output changed. It builds its own throwaway store and never reads your record. `/ga-perf optimize [tool]` runs that loop and, when it helps, opens a pull request (it never merges one). People can send timings with `ga perf --share`, which lands as a "Performance report" issue.
 
 Tests write temp files under `os.tmpdir()`, which points at a folder for the run that is removed afterwards (`tests/tmp-setup.ts`); don't hard-code `/tmp`.
 
