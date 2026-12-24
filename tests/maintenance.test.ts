@@ -347,6 +347,8 @@ test('a recorded follow-up: a finished procedure completes it; a later record do
   expect(at('COLONOSCOPY', [{ ...proc, status: 'not-done' }])?.status).toBe('overdue');
   expect(at('COLONOSCOPY', [proc], '2026-11-30')?.status).not.toBe('done'); // the procedure is after that day
   expect(at('MRI', [{ ...proc, code: { text: 'MRI KNEE' } }])?.status).toBe('overdue');
+  const ai = { ...proc, meta: { tag: [{ system: 'urn:ga-server:tag', code: 'extracted-by-llm' }] } };
+  expect(at('COLONOSCOPY', [ai])?.evidence[0]).toMatchObject({ id: 'Procedure/p1', flags: ['read from a document by AI'] });
 });
 
 test('monitoring: a current statin brings the lipid item, done by a lipid panel; a stopped one does not', async () => {
@@ -467,4 +469,9 @@ test('with prediabetes: a recorded A1c follow-up joins the diabetes check, and i
   // a lab named the other way round joins too
   const reversed = (await withBasics([rem('followup', 'GLUCOSE, FASTING', '2026-11-03', [{ url: 'urn:ga-server:ext:due', valueDate: '2027-03-01' }])], '1971-01-01', 'female', '2026-11-03')).items;
   expect(reversed.find((i) => i.topic === 'prediabetes-glucose')?.dueDate).toBe('2027-03-01');
+});
+
+test('a vaccine record an agent read from a document keeps its flag as evidence', () => {
+  const [i] = vaccineItems({ edition: '2025', results: [{ vaccine: 'influenza', status: 'complete', records: [{ date: '2026-10-01', source: 'a.pdf', flags: ['read from a document by AI'] }], reason: '' }] } as unknown as Parameters<typeof vaccineItems>[0]);
+  expect(i.evidence[0]).toEqual({ date: '2026-10-01', by: 'influenza', source: 'a.pdf', flags: ['read from a document by AI'] });
 });

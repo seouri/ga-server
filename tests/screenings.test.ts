@@ -277,3 +277,12 @@ test('a questionnaire answer naming a test is not that test', () => {
   expect(item([survey], 'colorectal').status).toBe('due');
   expect(item([{ ...survey, category: [{ coding: [{ code: 'social-history' }] }], code: { text: 'Mammogram screening history' } }], 'breast', { sex: 'female' }).status).toBe('due');
 });
+
+test('evidence an agent read from a document says so', () => {
+  const ai = { meta: { tag: [{ system: 'urn:ga-server:tag', code: 'extracted-by-llm' }] } };
+  expect(item([proc('2020-03-01', { text: 'Colonoscopy' }, ai)], 'colorectal').last).toMatchObject({ flags: ['read from a document by AI'] });
+  expect(item([proc('2020-03-01', { text: 'Colonoscopy' })], 'colorectal').last?.flags).toBeUndefined();
+  // a method of several tests on one day (FIB-4 labs) carries the flag of the record shown
+  const day = (d: string) => [lab('AST', d), lab('ALT', d), lab('Platelet count', d)].map((o) => ({ ...o, ...ai }));
+  expect(mon(day('2026-11-03'), [liver], 'fatty-liver-fib4', '2026-12-20').last).toMatchObject({ flags: ['read from a document by AI'] });
+});

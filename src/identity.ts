@@ -40,6 +40,8 @@ export function cardiacStudy(r: { category?: { text?: string; coding?: { code?: 
   return undefined;
 }
 export const hasTag = (r: Resource, code: string) => !!r.meta?.tag?.some((t) => t.system === TAG && t.code === code);
+// Spread into an evidence row: says the record was read from a document by an agent.
+export const aiFlags = (r: Resource): { flags?: string[] } => (hasTag(r, 'extracted-by-llm') ? { flags: ['read from a document by AI'] } : {});
 // From a hospital source (EHI export, C-CDA, portal sync, or Apple's copy of a hospital record). A PDF or photo does not say where a reading was taken.
 export const isClinic = (r: Resource) => ['src-ehi', 'src-ccda', 'src-smart', 'src-fhir-export', 'src-dicom', 'src-apple-clinical'].some((c) => hasTag(r, c));
 

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import type { Immunization } from '@medplum/fhirtypes';
+import type { Immunization, Observation } from '@medplum/fhirtypes';
 import { CONCEPT_SRC } from '../src/concept-apply.ts';
-import { addMonths, doseOf, evaluateVaccines, loadSchedule } from '../src/vaccines.ts';
+import { addMonths, doseOf, evaluateVaccines, immunityOf, loadSchedule } from '../src/vaccines.ts';
 
 // Synthetic histories; expected statuses follow the shipped schedule's own rules.
 const schedule = loadSchedule();
@@ -185,4 +185,16 @@ test('addMonths clamps to the last day of a shorter month', () => {
   expect(addMonths('2024-02-29', 12)).toBe('2025-02-28');
   expect(addMonths('2025-03-31', -1)).toBe('2025-02-28');
   expect(addMonths('2025-01-15', 1)).toBe('2025-02-15');
+});
+
+test('a dose or an immunity result an agent read from a document says so', () => {
+  const ai = { meta: { tag: [{ system: 'urn:ga-server:tag', code: 'extracted-by-llm' }] } };
+  const dose = doseOf({ resourceType: 'Immunization', status: 'completed', patient: {}, occurrenceDateTime: '2025-10-01', vaccineCode: { text: 'Influenza' }, ...ai } as Immunization);
+  expect(dose.flags).toEqual(['read from a document by AI']);
+  expect(status(evaluateVaccines(schedule, { ...base, immunizations: [dose] }, AS_OF), 'influenza')?.records[0].flags).toEqual(['read from a document by AI']);
+  expect(doseOf({ resourceType: 'Immunization', status: 'completed', patient: {}, occurrenceDateTime: '2025-10-01', vaccineCode: { text: 'Influenza' } } as Immunization).flags).toBeUndefined();
+  const hbs = { resourceType: 'Observation', status: 'final', code: { text: 'Hepatitis B surface antibody' }, valueString: 'Positive', effectiveDateTime: '2023-05-01', ...ai } as Observation;
+  const e = immunityOf(hbs, schedule);
+  expect(e?.flags).toEqual(['read from a document by AI']);
+  expect(status(evaluateVaccines(schedule, { ...base, immunity: [e!] }, AS_OF), 'hepatitis-b')?.records[0].flags).toEqual(['read from a document by AI']);
 });

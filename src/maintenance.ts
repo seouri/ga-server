@@ -4,7 +4,7 @@ import type { Basic, Endpoint, Extension, Observation, Patient, Resource, Resour
 import { eachObservation, eachPage, searchAll } from './labs.ts';
 import { GaError } from './config.ts';
 import { loadRules, screenings, SOON_DAYS, TOLD } from './screenings.ts';
-import { NEWEST_IMPORT, SRC_DATE } from './identity.ts';
+import { aiFlags, NEWEST_IMPORT, SRC_DATE } from './identity.ts';
 import type { GuidelineItem, Rules, Status } from './screenings.ts';
 import { addDays, addMonths, type Evidence, immunityOf, loadSchedule, vaccineGaps } from './vaccines.ts';
 import { currencyContext, explain } from './current.ts';
@@ -20,7 +20,7 @@ type Importance = 'high' | 'medium' | 'low';
 export type Item = {
   topic: string; name: string; kind: 'screening' | 'monitoring' | 'vaccine' | 'follow-up'; status: Status; importance: Importance; dueDate?: string;
   guideline?: { dueDate?: string; grade?: string; citation: string; reason: string }; doctorsPlan?: Plan;
-  evidence: { date: string; by: string; source?: string; id?: string }[]; why?: string; cost?: string; nextMention?: string | null;
+  evidence: { date: string; by: string; source?: string; id?: string; flags?: string[] }[]; why?: string; cost?: string; nextMention?: string | null;
 };
 
 // Epic topic names (upper-case substrings) per CDC vaccine id; Haemophilus influenzae is not flu.
@@ -47,7 +47,7 @@ export function vaccineItems(v: Awaited<ReturnType<typeof vaccineGaps>>): Item[]
     return {
       topic: r.vaccine, name: names.get(r.vaccine) ?? r.vaccine, kind: 'vaccine', status, importance, why: r.reason,
       guideline: { citation: `CDC adult immunization schedule, ${v.edition}`, reason: r.reason },
-      evidence: r.records.map((x) => ({ date: x.date, by: r.vaccine, source: x.source })),
+      evidence: r.records.map((x) => ({ date: x.date, by: r.vaccine, source: x.source, ...(x.flags && { flags: x.flags }) })),
     };
   });
 }
@@ -84,14 +84,14 @@ export function newestReminders(reminders: Basic[]): Map<string, Basic> {
 }
 
 // A finished report or procedure: it can complete a follow-up an agent recorded (an order's report is not finished).
-export type Performed = { name: string; date: string; id: string };
+export type Performed = { name: string; date: string; id: string; flags?: string[] };
 export function performedOf(r: Resource): Performed | undefined {
   if (r.resourceType !== 'Procedure' && r.resourceType !== 'DiagnosticReport') return undefined;
   const p = r.resourceType === 'Procedure';
   const done = p ? r.status === 'completed' : ['final', 'amended', 'corrected', 'appended'].includes(r.status);
   const date = p ? r.performedDateTime ?? r.performedPeriod?.start : r.effectiveDateTime ?? r.effectivePeriod?.start;
   const name = r.code?.text ?? r.code?.coding?.[0]?.display;
-  return done && date && name && r.id ? { name, date: date.slice(0, 10), id: `${r.resourceType}/${r.id}` } : undefined;
+  return done && date && name && r.id ? { name, date: date.slice(0, 10), id: `${r.resourceType}/${r.id}`, ...aiFlags(r) } : undefined;
 }
 
 export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Plan[], reminders: Basic[], rules: Rules, asOf: string, performed: Performed[] = []): Item[] {
@@ -138,11 +138,11 @@ export function combine(guideline: GuidelineItem[], vaccines: Item[], plans: Pla
     }
     if (plan.last && !item.evidence.some((e) => e.date === plan.last)) item.evidence.push({ date: plan.last, by: "completed (doctor's plan)", ...(plan.id && { id: plan.id }) });
     const r = item.kind === 'follow-up' ? doneBy.get(plan) : undefined;
-    if (r && !item.evidence.some((e) => e.id === r.id)) item.evidence.push({ date: r.date, by: r.name, id: r.id });
+    if (r && !item.evidence.some((e) => e.id === r.id)) item.evidence.push({ date: r.date, by: r.name, id: r.id, ...(r.flags && { flags: r.flags }) });
     // Joined to a screening or monitoring item: that rule reads the records itself, and its evidence dated from the day the
     // follow-up was recorded to asOf completes the follow-up. Not a vaccine: a dose on file is not the next dose a clinician planned.
     const e = !r && plan.from === 'agent' && (item.kind === 'screening' || item.kind === 'monitoring') ? item.evidence.find((x) => x.date >= plan.asOf && x.date <= day) : undefined;
-    if (e) doneBy.set(plan, { name: e.by, date: e.date, id: e.id ?? '' });
+    if (e) doneBy.set(plan, { name: e.by, date: e.date, id: e.id ?? '', ...(e.flags && { flags: e.flags }) });
     else if (!r) doneBy.delete(plan);
     if (!item.doctorsPlan || (rank(plan) && (!rank(item.doctorsPlan) || rank(plan)! < rank(item.doctorsPlan)!))) item.doctorsPlan = plan;
   }

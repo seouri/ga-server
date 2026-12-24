@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { CodeableConcept, Resource } from '@medplum/fhirtypes';
 import { trusted } from './concept-apply.ts';
-import { isClinic, TAG } from './identity.ts';
+import { aiFlags, isClinic, TAG } from './identity.ts';
 import { addDays, addMonths, ageOn } from './vaccines.ts';
 
 export type Topic = {
@@ -23,7 +23,7 @@ export type Rules = { edition: string; topics: Topic[] };
 export type ScreenInput = { birthDate: string; sex?: 'male' | 'female'; records: Resource[]; current?: Resource[]; listed?: Resource[] };
 export type Status = 'done' | 'due soon' | 'due' | 'overdue' | 'postponed' | 'not for you' | 'discuss';
 export type GuidelineItem = {
-  topic: string; name: string; status: Status; grade: string; dueDate?: string; last?: { date: string; by: string; source?: string; id?: string };
+  topic: string; name: string; status: Status; grade: string; dueDate?: string; last?: { date: string; by: string; source?: string; id?: string; flags?: string[] };
   reason: string; why: string; cost?: string; citation: string; kind?: 'monitoring';
 };
 
@@ -70,7 +70,7 @@ export function evaluateScreenings(rules: Rules, input: ScreenInput, asOf: strin
 }
 
 // What a record contributes, without the record.
-type Hit = { date: string; by: string; order: number; years?: number | null; due?: string; source?: string; id?: string };
+type Hit = { date: string; by: string; order: number; years?: number | null; due?: string; source?: string; id?: string; flags?: string[] };
 
 // evaluateScreenings as a fold, so a caller hands records over as pages arrive and keeps none: per topic the record that
 // covers longest and, per history method, its first dated and first matching record. order: the record's place in the
@@ -83,7 +83,7 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
   const first = (a: Hit | undefined, b: Hit) => (!a || b.order < a.order ? b : a);
   let current = input.current ?? [], listed = input.listed ?? current;
   // per allOf method (topic#index), per day: which of its parts the day has, and its first matching record (shown as the evidence)
-  const parts = new Map<string, Map<string, { js: Set<number>; ref: Pick<Hit, 'source' | 'id'> }>>();
+  const parts = new Map<string, Map<string, { js: Set<number>; ref: Pick<Hit, 'source' | 'id' | 'flags'> }>>();
   // Clinic records only: Apple Health readings never count (controller ruling); nothing after asOf.
   // A date before birth is a placeholder: never shown, and the record is no screening evidence (history still counts).
   const add = (rec: Resource, order: number) => {
@@ -105,13 +105,13 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
       t.doneBy.forEach((d, i) => d.allOf?.forEach((m, j) => {
         if (!matches(m, f)) return;
         const days = parts.get(`${t.id}#${i}`) ?? new Map();
-        const d = days.get(f.date) ?? { js: new Set(), ref: { ...(r.meta?.source && { source: basename(r.meta.source) }), ...(r.id && { id: `${r.resourceType}/${r.id}` }) } };
+        const d = days.get(f.date) ?? { js: new Set(), ref: { ...(r.meta?.source && { source: basename(r.meta.source) }), ...(r.id && { id: `${r.resourceType}/${r.id}` }), ...aiFlags(r) } };
         parts.set(`${t.id}#${i}`, days.set(f.date, (d.js.add(j), d)));
       }));
       const hits = t.doneBy.filter((d) => matches(d, f) && !(d.minAge && ageOn(input.birthDate, f.date) < d.minAge));
       if (!hits.length) continue;
       const d = hits.reduce((a, b) => ((a.years ?? Infinity) <= (b.years ?? Infinity) ? a : b));
-      keep(t.id, { date: f.date, by: d.name, years: d.years, order, ...(r.meta?.source && { source: basename(r.meta.source) }), ...(r.id && { id: `${r.resourceType}/${r.id}` }) });
+      keep(t.id, { date: f.date, by: d.name, years: d.years, order, ...(r.meta?.source && { source: basename(r.meta.source) }), ...(r.id && { id: `${r.resourceType}/${r.id}` }), ...aiFlags(r) });
     }
   };
   // The hit that keeps the person covered longest; on a tie the later record, then the earlier one in the input.
@@ -144,7 +144,7 @@ export function screenings(rules: Rules, input: Omit<ScreenInput, 'records'>, as
     if (h) return out('discuss', `Your record shows ${h.by}${h.date ? ` on ${h.date}` : ''}; whether this screening still applies is worth discussing with your doctor.`);
 
     const b = best.get(t.id);
-    const last = b && { date: b.date, by: b.by, ...(b.source && { source: b.source }), ...(b.id && { id: b.id }) };
+    const last = b && { date: b.date, by: b.by, ...(b.source && { source: b.source }), ...(b.id && { id: b.id }), ...(b.flags && { flags: b.flags }) };
     const dueDate = b && b.years !== null ? b.due : undefined;
     const seen = last ? ` Last ${last.by} on ${last.date}.` : '';
 

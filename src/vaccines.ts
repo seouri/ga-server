@@ -8,7 +8,7 @@ import type { Immunization, Observation, Patient } from '@medplum/fhirtypes';
 import { eachObservation, eachPage, validDay } from './labs.ts';
 import { trusted } from './concept-apply.ts';
 import { GaError } from './config.ts';
-import { TAG } from './identity.ts';
+import { aiFlags, TAG } from './identity.ts';
 
 type Match = { cvx: string[]; names: string[] };
 type Rule = {
@@ -32,12 +32,12 @@ export type Schedule = {
   notEvaluated: string[];
   vaccines: { id: string; name: string; cvx: string[]; names: string[]; excludeNames?: string[]; rules: Rule[]; immuneIf?: { loinc?: string[]; names: string[]; positive: string[]; all?: boolean } }[];
 };
-type Dose = { date: string; cvx?: string; name?: string; source: string };
-export type Evidence = { name: string; value: string; date: string; source: string };
+type Dose = { date: string; cvx?: string; name?: string; source: string; flags?: string[] };
+export type Evidence = { name: string; value: string; date: string; source: string; flags?: string[] };
 // sex is absent when GA's gender is neither male nor female: sex-specific rules (none in the 2025 schedule) then never apply.
 export type VaccineInput = { birthDate: string; sex?: 'male' | 'female'; immunizations: Dose[]; immunity: Evidence[] };
 type Status = 'complete' | 'due' | 'overdue' | 'not-recommended' | 'immune' | 'not-evaluated';
-type Ref = { date: string; source: string };
+type Ref = { date: string; source: string; flags?: string[] };
 
 const DIR = join(import.meta.dirname, 'schedules');
 // Newest edition wins: file names carry the year.
@@ -97,7 +97,7 @@ export function evaluateVaccines(schedule: Schedule, input: VaccineInput, asOf: 
   }
   const results = schedule.vaccines.map((v) => {
     const recs = (byVaccine.get(v.id) ?? []).sort((a, b) => a.date.localeCompare(b.date));
-    const records: Ref[] = recs.map((d) => ({ date: d.date, source: d.source }));
+    const records: Ref[] = recs.map((d) => ({ date: d.date, source: d.source, ...(d.flags && { flags: d.flags }) }));
     // A dose under 28 days after the previous counted one is the same dose (C-CDA/EHI copies a day apart, possible
     // duplicates); 4 weeks is the CDC minimum interval for RZV, HepB and HPV. shortcut: undercounts Twinrix 0/7/21-day.
     const doses: Dose[] = [];
@@ -109,7 +109,7 @@ export function evaluateVaccines(schedule: Schedule, input: VaccineInput, asOf: 
     if (v.immuneIf) {
       const groups = v.immuneIf.names.map(ev);
       const ok = v.immuneIf.all ? groups.every((g) => g.length) : groups.some((g) => g.length);
-      if (ok) return out('immune', 'Laboratory evidence of immunity', [...new Set(groups.flat())].map((e) => ({ date: e.date, source: e.source })));
+      if (ok) return out('immune', 'Laboratory evidence of immunity', [...new Set(groups.flat())].map((e) => ({ date: e.date, source: e.source, ...(e.flags && { flags: e.flags }) })));
     }
     const rule = v.rules.find((r) => age >= r.ages[0] && (r.ages[1] === null || age <= r.ages[1]) && (!r.sex || r.sex === input.sex)
       && (!r.born || ((r.born[0] === null || born >= r.born[0]) && (r.born[1] === null || born <= r.born[1]))));
@@ -145,7 +145,7 @@ const src = (r: { meta?: { source?: string } }) => (r.meta?.source ? basename(r.
 export function doseOf(i: Immunization): Dose {
   const cvx = trusted(i, i.vaccineCode?.coding).find((c) => CVX.includes(c.system ?? ''))?.code;
   const name = i.vaccineCode?.text ?? i.vaccineCode?.coding?.find((c) => c.display)?.display;
-  return { date: (i.occurrenceDateTime ?? '').slice(0, 10), ...(cvx && { cvx }), ...(name && { name }), source: src(i) };
+  return { date: (i.occurrenceDateTime ?? '').slice(0, 10), ...(cvx && { cvx }), ...(name && { name }), source: src(i), ...aiFlags(i) };
 }
 
 // An Observation as lab evidence of immunity, when some vaccine of the schedule can use it; else undefined (not kept).
@@ -153,7 +153,7 @@ export function immunityOf(o: Observation, schedule: Schedule): Evidence | undef
   if (['entered-in-error', 'cancelled', 'preliminary'].includes(o.status)) return undefined;
   const name = o.code?.text ?? o.code?.coding?.find((c) => c.display)?.display;
   const value = o.valueString ?? o.valueCodeableConcept?.text ?? o.valueCodeableConcept?.coding?.find((c) => c.display)?.display;
-  const e = name && value ? { name, value, date: (o.effectiveDateTime ?? '').slice(0, 10), source: src(o) } : undefined;
+  const e = name && value ? { name, value, date: (o.effectiveDateTime ?? '').slice(0, 10), source: src(o), ...aiFlags(o) } : undefined;
   return e && schedule.vaccines.some((v) => v.immuneIf?.names.some((n) => immuneBy(v, e, n))) ? e : undefined;
 }
 
