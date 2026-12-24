@@ -1,6 +1,6 @@
 {
- "edition": "Monitoring for conditions and medicines on your record, as of 2026-12-20",
- "_source": "Each topic applies only while a record matching `when` is on the current problem list or medication list (the currency rule). why quotes the recommendation as its cited summary words it: the statin rule from Table 1 of Reamy BV, Am Fam Physician 2026;114(5):449-452 (https://www.aafp.org/afp/2026/1100/editorials-assessing-acc-aha-dyslipidemia-guideline), the fatty liver rule from AGA's news summary of the pathway (https://news.gastro.org/issues/2026/march/aga-updates-masld-care-pathway/); the full texts were not reachable. Citations and DOIs from PubMed. LOINC codes checked at NLM clinicaltables loinc_items, ICD-10-CM at NLM clinicaltables icd10cm (2026-12-20). afterStart: days after the start (the earliest matching record on file, current or not, so a renewed order does not restart it) by which a first check is due when none is on record since. allOf: a day counts when each listed method matches a record of that day.",
+ "edition": "Monitoring for conditions and medicines on your record, as of 2026-12-24",
+ "_source": "Each topic applies only while a record matching `when` is on the current problem list or medication list (the currency rule). why quotes the recommendation as its cited summary words it: the statin rule from Table 1 of Reamy BV, Am Fam Physician 2026;114(5):449-452 (https://www.aafp.org/afp/2026/1100/editorials-assessing-acc-aha-dyslipidemia-guideline), the fatty liver rule from AGA's news summary of the pathway (https://news.gastro.org/issues/2026/march/aga-updates-masld-care-pathway/); those full texts were not reachable. The prediabetes rule quotes ADA recommendation 3.1 from the full text (PMC12690170); its tests are the USPSTF diabetes screening's (A1c, fasting glucose), as the section names none. Citations and DOIs from PubMed. LOINC codes checked at NLM clinicaltables loinc_items, ICD-10-CM at NLM clinicaltables icd10cm (2026-12-20). afterStart: days after the start (the earliest matching record on file, current or not, so a renewed order does not restart it) by which a first check is due when none is on record since. allOf: a day counts when each listed method matches a record of that day.",
  "topics": [
   {
    "id": "statin-lipids",
@@ -43,6 +43,24 @@
    ],
    "why": "Patients with low scores can remain in primary care with repeat testing every one to two years.",
    "reasonNote": "For a low FIB-4 score; when your last score was not low, your doctor's plan applies."
+  },
+  {
+   "id": "prediabetes-glucose",
+   "kind": "monitoring",
+   "name": "Diabetes check (A1c or fasting glucose) with prediabetes",
+   "grade": "ADA grade E (expert consensus)",
+   "citation": "American Diabetes Association Professional Practice Committee for Diabetes. 3. Prevention or Delay of Diabetes and Associated Comorbidities: Standards of Care in Diabetes-2026, Diabetes Care 2026;49(Suppl 1):S50-S60, recommendation 3.1, grade E: https://doi.org/10.2337/dc26-S003",
+   "source": "https://doi.org/10.2337/dc26-S003",
+   "published": "2026-01-01",
+   "ages": [18, 120],
+   "when": [
+    { "name": "prediabetes", "types": ["Condition"], "codes": ["http://hl7.org/fhir/sid/icd-10-cm|R73.01", "http://hl7.org/fhir/sid/icd-10-cm|R73.02", "http://hl7.org/fhir/sid/icd-10-cm|R73.03"], "text": ["prediabetes", "pre diabetes", "prediabetic", "impaired fasting glucose", "impaired glucose tolerance"] }
+   ],
+   "doneBy": [
+    { "name": "A1c", "types": ["Observation", "DiagnosticReport"], "codes": ["http://loinc.org|4548-4", "http://loinc.org|17856-6", "http://loinc.org|4549-2"], "text": ["a1c", "hba1c"], "years": 1 },
+    { "name": "fasting glucose", "types": ["Observation", "DiagnosticReport"], "codes": ["http://loinc.org|1558-6"], "text": ["fasting glucose"], "years": 1, "not": ["urine"] }
+   ],
+   "why": "In people with prediabetes, monitor for the development of diabetes at least annually; modify frequency of testing based on individual risk assessment."
   }
  ]
 }

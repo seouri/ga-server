@@ -221,6 +221,17 @@ test('on a statin: a lipid panel within 12 weeks of the start, then yearly', () 
   expect(mon([lab('LIPID PROFILE', '2026-12-14')], [{ ...liver }], 'statin-lipids', '2026-12-20').status).toBe('not for you');
 });
 
+test('with prediabetes: an A1c or a fasting glucose at least yearly', () => {
+  const pre = { resourceType: 'Condition', id: 'c2', code: { coding: [{ system: 'http://hl7.org/fhir/sid/icd-10-cm', code: 'R73.03' }] }, recordedDate: '2025-03-01' } as Resource;
+  const byName = (text: string) => ({ ...pre, code: { text } }) as Resource;
+  expect(mon([lab('Hemoglobin A1c', '2026-05-02')], [pre], 'prediabetes-glucose', '2026-12-20')).toMatchObject({ kind: 'monitoring', status: 'done', dueDate: '2027-05-02', last: { by: 'A1c' } });
+  expect(mon([lab('Glucose, fasting', '2026-04-10')], [byName('Prediabetes')], 'prediabetes-glucose', '2026-12-20')).toMatchObject({ status: 'done', dueDate: '2027-04-10', last: { by: 'fasting glucose' } });
+  expect(mon([lab('Hemoglobin A1c', '2025-06-01')], [byName('Impaired fasting glucose')], 'prediabetes-glucose', '2026-12-20').status).toBe('overdue');
+  // neither a glucose not marked fasting nor a urine glucose is the check; no prediabetes on the current list: not for you
+  expect(mon([lab('Glucose', '2026-11-01'), lab('Glucose, urine, fasting', '2026-11-01')], [byName('Pre-diabetes')], 'prediabetes-glucose', '2026-12-20').status).toBe('due');
+  expect(mon([lab('Hemoglobin A1c', '2026-05-02')], [statin], 'prediabetes-glucose', '2026-12-20').status).toBe('not for you');
+});
+
 test('with fatty liver: FIB-4 labs count only when AST, ALT and platelets share a day', () => {
   const day = (d: string) => [lab('AST', d), lab('ALT (SGPT)', d), lab('Platelet count', d)];
   // the day's proof names one of its records, so the person can open it

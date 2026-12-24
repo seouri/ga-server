@@ -235,7 +235,7 @@ Code: `src/schedules/monitoring.json` (rules), `src/screenings.ts` (the same eva
 
 ### What it estimates
 
-For a condition on the problem list or a medicine on the medication list, whether the record shows the check its guideline asks for, recently enough. A rule applies only while a matching record is current by the currency rule that `current_problems` and `current_medications` use (an unconfirmed record does not count). The rule file edition is "Monitoring for conditions and medicines on your record, as of 2026-12-20".
+For a condition on the problem list or a medicine on the medication list, whether the record shows the check its guideline asks for, recently enough. A rule applies only while a matching record is current by the currency rule that `current_problems` and `current_medications` use (an unconfirmed record does not count). The rule file edition is "Monitoring for conditions and medicines on your record, as of 2026-12-24".
 
 ### Topics
 
@@ -243,14 +243,16 @@ For a condition on the problem list or a medicine on the medication list, whethe
 |---|---|---|---|---|
 | Lipid panel while on a statin | a current statin (generic or brand name) | a lipid panel or LDL result | first within 12 weeks (84 days) of the start (the earliest statin record on file) when none is on record after it (a panel the day it started is the baseline), then yearly | 2026 ACC/AHA dyslipidemia guideline, Class 1, Level A (ref. 13) |
 | FIB-4 liver scarring check with fatty liver | fatty liver, MASLD, NAFLD, NASH or MASH on the problem list | AST, ALT and a platelet count from the same day (the inputs of FIB-4) | 2 years | 2026 AGA MASLD care pathway (ref. 14) |
+| Diabetes check with prediabetes | prediabetes, impaired fasting glucose or impaired glucose tolerance on the problem list | an A1c or a fasting glucose | 1 year ("at least annually") | ADA Standards of Care in Diabetes 2026, section 3, recommendation 3.1, grade E (ref. 15) |
 
-The `why` texts quote the recommendation as published summaries word it: the statin rule from the AAFP editorial's table of the guideline's recommendations, the FIB-4 rule from AGA's news summary of the pathway. The full texts were not reachable when the rules were written.
+The `why` texts quote the recommendation: the statin rule as the AAFP editorial's table of the guideline's recommendations words it, the FIB-4 rule as AGA's news summary of the pathway words it (those full texts were not reachable when the rules were written), and the prediabetes rule from the ADA section's full text.
 
 ### Limits
 
 - The FIB-4 interval is for a low score (below 1.3, or below 2 from age 65). GA does not compute the score in this rule; when the last score was not low, the doctor's plan applies, and the item says so.
 - The pathway gives 1 to 2 years; GA uses 2. The guideline's 12-week first check counts from the earliest statin record on file, current or not, so a renewed order, a dose change, a switch to another statin or a restart after a pause does not restart it.
 - A statin is recognized by name; a combination product not in the list is missed.
+- Prediabetes: ADA section 3 names no test for the yearly check, so the rule counts the tests the USPSTF diabetes screening counts, an A1c or a fasting glucose (section 2 diagnoses diabetes by those or a 2-hour glucose tolerance test). A glucose not marked fasting, a 2-hour glucose tolerance test and home meter readings do not count. The recommendation adds "modify frequency of testing based on individual risk assessment": GA uses one year; a different plan from the doctor applies.
 
 ## Vaccines: CDC adult immunization schedule
 
@@ -330,6 +332,7 @@ The RxNorm code of each medication that arrived since the person last looked.
 12. National Library of Medicine. RxNav RxNorm API. <https://lhncbc.nlm.nih.gov/RxNav/APIs/RxNormAPIs.html>.
 13. Blumenthal RS, Morris PB, Gaudino M, et al. 2026 ACC/AHA/AACVPR/ABC/ACPM/ADA/AGS/APhA/ASPC/NLA/PCNA Guideline on the Management of Dyslipidemia. *Circulation*. 2026;153(17):e1154-e1276. doi:[10.1161/CIR.0000000000001423](https://doi.org/10.1161/CIR.0000000000001423). PMID 41824552. Recommendation as worded in Reamy BV, *Am Fam Physician*. 2026;114(5):449-452.
 14. Kanwal F, Bril F, Wong VW, et al. Clinical Care Pathway for the Risk Stratification and Management of Patients With Metabolic Dysfunction-Associated Steatotic Liver Disease. *Gastroenterology*. 2026;171(1):164-183. doi:[10.1053/j.gastro.2026.01.047](https://doi.org/10.1053/j.gastro.2026.01.047). PMID 41812830.
+15. American Diabetes Association Professional Practice Committee for Diabetes. 3. Prevention or Delay of Diabetes and Associated Comorbidities: Standards of Care in Diabetes—2026. *Diabetes Care*. 2026;49(Suppl 1):S50-S60. doi:[10.2337/dc26-S003](https://doi.org/10.2337/dc26-S003). PMID 41358891. Diagnostic tests: section 2, doi:[10.2337/dc26-S002](https://doi.org/10.2337/dc26-S002), PMID 41358893.
 
 ## General limits
 

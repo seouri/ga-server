@@ -251,8 +251,8 @@ const doneBasic = (topic: string, date: string, method?: string): Basic => ({
 });
 const withBasics = (basics: Basic[], birthDate = '1971-01-01', gender = 'female', asOf = '2026-11-03') => healthMaintenance({
   readResource: async () => ({ resourceType: 'Patient', birthDate, gender }),
-  // a current statin and fatty liver, so the monitoring rules apply too
-  searchResourcePages: async function* (type: string) { yield type === 'Basic' ? basics : type === 'MedicationRequest' ? [onStatin] : type === 'Condition' ? [fattyLiver] : []; },
+  // a current statin, fatty liver and prediabetes, so the monitoring rules apply too
+  searchResourcePages: async function* (type: string) { yield type === 'Basic' ? basics : type === 'MedicationRequest' ? [onStatin] : type === 'Condition' ? [fattyLiver, { ...fattyLiver, id: 'c3', code: { text: 'Prediabetes' } }] : []; },
 } as unknown as MedplumClient, 'p', asOf);
 const onStatin = { resourceType: 'MedicationRequest', id: 'm1', status: 'active', medicationCodeableConcept: { text: 'atorvastatin 40 mg tablet' }, authoredOn: '2020-01-01' };
 const fattyLiver = { resourceType: 'Condition', id: 'c1', clinicalStatus: { coding: [{ code: 'active' }] }, category: [{ coding: [{ code: 'problem-list-item' }] }], code: { text: 'Fatty liver' } };

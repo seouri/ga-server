@@ -531,7 +531,7 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
     'health_maintenance',
     {
       description:
-        'Screenings, monitoring for conditions and medicines on the current lists (kind monitoring: a lipid panel on a statin, FIB-4 labs with fatty liver), vaccines and the doctor\'s planned follow-ups for the user, from GA: per item its status (overdue, due, due soon, discuss, postponed, done, not for you), importance, ' +
+        'Screenings, monitoring for conditions and medicines on the current lists (kind monitoring: a lipid panel on a statin, FIB-4 labs with fatty liver, an A1c or fasting glucose with prediabetes), vaccines and the doctor\'s planned follow-ups for the user, from GA: per item its status (overdue, due, due soon, discuss, postponed, done, not for you), importance, ' +
         'the guideline (USPSTF grade, the society guideline and its rating for monitoring, or CDC schedule, with citation and its due date) and the doctor\'s plan (Epic health maintenance or a recorded follow-up, with its own as-of date) side by side, the evidence used, ' +
         'why it matters and what it costs (quoted from the guideline source) and nextMention (null: never raise again). Relay status, both dates with their labels, and why and cost with the citation. ' +
         'Never judge the guideline yourself or add advice; show both dates when they differ. Raise only items whose nextMention is absent or has passed; the person can defer one with postpone. ' +
