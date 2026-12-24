@@ -132,7 +132,7 @@ const version = (pkg: string) => { try { return JSON.parse(readFileSync(join(ROO
 export function perfReport(days = 7, path = file()): { body: string; url?: string } {
   const summary = perfSummary(days, path);
   let ga = version('.');
-  try { ga += ` (${execFileSync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()})`; } catch {}
+  if (existsSync(join(ROOT, '.git'))) try { ga += ` (${execFileSync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()})`; } catch {}
   const body = [`GA ${ga}, gannet ${version('node_modules/gannet')}, node ${process.version}, ${process.platform}-${process.arch}; last ${days} day${days === 1 ? '' : 's'}.`,
     '', '```text', summary, '```', '', 'Tool names, request shapes and timings only: no arguments, ids, values, file names or record content.'].join('\n');
   if (summary.startsWith('no calls logged')) return { body };

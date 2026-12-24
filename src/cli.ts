@@ -101,9 +101,9 @@ try {
       if (storeKind(cfg) !== 'sqlite') throw new GaError("ga restore works only with GA's own store (SQLite): run ga migrate-store first");
       return { client: await getClient(cfg), patientId: cfg.patientId };
     }, console.log);
-  } else if (process.argv[2] === 'perf' && /^( --days [1-9]\d*| --share)*$/.test(process.argv.slice(3).map((a) => ` ${a}`).join(''))) {
-    const perf = await import('./perf.ts'), d = process.argv.indexOf('--days'), days = d > 0 ? Number(process.argv[d + 1]) : 7;
-    if (!process.argv.includes('--share')) console.log(perf.perfSummary(days));
+  } else if (process.argv[2] === 'perf' && perfArgs(process.argv.slice(3))) {
+    const perf = await import('./perf.ts'), { days, share } = perfArgs(process.argv.slice(3))!;
+    if (!share) console.log(perf.perfSummary(days));
     else {
       const r = perf.perfReport(days);
       console.log(r.body);
@@ -163,4 +163,11 @@ try {
     process.exit(1);
   }
   throw e;
+}
+
+// ga perf [--days N] [--share], each at most once, in either order.
+function perfArgs(a: string[]): { days: number; share: boolean } | undefined {
+  const d = a.indexOf('--days'), share = a.includes('--share');
+  const days = d < 0 ? 7 : /^[1-9]\d*$/.test(a[d + 1] ?? '') ? Number(a[d + 1]) : 0;
+  return days && a.length === (d < 0 ? 0 : 2) + (share ? 1 : 0) ? { days, share } : undefined;
 }

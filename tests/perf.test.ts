@@ -225,5 +225,5 @@ test('ga perf takes --days and --share in either order and refuses anything else
     expect(r.stdout).toContain('https://github.com/seouri/ga-server/issues/new?title=Performance+report&body=');
   }
   expect(run('--days', '2').stdout).toMatch(/^tool +calls/);
-  for (const a of [['--days', '0'], ['--days'], ['--share', 'x']]) expect(run(...a).status).not.toBe(0);
+  for (const a of [['--days', '0'], ['--days'], ['--share', 'x'], ['--days 5'], ['--days', '5 --share'], ['--days', '1', '--days', '30'], ['--share', '--share']]) expect(run(...a).status).not.toBe(0);
 });
